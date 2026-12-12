@@ -217,7 +217,8 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 	if (!mesh || BotConfig::Get().trafficRetry!=1 || BotConfig::Get().unstick!=1) m_trafficRetry = {};
     NavQueryBounds swimBounds;
     if (mesh && BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 &&
-        m_blackboard.swimming && !m_blackboard.visible && !m_subSwim && !m_link.Active() &&
+        m_blackboard.swimming && m_state==State::SEARCHING_ENEMY && !m_combat.Target() &&
+        !m_subSwim && !m_link.Active() &&
         (goal-feet).GetLengthSquared2D()>144.f && WaterStartBounds(m_blackboard, feet.z, swimBounds))
     {
         if (m_swimProgress.Probe(m_now, feet.x, feet.y))
