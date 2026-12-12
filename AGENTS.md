@@ -1,7 +1,7 @@
 # WarsBots · SOLO
 
 Работаем в Madd3st/crymp-client с базой warsbots/dev. Начни с git status -sb, git log -1, [статуса](Docs/STATUS.md) и [процесса](Docs/PROCESS.md). Сохраняй чужие изменения. Ищи через rg, читай нужные функции.
-Без дополнительных агентов, force-push, push в upstream и ручной разметки карт. [Решения](Docs/DECISIONS.md), [план](Docs/ROADMAP.md), [флаги](Docs/FLAGS.md). Быстрая проверка из корня в PowerShell — ./Tools/Test-Shore.ps1.
+Без дополнительных агентов, force-push, push в upstream и ручной разметки карт. [Решения](Docs/DECISIONS.md), [план](Docs/ROADMAP.md), [флаги](Docs/FLAGS.md). Быстрая проверка на ветке #69 — ./Tools/Test-Shore.ps1. На dev выбирай тесты из Tests по изменённому модулю.
 
 ## Инварианты
 
