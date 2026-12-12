@@ -1,23 +1,16 @@
-# WarsBots roadmap: CryMP is primary
+# WarsBots для Crysis 2007 через CryMP
 
-1. Phase 0: preserve latest Wars snapshot, fork/upstream/main, clean MSVC build,
-   isolated default-OFF port with provenance and diagnostic commands.
-2. Phase 1: resolve startup, then prove one server-owned Player's create/remove/recreate,
-   client visibility, native movement/pickup/fire/damage/death/respawn and late join.
-3. Phase 2: independent move/look intent and replicated strafe; combat movement;
-   native Speed chase with measured energy/velocity; reproducible Strength jumps.
-   Do not mark implemented mechanics as gameplay-proven without repeated trials.
-4. Phase 3: tune reaction, aim, distances, reload, retreats and tactical suit selection.
-5. Phase 4: test CryAI navigation data/provider; otherwise evaluate a small route graph.
-6. Phase 5: two independent bot instances, then profiling and IA participant/statistics;
-   Power Struggle and broader scaling follow separately.
+Цель — интересный Power Struggle без обязательного участия людей. [Статус](STATUS.md) · [Запуск и проверка](PROCESS.md) · [Настройки](FLAGS.md).
 
-Crysis Wars is preserved as source/history, not the primary implementation target.
+## Как устроен бот
 
-Текущий приоритет пользователя: IA scoreboard/participant identity в отдельной
-ветке, до дальнейшего развития AI. WIP build blocker указан в STATUS.
+В Code/CryGame/Bots серверный BotManager отвечает за жизненный цикл. BotPSCapture собирает состояние точек, BotTeamOrders распределяет цели. В режиме squads командир назначает пары. wb_bot_ps_hold ограничивает число защитников. В #69 защитники меняют позиции вокруг точки и возвращаются в зону при оспаривании. Приказы и физическое прибытие измеряются отдельно.
 
-## 2026-10-23 multi-bot checkpoint
-Phase 5 started early: BotManager registry, independent BotInstance, bot-vs-bot targeting, profiles.
-M3 (2 bots) and M4 (6 bots) SERVER-LOG PASS without humans. Next: tactical quality on 6 bots,
-owner playtest, navigation provider, then team modes and Power Struggle objectives.
+BotBrain совмещает восприятие, бой, снабжение и командную задачу. Steer строит маршрут через NavMeshCore и Detour с учётом препятствий и памяти, затем пробует запасной граф. ExecuteIntent согласует движение с лестницами, переходами и восстановлением. BotLocomotion передаёт команды игровому актёру. Репликацию и визуальное поведение проверяют отдельным клиентом. Профили normal, veteran и elite можно смешивать через wb_add. Различимость стилей требует плейтеста.
+
+## Очерёдность
+
+1. Стабилизировать выход на сушу и движение, найти дорогие повторы запросов, проверить защитников и смену приказов на длинном уровне.
+2. После PASS D-061 проверить проект #50 (SPEC-009) на прерывании задачи, отмене маршрута и возврате командиру причины недостижимости. Сначала один владелец назначения, затем новая тактика.
+3. #53 (SPEC-010) — прототип автоматической генерации водных слоёв и переходов на нескольких картах без ручных координат. Выход из-под палубы не доказывает полноценную смешанную навигацию.
+4. Проверить полный цикл экономики, командные приоритеты и достижение победы. Затем транспорт, лодки, стили, другие карты и режимы, сетевые испытания. Публичный сервер пока вне приёмки.
