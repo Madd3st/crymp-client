@@ -14,6 +14,7 @@ struct BotConfig {
  int demoHz=20;
  int trapRecovery=0;
  int physicsDiagnostics=0;
+ int trafficRetry=0;
  int pathTrace=0;
  int moveTrace=0;
  int spawnExclude195=1;

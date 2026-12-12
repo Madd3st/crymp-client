@@ -33,6 +33,12 @@ i_hold = sq.find('const bool holdPath=BotConfig::Get().psHold==1&&reachable&&ord
 check('hold path only with the flag, a hold order on an own reachable point', i_hold > 0)
 check('hold path before the stage-1 stand-inside branch', 0 < i_hold < sq.find('if(!reachable||inside)'))
 check('flag OFF / other task resets the hold state', 'if(!holdPath&&m_psHoldTarget)ResetPSHold(team);' in sq)
+check('dead defenders relinquish their position without dropping roster membership',
+      'if (!isAlive || respawned) tr.holdPos.erase(id);' in cap)
+check('unreachable and roam release before returning',
+      sq.index('if(!holdPath&&m_psHoldTarget)ResetPSHold(team);') <
+      min(sq.index('if(order.kind!=PsKind::Spawn&&!reachable)return false;'),
+          sq.index('if(order.kind==PsKind::Spawn&&!order.hold)return false;')))
 hp = body(brain, 'bool BotBrain::UpdatePSHold(')
 check('enemy in the zone falls back to stage 1 (go in, fight)', 'if(info.contested)' in hp and 'return false;' in hp)
 check('no candidate falls back to stage 1', 'if(!m_psHoldHas)return false;' in hp)

@@ -436,6 +436,26 @@ private:
 inline bool UnstickAlly(int myTeam, int otherTeam) { return myTeam > 0 && otherTeam == myTeam; }
 
 // ---------- 6. spread ----------
+// Consume one scheduled retry after node exhaustion. Only the traffic surcharge
+// is optional. Reuse no path, and never retry synchronously on the server tick.
+struct TrafficRetry {
+    float until = 0.f;
+    unsigned topology = 0;
+    bool water = false;
+
+    void Arm(float now, unsigned version, bool wet) {
+        until = now + 6.f; // covers the normal 2 s retry or a 5 s graph fallback
+        topology = version;
+        water = wet;
+    }
+    bool Consume(float now, unsigned version, bool wet, float goalDeltaSq, float startDeltaSq) {
+        const bool ok = until > 0.f && now < until && now >= until - 6.f &&
+            version == topology && water == wet && goalDeltaSq <= 16.f && startDeltaSq <= 144.f;
+        until = 0.f;
+        return ok;
+    }
+};
+
 // Trodden transitions: every pass adds a little temporary cost that decays within minutes (no file).
 class TroddenMap {
 public:

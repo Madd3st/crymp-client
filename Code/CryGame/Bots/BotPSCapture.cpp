@@ -546,6 +546,7 @@ void Tick(Commander& c, CGameRules& rules, float now)
 			const auto was = tr.alive.find(id);
 			const bool respawned = isAlive && was != tr.alive.end() && !was->second;
 			tr.alive[id] = isAlive;
+			if (!isAlive || respawned) tr.holdPos.erase(id); // keep the order slot, release the physical position
 			// audit 14.11 p. 2: the roster is the team's members, alive or dead. A death is no Roster event and the dead
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);

@@ -214,6 +214,7 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 	const BotNav& nav = g_pGame->GetBotManager().Nav();
 	NavMeshCore* mesh = CurrentNavMesh(); // P0, wb_bot_navmesh: Detour corners instead of the sparse ray graph
 	m_cornerSlow = false;
+	if (!mesh || BotConfig::Get().trafficRetry!=1 || BotConfig::Get().unstick!=1) m_trafficRetry = {};
 	if (!nav.Ready() && !mesh) return goal; // fallback: straight line + local avoidance
 	// Failed paths also respect the two-second retry deadline. An empty failed path is
 	// a cached result, not a reason to repeat A* at the 0.75-second global throttle.
@@ -239,10 +240,12 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 			// SPEC-004 (wb_bot_unstick): climb/memory/trodden/noise cost and this bot's blocks for this one query.
 			NavCostContext cost;
 			const bool layered = BotConfig::Get().unstick == 1;
+			const bool retry = m_trafficRetry.Consume(m_now,mesh->TopologyVersion(),waterStart,
+				(goal-m_pathGoal).GetLengthSquared(),(feet-m_pathStart).GetLengthSquared());
 			const bool avoid = LadderAvoidActive();   // SPEC-009: this bot's failed ladder/jump link costs x50 for 30 s
 			if (layered)
 			{
-				cost.botSeed = unsigned(m_number) * 2654435761u; cost.trodden = CurrentTrodden(); cost.now = gEnv->pTimer->GetCurrTime(); cost.blockNow = m_now;
+				cost.botSeed = unsigned(m_number) * 2654435761u; cost.trodden = retry ? nullptr : CurrentTrodden(); cost.now = gEnv->pTimer->GetCurrTime(); cost.blockNow = m_now;
 				cost.memoryClock = UnstickClock(cost.now);
 				cost.blocks = m_unstickBlocks.empty() ? nullptr : m_unstickBlocks.data(); cost.blockCount = int(m_unstickBlocks.size());
 				if (m_now < m_unstickPointsUntil && !m_unstickPoints.empty()) { cost.points = m_unstickPoints.data(); cost.pointCount = int(m_unstickPoints.size()); }
@@ -263,11 +266,13 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 			const float queryMs=std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
 			PathQueryTimed(queryMs, gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
 			if (layered || avoid) mesh->SetCostContext(nullptr);
+			if (!found && layered && !retry && BotConfig::Get().trafficRetry==1 && !std::strcmp(why,"search_exhausted"))
+				m_trafficRetry.Arm(m_now,mesh->TopologyVersion(),waterStart);
 			if (tracing)
-				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d",
+				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d",
 					m_number,m_actorId,m_psTarget,feet.x,feet.y,feet.z,goal.x,goal.y,goal.z,
 					(goal-m_pathGoal).GetLengthSquared()>16.f?"goal":m_nextRepath<=0.f?"reset":m_path.empty()?"retry":"refresh",
-					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount);
+					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry));
 			if (!found) m_pathLinks.clear();
 			m_meshPathActive = found;
 			m_path.clear();
@@ -394,6 +399,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 void BotBrain::ResetLife()
 {
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
+	m_trafficRetry = {};
 	m_unstickSensor.Reset(); m_unstickSteps.Reset(); m_unstickStuck=false; m_unstickPoints.clear(); m_unstickPointsUntil=0;   // SPEC-004
 	m_subQueueRef=0; m_subQueueAt=-1e9f; m_subQueueCooldown=0; m_subQueueSlot=-1; m_subQueueStanding=false;   // SPEC-006a
 	if (m_subSwim) m_subSwimClear=true;   // the native bit is cleared on the next owned update (no actor here)
@@ -792,6 +798,7 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 		PSCaptureSnapshot(m_psPoints,*rules,from, waterStart?&water:nullptr);
 	}
 	if (BotConfig::Get().psSquads==1) return UpdatePSSquad(actor,decisionTime,*rules,team,feet);
+	if (m_psHoldTarget) ResetPSHold(team);
 	// DS-072: hold on native area membership of the current target, not a 6 m sphere around the entity pivot.
 	bool inside=false;
 	if (m_psTarget)
@@ -835,7 +842,7 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet)
 {
 	const TeamOrder* found=PSTeamOrder(unsigned(actor.GetEntityId()),team,rules);
-	if(!found)return false;
+	if(!found){if(m_psHoldTarget)ResetPSHold(team);return false;}
 	const TeamOrder order=*found;   // the commander may replace its vector on the next tick
 	// SPEC-005 p. 6: log the end of a fight once, for the row-5 exclusions ("combat over" + 10 s).
 	if(m_combat.LastSeen()>m_psSeenMark){m_psSeenMark=m_combat.LastSeen();m_psFight=true;}
@@ -854,6 +861,8 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 		if(order.kind!=PsKind::Spawn&&!reachable)   // the cache says reachable, this bot's own start does not
 			WB_LOG(1,"[WarsBots] #%d PS ORDER bot=%u target=%d reason=bot_unreachable fallback=roam.",m_number,actor.GetEntityId(),order.target);
 	}
+	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
+	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
 	// Playtest 09.11: standing here froze bots in a separate navmesh piece for the whole match (US on the dry lower deck
 	// of the submarine, KNDR in the pit at (1995,1239): Detour other_component). No own path: hand the bot back to the
 	// usual chain (unstick, trap recovery, roam, swim-out) exactly as with wb_bot_ps_squads 0; the 2 s snapshot from its
@@ -867,8 +876,6 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 			if(IEntityAreaProxy* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
 				inside=proxy->IsPointWithin(feet);
 	// SPEC-005b (wb_bot_ps_hold 1): a defender of an own point stands on the 15-20 m ring in cover facing the approach.
-	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
-	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
 	if(holdPath&&UpdatePSHold(actor,*point,team,feet)){ExecuteIntent(actor,decisionTime);return true;}
 	if(!reachable||inside)
 	{

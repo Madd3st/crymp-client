@@ -88,6 +88,7 @@ Cvar из того же `BotConfig.cpp` без префикса `wb_bot_`: в т
 | `wb_log` | 1 | все | Уровень лога |
 | `wb_maxbots` | 6 | все | Число ботов |
 | `wb_move_trace` | OFF | все | Позиции до 400 тыс. строк с исходной частотой, далее каждый второй образец на актёра до 1 млн строк |
+| `wb_bot_traffic_retry` | OFF | QA | При unstick после search_exhausted один очередной запрос без штрафа за посещённые полигоны. Срок 6 с, прежняя топология, тип старта, цель в пределах 4 м, старт в пределах 12 м. |
 | `wb_path_trace` | OFF | QA | 1 записывает PATHQUERY из Steer в .bots.log. Время в мс, узлы Detour, цель, причина и контекст цены. ps обозначает текущий приказ, фактическое назначение в goal. |
 | `wb_demo_record`, `wb_demo_hz` | OFF, 20 | 3 Shore | Запись демо |
 | `wb_fire_diagnostics`, `wb_physics_diagnostics`, `wb_ps_events` | OFF | 3 Shore | Диагностика |

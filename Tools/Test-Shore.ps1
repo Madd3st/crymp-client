@@ -1,4 +1,5 @@
 # Engine-free subset. Keep compiler outputs out of the sources.
+param([string]$ReplayTrace, [string]$MeshDir='Tools/RecastBake/meshes')
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -8,11 +9,19 @@ try {
         & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
     }
     New-Item -ItemType Directory -Force units | Out-Null
-    foreach ($t in 'BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
+    $detour = @('/DDT_VIRTUAL_QUERYFILTER','/IThirdParty/recastnavigation/Detour/Include','Code/CryGame/Bots/BotNavMeshCore.cpp') + @(Get-ChildItem ThirdParty/recastnavigation/Detour/Source/*.cpp | ForEach-Object FullName)
+    if ($ReplayTrace) {
+        & cl.exe /nologo /std:c++17 /O2 /EHsc /I Code @detour Tools/OfflineCheck/PathReplay.cpp /Fo:units/ /Fe:units/PathReplay.exe
+        if ($LASTEXITCODE) { throw 'compile PathReplay' }
+        & python Tools/OfflineCheck/path_replay.py $ReplayTrace $MeshDir units/PathReplay.exe
+        if ($LASTEXITCODE) { throw 'path replay' }
+        return
+    }
+    foreach ($t in 'BotUnstick','BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
         $extra = @()
         $inputs = @()
         if ($t -in 'BotNavMeshCore','BotSubSwim') {
-            $extra = @('/DDT_VIRTUAL_QUERYFILTER','/IThirdParty/recastnavigation/Detour/Include','Code/CryGame/Bots/BotNavMeshCore.cpp') + @(Get-ChildItem ThirdParty/recastnavigation/Detour/Source/*.cpp | ForEach-Object FullName)
+            $extra = $detour
             $m = 'Tools/RecastBake/meshes'
             if ($t -eq 'BotNavMeshCore') { $inputs = @("$m/Steelmill.navmesh","$m/Steelmill.navmesh","$m/Steelmill.links.txt","$m/Shore.navmesh","$m/Shore.links.txt") }
         }

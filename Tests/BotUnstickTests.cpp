@@ -12,6 +12,19 @@ static UnstickSteps Legacy() { UnstickSteps s; s.sprintTime = s.jumpTime = s.str
 
 int main()
 {
+	{
+		TrafficRetry r;
+		assert(!r.Consume(1,1,false,0,0));
+		r.Arm(1,1,false);
+		assert(r.Consume(3.1f,1,false,0,4));
+		assert(!r.Consume(3.2f,1,false,0,4));
+		r.Arm(1,1,false); assert(!r.Consume(3,2,false,0,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,true,0,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,false,17,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,false,0,145));
+		r.Arm(1,1,false); assert(!r.Consume(7,1,false,0,0));
+		r.Arm(1,1,false); assert(r.Consume(6.1f,1,false,16,144));
+	}
 	// --- remaining path: same sum as the old inline wb_bot_path_progress code (row 20 keeps the weapon goal) ---
 	std::vector<V> path{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}};
 	V feet{0, -3, 0};

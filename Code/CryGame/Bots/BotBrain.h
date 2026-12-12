@@ -228,6 +228,7 @@ private:
 	float PickupRange() const;
 	const NavPathLink* LinkAtCorner(size_t corner) const
 	{ for (const NavPathLink& l : m_pathLinks) if (size_t(l.corner)==corner) return &l; return nullptr; }
+	TrafficRetry m_trafficRetry;
 	Vec3 m_pathGoal = Vec3(0,0,0);
 	float m_nextRepath = 0, m_minRepath = 0;
 	// Movement abilities and weapon upgrades.
