@@ -77,9 +77,9 @@ struct HoldPos { float x = 0, y = 0, z = 0; };
 // Picks the defender position, or -1. `energy` turns on p. 4 (a valid candidate >= energyUp above the centre wins even
 // with a lower score). `others` are the positions other defenders of the team stand on (p. 3 spacing).
 inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy, float cz, const HoldApproach& a, bool energy,
-	const std::vector<HoldPos>& others, const HoldConfig& cfg = HoldConfig())
+	const std::vector<HoldPos>& others, const HoldConfig& cfg = HoldConfig(), const HoldPos* previous = nullptr)
 {
-	int best = -1, bestScore = -1; bool bestHigh = false; float bestDist = 1e9f;
+	int best = -1, bestScore = -1; bool bestHigh = false, bestFresh = false; float bestDist = 1e9f;
 	for (size_t i = 0; i < cands.size(); ++i)
 	{
 		const HoldCandidate& c = cands[i];
@@ -96,8 +96,17 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 		if (crowded) continue;
 		const bool high = energy && c.z - cz >= cfg.energyUp;
 		const int score = HoldScore(c, cz);
-		const bool better = best < 0 || (high != bestHigh ? high : (score != bestScore ? score > bestScore : dist < bestDist));
-		if (better) { best = int(i); bestScore = score; bestHigh = high; bestDist = dist; }
+		// Prefer a different post on rotation only among equally useful options.
+		// Reuse the current one when there is no equally safe alternative.
+		bool fresh = false;
+		if (previous)
+		{
+			const float x = c.x - previous->x, y = c.y - previous->y;
+			fresh = x*x + y*y >= cfg.spacing*cfg.spacing;
+		}
+		const bool better = best < 0 || (high != bestHigh ? high :
+			score != bestScore ? score > bestScore : fresh != bestFresh ? fresh : dist < bestDist);
+		if (better) { best = int(i); bestScore = score; bestHigh = high; bestFresh = fresh; bestDist = dist; }
 	}
 	return best;
 }

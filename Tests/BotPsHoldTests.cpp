@@ -53,6 +53,16 @@ int main()
 		CHECK(PickHold(bad, 0, 0, 0, east, false, nobody, cfg) == -1);
 		CHECK(PickHold({}, 0, 0, 0, east, false, nobody, cfg) == -1);
 	}
+	// Rotation breaks ties without sacrificing cover or inventing a position.
+	{
+		const HoldPos old{15,0,0};
+		std::vector<HoldCandidate> c = {C(15,0,0,false,false), C(16,7,0,false,false)};
+		CHECK(PickHold(c,0,0,0,east,false,nobody,cfg,&old)==1);
+		c[0].cover=true;
+		CHECK(PickHold(c,0,0,0,east,false,nobody,cfg,&old)==0);
+		c.resize(1);
+		CHECK(PickHold(c,0,0,0,east,false,nobody,cfg,&old)==0);
+	}
 	// tie: closer to the centre
 	{
 		std::vector<HoldCandidate> c = {C(19.5f, 0, 0, true, true), C(15.5f, 1, 0, true, true)};

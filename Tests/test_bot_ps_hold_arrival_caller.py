@@ -36,7 +36,8 @@ struct Vec3 { float x = 0, y = 0, z = 0; Vec3() {} Vec3(float a, float b, float 
     void NormalizeSafe(const Vec3& f) { const float l = GetLength(); if (l > .001f) { x /= l; y /= l; z /= l; } else *this = f; } };
 struct CPlayer { unsigned GetEntityId() const { return 7; } };
 struct PsHoldInfo { bool contested = false, approach = false; float ax = 0, ay = 0, az = 0; };
-bool PSHoldInfo(int, int, PsHoldInfo&) { return true; }
+bool contested = false;
+bool PSHoldInfo(int, int, PsHoldInfo& info) { info.contested = contested; return true; }
 void PSHoldClaim(int, unsigned, const float*) {}
 void PSHoldOthers(int, unsigned, std::vector<float>&) {}
 struct NavMeshCore { bool Ready() { return true; } bool Project(const float*, float*, float = 0, float = 0, float = 0) { return false; }
@@ -93,6 +94,17 @@ int main() {
     // 6. one floor, 0.4 m snap difference: arrived
     { BotBrain b; b.UpdatePSHold(a, point, 1, Vec3(17.0f, 0.6f, 102.6f));
       check(b.steers == 0 && !b.m_intent.move, "one floor, small snap offset: arrived"); }
+    // 57f00bed: a defender stopped on the near edge of a contested zone.
+    { BotBrain b; contested = true; point.z = 100;
+      check(b.UpdatePSHold(a, point, 1, Vec3(8,0,100)) && b.steers == 1 && b.m_intent.move,
+            "contested: continue toward the verified interior goal");
+      check(b.steerGoal.x == 0 && b.steerGoal.z == 100, "contest uses the area goal");
+      b.m_intent = Intent();
+      check(!b.UpdatePSHold(a, point, 1, Vec3(0,0,100)) && b.steers == 1,
+            "at destination: return to native area check");
+      check(b.UpdatePSHold(a, point, 1, Vec3(0,0,103)) && b.steers == 2,
+            "above destination: do not settle on wrong floor");
+      contested = false; }
     if (fails) { std::printf("SPEC-005b hold arrival caller FAILED (%d)\n", fails); return 1; }
     std::printf("SPEC-005b hold arrival caller PASS\n");
     return 0;

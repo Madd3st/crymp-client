@@ -908,7 +908,17 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 	{
 		if(!m_psHoldCapture)WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=(%.1f,%.1f,%.1f) reason=capture t=%.1f.",m_number,self,point.id,point.x,point.y,point.z,m_now);
 		m_psHoldCapture=true;
-		return false;
+		// 57f00bed: both sides stopped at opposite boundaries of the same
+		// zone. Use the existing interior destination, never an unseen actor.
+		const Vec3 goal(point.x,point.y,point.z);
+		const Vec3 delta=goal-feet;
+		if (point.hasDestination && !HoldArrived(delta.x,delta.y,delta.z,2.0f))
+		{
+			const Vec3 step=Steer(feet,goal);
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			return true;
+		}
+		return false; // still require the native area test in UpdatePSSquad
 	}
 	const HoldConfig cfg;
 	const float hitAt=m_blackboard.damagedUntil>0.0f?m_blackboard.damagedUntil-3.0f:-1e9f;   // damagedUntil = hit + 3 s
@@ -952,7 +962,9 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		std::vector<float> flat; PSHoldOthers(team,self,flat);
 		std::vector<HoldPos> others;
 		for(size_t i=0;i+2<flat.size();i+=3)others.push_back(HoldPos{flat[i],flat[i+1],flat[i+2]});
-		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg);
+		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
+		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
+		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr);
 		m_psHoldTimer.Assign(m_now,HoldPeriod(Rand01(),cfg));
 		if(pick<0)
 		{
