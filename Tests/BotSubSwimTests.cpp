@@ -4,6 +4,7 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotSubSwim.h"
 #include <cmath>
+#include "CryGame/Bots/BotSwimProgress.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -18,8 +19,22 @@ int main(int argc, char** argv)
 	const char* path = argc > 1 ? argv[1] : "Tools/RecastBake/meshes/Shore.navmesh";
 	NavMeshCore m; std::string err;
 	if (!m.LoadFile(path, &err)) { std::printf("FAIL load %s: %s\n", path, err.c_str()); return 1; }
+    // Shore 4a896ab7, actor 130963. Repeated successful paths while oscillating.
+    SwimProgress progress;
+    for (int i=0;i<10;++i) CHECK(!progress.Probe(float(i),2087.75f,1894.f+i%2));
+    CHECK(progress.Probe(10.f,2087.75f,1894.f));
+    const float start[3]={2087.715f,1894.239f,97.997f}, goal[3]={1794.54f,1690.64f,101.47f};
+    const auto bounds=WaterQueryBounds(1.403f);
+    CHECK(m.SwimDetour(start,goal,bounds,progress.reverse,progress.waypoint));
+    CHECK(m.RayClear(start,progress.waypoint,&bounds));
+    CHECK(!m.SwimDetour(start,start,bounds,false,progress.waypoint));
+    progress.until=16.f;
+    CHECK(progress.Following(11.f,start[0],start[1]));
+    CHECK(!progress.Following(16.f,start[0],start[1]));
+    for(int i=20;i<45;++i) CHECK(!progress.Probe(float(i),float(i),0.f));
 	// the bot in the water pocket under the lower deck (07.11: 130993 at (2118.7,1882.6,88.4), swim=1)
 	const float pit[3] = {2118.7f, 1882.6f, 88.4f};
+	CHECK(!m.SwimDetour(pit,goal,bounds,false,progress.waypoint));
 	CHECK(m.SolidAbove(pit));                                     // floor 90.16 / deck 99.76 above
 	float w[3] = {0, 0, 0};
 	CHECK(m.NearestOpenWater(pit, 40.f, w));

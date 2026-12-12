@@ -215,6 +215,26 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 	NavMeshCore* mesh = CurrentNavMesh(); // P0, wb_bot_navmesh: Detour corners instead of the sparse ray graph
 	m_cornerSlow = false;
 	if (!mesh || BotConfig::Get().trafficRetry!=1 || BotConfig::Get().unstick!=1) m_trafficRetry = {};
+    NavQueryBounds swimBounds;
+    if (mesh && BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 &&
+        m_blackboard.swimming && !m_blackboard.visible && !m_subSwim && !m_link.Active() &&
+        (goal-feet).GetLengthSquared2D()>144.f && WaterStartBounds(m_blackboard, feet.z, swimBounds))
+    {
+        if (m_swimProgress.Probe(m_now, feet.x, feet.y))
+        {
+            const float p[3]={feet.x,feet.y,feet.z}, g[3]={goal.x,goal.y,goal.z};
+            const bool found=mesh->SwimDetour(p,g,swimBounds,m_swimProgress.reverse,m_swimProgress.waypoint);
+            if (found) { m_swimProgress.until=m_now+6.f; m_nextRepath=0; }
+            WB_LOG(1,"[WarsBots] #%d SWIM DETOUR actor=%u found=%d pos=(%.1f,%.1f,%.1f)",m_number,m_actorId,int(found),feet.x,feet.y,feet.z);
+        }
+        if (m_swimProgress.Following(m_now,feet.x,feet.y))
+        {
+            m_meshPathActive=false;
+            const float* w=m_swimProgress.waypoint;
+            return Vec3(w[0],w[1],w[2]);
+        }
+    }
+    else m_swimProgress = {};
 	if (!nav.Ready() && !mesh) return goal; // fallback: straight line + local avoidance
 	// Failed paths also respect the two-second retry deadline. An empty failed path is
 	// a cached result, not a reason to repeat A* at the 0.75-second global throttle.
@@ -398,6 +418,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 
 void BotBrain::ResetLife()
 {
+    m_swimProgress = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
 	m_trafficRetry = {};
 	m_unstickSensor.Reset(); m_unstickSteps.Reset(); m_unstickStuck=false; m_unstickPoints.clear(); m_unstickPointsUntil=0;   // SPEC-004

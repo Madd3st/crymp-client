@@ -317,6 +317,27 @@ unsigned long long NavMeshCore::StartRef(const float* start, float* snapped, con
 	return ref;
 }
 
+// Local surface detour. Reject dry decks, blocked rays and covered endpoints.
+bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out) const
+{
+    float a[3];
+    if (!StartRef(start, a, &bounds) || SolidAbove(start)) return false;
+    const float dx = goal[0]-a[0], dy = goal[1]-a[1];
+    const float length = std::hypot(dx, dy);
+    if (length < 12.f) return false;
+    const NavQueryBounds surface{0.4f, 0.6f, 0.6f};
+    for (float sign : {1.f, -1.f})
+    {
+        const float side = reverse ? -sign : sign;
+        const float q[3] = {a[0]+(4*dx-6*side*dy)/length, a[1]+(4*dy+6*side*dx)/length, a[2]};
+        float b[3];
+        if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
+        out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+        return true;
+    }
+    return false;
+}
+
 bool NavMeshCore::RayClear(const float* a, const float* b, const NavQueryBounds* startBounds) const
 {
 	float snapped[3];

@@ -86,6 +86,7 @@ public:
 	// direction from that edge into the mesh (Crysis frame). The mesh is eroded by the bake radius (0.3 m) while the
 	// player capsule is 0.4 m, so paths that hug an edge rub walls; callers push corners inward by the difference.
 	// False when p is off the mesh. dist = maxRadius and dir = 0 when no edge is in range.
+	bool SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out) const;
 	// Straight walk a -> b stays on the mesh (Detour raycast along the surface from a's poly). Used before skipping a
 	// path corner: a corner reached "within 1.5 m" is only passed when the next one is in straight reach, otherwise
 	// the bot cuts the turn into the wall the corner was going around.
