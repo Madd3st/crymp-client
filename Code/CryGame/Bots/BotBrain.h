@@ -141,6 +141,7 @@ private:
     bool RunTrapResort(CPlayer& actor, const Vec3& p);
     BotTrapWatchdog m_trap;
     TrapLastResort m_trapResort;     // D-064: jumps and navmesh steps before the TRAP4 self-kill
+    Vec3 m_trapStepGoal=Vec3(0,0,0); // fixed endpoint validated at step start
     bool m_trapResortJump=false;     // a series jump requested, not yet started (grounded, defense, cooldown)
     Vec3 m_trapDirection=Vec3(0,1,0);
     float m_trapStepUntil=0;

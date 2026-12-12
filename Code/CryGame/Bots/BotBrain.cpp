@@ -256,11 +256,18 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 				cost.avoidMult = kLadderAvoidCost;
 			}
 			if (layered || avoid) mesh->SetCostContext(&cost);
+			const bool tracing=BotConfig::Get().pathTrace==1;
+			int nodes=0;
 			const auto queryStart = std::chrono::steady_clock::now();
-			found = mesh->FindPathLinks(a, b, xyz, m_pathLinks, &why, waterStart ? &water : nullptr);
-			PathQueryTimed(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count(),
-				gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
+			found = mesh->FindPathLinks(a, b, xyz, m_pathLinks, &why, waterStart ? &water : nullptr, tracing ? &nodes : nullptr);
+			const float queryMs=std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
+			PathQueryTimed(queryMs, gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
 			if (layered || avoid) mesh->SetCostContext(nullptr);
+			if (tracing)
+				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d",
+					m_number,m_actorId,m_psTarget,feet.x,feet.y,feet.z,goal.x,goal.y,goal.z,
+					(goal-m_pathGoal).GetLengthSquared()>16.f?"goal":m_nextRepath<=0.f?"reset":m_path.empty()?"retry":"refresh",
+					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount);
 			if (!found) m_pathLinks.clear();
 			m_meshPathActive = found;
 			m_path.clear();
@@ -1783,7 +1790,7 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
     const Vec3 side(-forward.y,forward.x,0);
     if (act==TrapResortAction::Jump)
     {
-        m_trapResortJump=true; m_trapDirection=forward; m_trapStepUntil=m_now+m_trapResort.attemptTime;
+        m_trapResortJump=true; m_trapStepUntil=0.f; // vertical only, including after the request
         WB_LOG(1,"[WarsBots] TRAP4 jump actor=%u attempt=%d pos=(%.2f,%.2f,%.2f).",actor.GetEntityId(),m_trapResort.Attempt(),p.x,p.y,p.z);
     }
     else if (act!=TrapResortAction::None)
@@ -1799,15 +1806,15 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
             if (mesh && mesh->PolyAt(q)!=0 && mesh->RayClear(a,q)) { dist=d; break; }
         }
         m_trapResortJump=false;
-        m_trapDirection=dist>0.f?dir*(dist/3.f):Vec3(0,0,0);
+        m_trapStepGoal=p+dir*dist;
         m_trapStepUntil=dist>0.f?m_now+m_trapResort.attemptTime:0.f;
         WB_LOG(1,"[WarsBots] TRAP4 step actor=%u attempt=%d dir=%s dist=%.1f to=(%.2f,%.2f,%.2f) pos=(%.2f,%.2f,%.2f).",
             actor.GetEntityId(),m_trapResort.Attempt(),TrapResortName(act),dist,p.x+dir.x*dist,p.y+dir.y*dist,p.z,p.x,p.y,p.z);
     }
     // the request of the running attempt (held until the attempt's time is over)
     m_combat.StopFire();m_intent.combat=BotCombatIntent::None;
-    if (m_now<m_trapStepUntil && m_trapDirection.GetLength2D()>0.01f && !m_trapResortJump)
-        WBI_MOVETO(p+m_trapDirection*3.f,m_intent.aim);
+    if (m_now<m_trapStepUntil)
+        WBI_MOVETO(m_trapStepGoal,m_intent.aim);
     else
         WBI_MOVETO(p,m_intent.aim);
     m_intent.strafe=false;WBI(gait,BotGait::Run);WBI(suitMode,NANOMODE_DEFENSE);
@@ -1823,7 +1830,7 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
 void BotBrain::UpdateUnstick(CPlayer& actor)
 {
 	BotManager& manager=g_pGame->GetBotManager();
-	if (BotConfig::Get().unstick!=1 || !gEnv->bServer || !manager.Owns(actor.GetEntityId()) || !manager.CanRunLocalIA() || LadderQueued())
+	if (m_trapResort.Active() || BotConfig::Get().unstick!=1 || !gEnv->bServer || !manager.Owns(actor.GetEntityId()) || !manager.CanRunLocalIA() || LadderQueued())
 	{ m_unstickSteps.Reset(); m_unstickSensor.Reset(); m_unstickStuck=false; m_unstickHasStall=false; m_unstickBackTried=false; return; }
 	const Vec3 feet=actor.GetEntity()->GetWorldPos();
 	const float world=gEnv->pTimer->GetCurrTime();
@@ -2048,13 +2055,13 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
 	m_link.SetBlockedFailFast(BotConfig::Get().linkFailFast==1); // DS-048, default OFF
 	if (BotConfig::Get().ladder!=1) CancelLadderQueue("ladder_off");
 	if (BotConfig::Get().ladder==1 && ApplyLadderExecutor(actor)) return; // DS-107: immediate/exclusive ownership
-	if (BotConfig::Get().jumpLinks==1) ApplyLinkExecutor(actor); else m_link.Reset(); // C-036
+	if (!m_trapResort.Active() && BotConfig::Get().jumpLinks==1) ApplyLinkExecutor(actor); else m_link.Reset(); // C-036
 	UpdateUnstick(actor); // SPEC-004, wb_bot_unstick (default OFF)
 	// wb_bot_jump_sanity: on a navmesh path the mesh already proved the way (jumps come from baked links); the low
 	// obstacle rays read stair steps as a wall and asked for Strength jumps at every staircase (149 of 364, owner
 	// playtest 25.10). Trap recovery still jumps (level 3) when stuck.
 	const bool obstacleJumps=!(BotConfig::Get().jumpSanity==1 && m_intent.meshPath && m_trap.Level()<2);
-	if (obstacleJumps && !m_link.Active() && m_unstickSteps.Step()==UnstickStep::None && m_intent.move && m_blackboard.grounded && m_now>=m_blackboard.nextJump && m_now>=m_testUntil &&
+	if (obstacleJumps && !m_trapResort.Active() && !m_link.Active() && m_unstickSteps.Step()==UnstickStep::None && m_intent.move && m_blackboard.grounded && m_now>=m_blackboard.nextJump && m_now>=m_testUntil &&
         !(m_trap.Level()>=2 && m_now<m_trapStepUntil))
 	{
 		const Vec3 direction=(m_intent.destination-m_blackboard.position).GetNormalizedSafe(FORWARD_DIRECTION);

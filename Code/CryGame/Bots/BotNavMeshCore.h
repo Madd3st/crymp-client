@@ -126,7 +126,7 @@ public:
 	// water ref (hole) or a non-water ref fails closed: it never falls back to the dry/seabed/stacked floor. The dry
 	// start (no bounds) and the goal keep the existing dry behavior.
 	bool FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr) const;
+		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr, int* nodes = nullptr) const;
 
 	// SPEC-004: true only when Detour was built with DT_VIRTUAL_QUERYFILTER (CMake/CI); otherwise the cost layer is inert.
 	static bool CostLayerAvailable();

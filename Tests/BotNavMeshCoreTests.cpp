@@ -147,7 +147,11 @@ int main(int argc, char** argv)
 		}
 		const int walkParts = L.Components();
 		std::vector<float> p2; std::vector<NavPathLink> links;
-		assert(L.FindPathLinks(s289, s176, p2, links, &why) && links.empty());    // walk only: no links on the path
+		int nodes=-1;
+		assert(L.FindPathLinks(s289, s176, p2, links, &why, nullptr, &nodes) && links.empty());
+		assert(nodes>0);
+		L.FindPathLinks(s289, s289, p2, links, &why, nullptr, &nodes);
+		assert(nodes==0);    // walk only: no links on the path
 		L.SetLinkMask(NavLinkFlag(NavLinkDrop) | NavLinkFlag(NavLinkJump) | NavLinkFlag(NavLinkStrength));
 		assert(L.Components() < walkParts);                                       // links join parts
 		// every spawn-to-spawn path that uses links reports them on consecutive corners

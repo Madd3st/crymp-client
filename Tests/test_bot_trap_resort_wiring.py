@@ -58,4 +58,65 @@ check(brain.count('m_trap.Reset(); m_trapStepUntil=0;') == 0, 'every watchdog re
 check(brain.count('m_trap.Reset(); m_trapResort.Reset();') >= 7, 'resets: init, death, level change, ladder queue, disable, freed, series abort')
 check('TrapLastResort m_trapResort;' in header and 'bool RunTrapResort(CPlayer& actor, const Vec3& p);' in header, 'members declared')
 
+# Compile the actual caller against deterministic player and mesh boundaries.
+import subprocess
+unstick = code(body(brain, 'void BotBrain::UpdateUnstick('))
+check(re.search(r'if\s*\(m_trapResort.Active\(\) \|\|[^{}]+\)\s*\{[^}]*m_unstickSteps.Reset\(\);[^}]*m_unstickSensor.Reset\(\);[^}]*return;', unstick),
+      'active recovery clears competing unstick chain before dispatch')
+preamble=r'''
+#include "CryGame/Bots/BotTrapWatchdog.h"
+#include <vector>
+#include <cmath>
+#include <cstdio>
+using namespace WarsBots;
+struct Vec3 { float x,y,z; Vec3(float a=0,float b=0,float c=0):x(a),y(b),z(c){} Vec3 operator+(Vec3 o)const{return {x+o.x,y+o.y,z+o.z};} Vec3 operator-(Vec3 o)const{return {x-o.x,y-o.y,z-o.z};} Vec3 operator-()const{return {-x,-y,-z};} Vec3 operator*(float v)const{return {x*v,y*v,z*v};} float GetLength2D()const{return std::sqrt(x*x+y*y);} void NormalizeSafe(Vec3 f){float d=GetLength2D();*this=d>0?*this*(1/d):f;} };
+enum class BotJump {None,Normal,Strength}; enum class BotGait {Run,Walk,Sprint}; enum class BotCombatIntent {None};
+enum { NANOMODE_DEFENSE=0,NANOMODE_STRENGTH=1,NANOMODE_SPEED=2 };
+struct Entity {void* GetScriptTable(){return nullptr;}};
+struct CPlayer {Entity e; Entity* GetEntity(){return &e;} unsigned GetEntityId(){return 42;} int GetHealth(){return 100;} CPlayer GetBaseQuat(){return *this;} Vec3 GetColumn1(){return {1,0,0};}};
+int kills=0; struct CGameRules {Entity e;Entity* GetEntity(){return &e;}}; struct Game {CGameRules r; CGameRules* GetGameRules(){return &r;}} game;Game* g_pGame=&game;
+namespace Script {bool CallMethod(void*,const char*,void*){++kills;return true;}}
+bool allow=false; int navCalls=0;struct NavMeshCore {unsigned PolyAt(const float*){++navCalls;return allow;} bool RayClear(const float*,const float*){++navCalls;return allow;}} mesh;
+NavMeshCore* CurrentNavMesh(){return &mesh;}
+struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool strafe=false,unstickClimb=false,unstickStrength=false;};
+struct BB {bool canMove=true,waterMovement=false,grounded=true;int mode=0;float nextJump=0,energy=200;};
+struct Resettable {void Reset(){} };struct Combat {void StopFire(){}};struct Loco {void Stop(CPlayer&){}};
+#define WB_LOG(...) ((void)0)
+#define WBI(f,v) (m_intent.f=(v))
+#define WBI_MOVETO(d,a) do{m_intent.destination=(d);m_intent.aim=(a);}while(0)
+struct BotBrain { BB m_blackboard; Intent m_intent; BotTrapWatchdog m_trap;TrapLastResort m_trapResort;float m_now=0,m_trapStepUntil=0,m_nextRepath=0,m_minRepath=0;bool m_trapResortJump=false,m_cornerSlow=false,m_unstickJumped=false;Vec3 m_trapStepGoal,m_trapDirection,m_unstickBack{0,-5,0},m_unstickWait{0,4,0};std::vector<Vec3> m_path;std::vector<int> m_pathLinks;size_t m_pathIndex=0,m_cornerFor=0;Resettable m_link;Combat m_combat;Loco m_locomotion;
+ bool RunTrapResort(CPlayer&,const Vec3&);
+};
+'''
+main=r'''
+#include <cassert>
+int main() {
+    BotBrain b; CPlayer actor; Vec3 p;
+    b.m_intent.destination={10,0,0};
+    b.m_trapResort.Begin(0,0,0);
+    b.RunTrapResort(actor,p);
+    assert(b.m_intent.jump==BotJump::Normal);
+    b.m_now=.1f;
+    b.RunTrapResort(actor,p);
+    assert(b.m_intent.jump==BotJump::None && b.m_intent.destination.GetLength2D()==0 && navCalls==0);
+    b.m_now=2;
+    b.RunTrapResort(actor,p);
+    assert(navCalls>0 && b.m_intent.destination.GetLength2D()==0);
+    allow=true;
+    b.m_now=4; b.RunTrapResort(actor,p);
+    b.m_now=6; b.RunTrapResort(actor,p);
+    Vec3 goal=b.m_intent.destination;
+    assert(goal.GetLength2D()==3);
+    b.m_now=6.1f; b.RunTrapResort(actor,goal*.2f);
+    assert((goal-b.m_intent.destination).GetLength2D()==0);
+    b.m_blackboard.waterMovement=true;
+    b.m_now=12; b.RunTrapResort(actor,p);
+    assert(!b.m_trapResort.Active() && !kills);
+}
+'''
+out=ROOT/'units'/'trap-caller'
+out.mkdir(parents=True,exist_ok=True)
+(out/'caller.cpp').write_text(preamble+resort+main,encoding='utf-8')
+subprocess.run(['cl','/nologo','/std:c++17','/EHsc','/I',str(ROOT/'Code'),'caller.cpp'],cwd=out,check=True)
+subprocess.run([str(out/'caller.exe')],cwd=out,check=True)
 sys.exit(1 if fails else 0)

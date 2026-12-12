@@ -4,6 +4,7 @@
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "DetourCommon.h"
+#include "DetourNode.h"
 #include "DetourAlloc.h"
 #include <cstdio>
 #include <cstring>
@@ -544,8 +545,9 @@ bool NavMeshCore::BanLinkKeepingExits(unsigned long long ref, const float* start
 }
 
 bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-	const char** reason, const NavQueryBounds* startBounds) const
+	const char** reason, const NavQueryBounds* startBounds, int* nodes) const
 {
+	if (nodes) *nodes=0;
 	xyz.clear(); links.clear();
 	auto fail = [&](const char* why) { if (reason) *reason = why; return false; };
 	if (!m_query) return fail("navmesh_not_loaded");
@@ -562,6 +564,8 @@ bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vect
 	float rs[3], rg[3]; ToRecast(s, rs); ToRecast(g, rg);
 	dtPolyRef polys[256]; int npolys = 0;
 	const dtStatus pathStatus=m_query->findPath(a, b, rs, rg, m_filter, polys, &npolys, 256);
+	// Same-poly queries can return before Detour clears the previous pool.
+	if (nodes && a!=b) *nodes=m_query->getNodePool()->getNodeCount();
 	if (dtStatusFailed(pathStatus) || npolys == 0) return fail("findpath_failed");
 	if (dtStatusDetail(pathStatus, DT_OUT_OF_NODES)) return fail("search_exhausted");
 	float end[3]; dtVcopy(end, rg);
