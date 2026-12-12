@@ -2163,6 +2163,9 @@ bool BotBrain::ApplyLadderExecutor(CPlayer& actor)
 {
 	if (BotConfig::Get().subExit!=1) CancelLadderQueue("flag_off");
 	if (m_ladder.Active()) { CancelLadderQueue("climbing"); return true; }
+	// The ladder tick returns before locomotion. A new grab here would consume
+	// the recovery attempt without executing it (Shore 57f00bed, t=223.90).
+	if (m_trapResort.Active()) { CancelLadderQueue("trap4"); return false; }
 	if (m_link.Active()) { CancelLadderQueue("link"); return false; } // an existing jump/drop keeps ownership until its own completion
 	NavMeshCore* mesh=CurrentNavMesh();
 	if (!mesh || !m_meshPathActive || !m_intent.move || m_intent.combat==BotCombatIntent::Fire) { CancelLadderQueue(m_intent.combat==BotCombatIntent::Fire?"combat":"path"); return false; }
