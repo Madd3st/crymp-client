@@ -6,6 +6,22 @@ function WarsBotsPS:Attach(rules)
     if rules.warsBotsPSAttached then return; end
     self.rules = rules;
     rules.botPlayers = rules.botPlayers or {};
+    -- Only match participants use PvP scaling. Keep native NPC and world damage.
+    local original = rules.GetDamageTable;
+    if original then
+        local function registered(entity)
+            return entity.warsBot == true and rules.botPlayers[entity.id] == true;
+        end
+        rules.GetDamageTable = function(self, source, target)
+            if self == rules and self.DamagePlayerToPlayer and source and source.actor and target and target.actor then
+                local s, t = registered(source), registered(target);
+                if (s and (t or target.actor:IsPlayer())) or (t and source.actor:IsPlayer()) then
+                    return self.DamagePlayerToPlayer;
+                end
+            end
+            return original(self, source, target);
+        end
+    end
     rules.warsBotsPSAttached = true;
 end
 

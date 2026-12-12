@@ -17,6 +17,7 @@ try {
         if ($LASTEXITCODE) { throw 'path replay' }
         return
     }
+    & ./Tools/Test-PSDamage.ps1
     foreach ($t in 'BotUnstick','BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
         $extra = @()
         $inputs = @()

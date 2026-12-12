@@ -29,9 +29,13 @@ check('hold scan only with the flag', 'if (BotConfig::Get().psHold == 1 && now >
 check('TAC from the stock inventory class', 'GetCountOfClass("TACGun")' in cap)
 check('claims dropped for bots off the roster', 'tr.holdPos.erase(h)' in cap)
 sq = body(brain, 'bool BotBrain::UpdatePSSquad(')
+check('advance only on disputed capture inside with hold enabled',
+      'if(inside && reachable && !order.hold && BotConfig::Get().psHold==1)' in sq and
+      'advance=CaptureAdvance(PSBothTeamsInside(point->id)' in sq and
+      'it->second == 3' in cap and 'proxy->IsPointWithin(l.p)' in cap)
 i_hold = sq.find('const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;')
 check('hold path only with the flag, a hold order on an own reachable point', i_hold > 0)
-check('hold path before the stage-1 stand-inside branch', 0 < i_hold < sq.find('if(!reachable||inside)'))
+check('hold path before the stage-1 stand-inside branch', 0 < i_hold < sq.find('if(!reachable||(inside&&!advance))'))
 check('flag OFF / other task resets the hold state', 'if(!holdPath&&m_psHoldTarget)ResetPSHold(team);' in sq)
 check('dead defenders relinquish their position without dropping roster membership',
       'if (!isAlive || respawned) tr.holdPos.erase(id);' in cap)

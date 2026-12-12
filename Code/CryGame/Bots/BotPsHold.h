@@ -141,6 +141,12 @@ inline bool HoldArrived(float dx, float dy, float dz, float xy = 1.2f, float up 
 	return dx * dx + dy * dy <= xy * xy && std::fabs(dz) <= up;
 }
 
+// A disputed capture cannot progress while both sides wait at the boundary.
+inline bool CaptureAdvance(bool bothTeams, float dx, float dy, float dz)
+{
+    return bothTeams && !HoldArrived(dx,dy,dz,2.0f);
+}
+
 // Per-defender timing state: when to pick a new position. A hit re-picks at once (p. 5); otherwise the period runs.
 struct HoldTimer
 {

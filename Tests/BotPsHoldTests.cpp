@@ -14,6 +14,11 @@ static HoldCandidate C(float x, float y, float z, bool cover, bool sees, float p
 
 int main()
 {
+    // Shore-03 at t=400. Two attackers at opposite entrances, one actor inside.
+    CHECK(CaptureAdvance(true, -8.764f, 4.161f, .032f));
+    CHECK(CaptureAdvance(true, 9.171f, -.268f, .036f));
+    CHECK(!CaptureAdvance(true, .147f, -.98f, .033f));
+    CHECK(!CaptureAdvance(false, -8.764f, 4.161f, .032f));
 	const HoldConfig cfg;
 	const HoldApproach east = MakeApproach(0, 0, 200, 0);   // enemy to +x
 	CHECK(east.valid && std::fabs(east.x - 1.f) < 1e-5f);

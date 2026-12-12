@@ -323,7 +323,7 @@ struct Commander
 	bool baseFound[3] = {false, false, false};
 	Vec3 basePos[3];                                   // SPEC-005b: the team base (approach fallback)
 	std::vector<PsCapturePoint> points;                // last snapshot (SPEC-005b approach/contested)
-	std::map<int, int> contested;                      // target -> team with a living enemy inside its area (SPEC-005b)
+	std::map<int, int> contested;                      // target -> occupied team bits, no actor positions
 	float nextHoldScan = 0.f;
 	std::map<int, float> fromBase[3];                  // target -> path length from the team base (absent: no path)
 	std::map<std::pair<int, int>, float> between;      // (from target, to target) -> path length (absent: no path)
@@ -398,12 +398,12 @@ void HoldScan(Commander& c, CGameRules& rules, float now)
 	}
 	for (const PsCapturePoint& p : c.points)
 	{
-		if (p.ownerTeam < 1 || p.ownerTeam > 2 || !p.areaId) continue;
+		if (!p.areaId) continue;
 		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
 		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
 		if (!proxy) continue;
 		for (const Live& l : live)
-			if (l.team != p.ownerTeam && proxy->IsPointWithin(l.p)) { c.contested[p.id] = p.ownerTeam; break; }
+			if (proxy->IsPointWithin(l.p)) c.contested[p.id] |= 1 << (l.team - 1);
 	}
 }
 
@@ -581,6 +581,13 @@ const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules)
 	return nullptr;
 }
 
+bool PSBothTeamsInside(int target)
+{
+    const auto& occupied = Cmd().contested;
+    auto it = occupied.find(target);
+    return it != occupied.end() && it->second == 3;
+}
+
 bool PSHoldInfo(int team, int target, PsHoldInfo& out)
 {
 	out = PsHoldInfo();
@@ -599,7 +606,7 @@ bool PSHoldInfo(int team, int target, PsHoldInfo& out)
 	}
 	if (!out.approach && c.baseFound[enemy]) { out.approach = true; out.ax = c.basePos[enemy].x; out.ay = c.basePos[enemy].y; out.az = c.basePos[enemy].z; }
 	auto k = c.contested.find(target);
-	out.contested = k != c.contested.end() && k->second == team;
+	out.contested = k != c.contested.end() && (k->second & (1 << (enemy - 1))) != 0;
 	return true;
 }
 

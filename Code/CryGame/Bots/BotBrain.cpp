@@ -877,9 +877,17 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 				inside=proxy->IsPointWithin(feet);
 	// SPEC-005b (wb_bot_ps_hold 1): a defender of an own point stands on the 15-20 m ring in cover facing the approach.
 	if(holdPath&&UpdatePSHold(actor,*point,team,feet)){ExecuteIntent(actor,decisionTime);return true;}
-	if(!reachable||inside)
+	// In a stalemate approach the known interior destination instead of
+	// waiting at opposite edges. Combat and visibility remain authoritative.
+	bool advance=false;
+	if(inside && reachable && !order.hold && BotConfig::Get().psHold==1)
 	{
-		WBI(move,false);   // no ping-pong: stand (team spawn hold, or inside the zone until captured / the commander moves it)
+		const Vec3 delta=Vec3(point->x,point->y,point->z)-feet;
+		advance=CaptureAdvance(PSBothTeamsInside(point->id),delta.x,delta.y,delta.z);
+	}
+	if(!reachable||(inside&&!advance))
+	{
+		WBI(move,false);
 		if(reachable)WBI(aim,Vec3(point->x,point->y,point->z+1.5f));
 	}
 	else

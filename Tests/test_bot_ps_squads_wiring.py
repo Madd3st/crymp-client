@@ -37,7 +37,7 @@ i_fb = sq.find('if(order.kind!=PsKind::Spawn&&!reachable)return false;')
 check('no own path: back to the usual chain (unstick/roam/swim), not a stand',
       i_fb > 0 and 'reason=bot_unreachable fallback=roam.' in sq
       and i_fb < sq.find('bool inside=false;') < sq.find('WBI(move,false);'))
-check('stand only for the team spawn hold or inside the zone', 'if(!reachable||inside)' in sq)
+check('stand only for the team spawn hold or inside the zone', 'if(!reachable||(inside&&!advance))' in sq)
 # logs
 check('PS ORDER fields', re.search(r'PS ORDER team=%d bot=%u target=%d kind=%s role=%s pair=%d reason=%s', cap))
 check('PS ORDER unreachable once per state change', 'reason=unreachable.' in cap and 'r->second != t.reachable' in cap)

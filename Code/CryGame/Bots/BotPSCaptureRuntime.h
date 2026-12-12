@@ -18,6 +18,7 @@ struct PsHoldInfo
 	bool approach = false; float ax = 0, ay = 0, az = 0;   // nearest enemy point by cached path, else the enemy base
 	bool contested = false;                                 // a living enemy is inside the native capture area
 };
+bool PSBothTeamsInside(int target);
 bool PSHoldInfo(int team, int target, PsHoldInfo& out);
 // Defender positions of the team (p. 3 spacing): claim/clear this bot's position, read the others'.
 void PSHoldClaim(int team, unsigned bot, const float* pos);
