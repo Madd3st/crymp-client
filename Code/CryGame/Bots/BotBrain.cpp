@@ -419,6 +419,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 
 void BotBrain::ResetLife()
 {
+	m_shoreExit = {};
     m_swimProgress = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
 	m_trafficRetry = {};
@@ -885,6 +886,30 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	}
 	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
+	// Local shoreline exit. Keep native SafeStep checks across the gap.
+	NavMeshCore* shoreMesh = CurrentNavMesh();
+	if (!reachable && order.kind!=PsKind::Spawn && point && point->validAreaGoal &&
+		BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 && shoreMesh &&
+		m_blackboard.waterValid && m_blackboard.waterAllowed && !m_combat.Target() &&
+		!m_subSwim && !m_link.Active() && !m_ladder.Active())
+	{
+		const float p[3]={feet.x,feet.y,feet.z}, goal[3]={point->x,point->y,point->z};
+		const float previous=m_shoreExit.until;
+		if (m_shoreExit.Update(*shoreMesh,m_now,point->id,p,m_blackboard.waterZ,goal))
+		{
+			const float* w=m_shoreExit.waypoint;
+			const Vec3 step(w[0],w[1],w[2]);
+			if (previous!=m_shoreExit.until)
+				WB_LOG(1,"[WarsBots] #%d SHORE EXIT actor=%u target=%d pos=(%.1f,%.1f,%.1f) step=(%.1f,%.1f,%.1f)",m_number,actor.GetEntityId(),point->id,feet.x,feet.y,feet.z,w[0],w[1],w[2]);
+			m_meshPathActive=false;
+			m_nextRepath=0;
+			m_intent.meshPath=false;
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			ExecuteIntent(actor,decisionTime);
+			return true;
+		}
+	}
+	else m_shoreExit.until=0;
 	// Playtest 09.11: standing here froze bots in a separate navmesh piece for the whole match (US on the dry lower deck
 	// of the submarine, KNDR in the pit at (1995,1239): Detour other_component). No own path: hand the bot back to the
 	// usual chain (unstick, trap recovery, roam, swim-out) exactly as with wb_bot_ps_squads 0; the 2 s snapshot from its

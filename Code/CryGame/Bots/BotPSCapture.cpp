@@ -254,6 +254,7 @@ const std::vector<PsCapturePoint>& BasePoints()
 		point.areaId = areaEntityId;
 		point.areaLocalId = localAreaId;
 		point.hasDestination = validDestination;
+		point.validAreaGoal = validDestination;
 		point.value = index > 0 ? index : 1;
 		point.captureSeconds = int(captureTime);
 		point.power = isEnergy;

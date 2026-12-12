@@ -3,6 +3,7 @@
 // hull side; out in the open sea nothing is overhead. Run from the repository root (CI does). No engine.
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotSubSwim.h"
+#include "CryGame/Bots/BotShoreExit.h"
 #include <cmath>
 #include "CryGame/Bots/BotSwimProgress.h"
 #include <cstdio>
@@ -19,6 +20,19 @@ int main(int argc, char** argv)
 	const char* path = argc > 1 ? argv[1] : "Tools/RecastBake/meshes/Shore.navmesh";
 	NavMeshCore m; std::string err;
 	if (!m.LoadFile(path, &err)) { std::printf("FAIL load %s: %s\n", path, err.c_str()); return 1; }
+    // fb573e1f: disconnected shallows during the order to capture bunker 211.
+    {
+        const float foot[3]={2087.81f,1780.16f,99.58f}, bunker[3]={2149.41f,1292.33f,123.78f};
+        CHECK(!m.Reachable(foot,bunker,2.6f));
+        ShoreExit exit;
+        CHECK(exit.Update(m,600.f,211,foot,99.4f,bunker));
+        const auto water=WaterQueryBounds();
+        CHECK(m.Reachable(exit.waypoint,bunker,2.6f,&water));
+        CHECK(exit.Update(m,600.2f,211,foot,99.4f,bunker));
+        CHECK(!exit.Update(m,600.4f,212,foot,99.4f,bunker));
+        CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
+        CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
+    }
     // Shore 4a896ab7, actor 130963. Repeated successful paths while oscillating.
     SwimProgress progress;
     for (int i=0;i<10;++i) CHECK(!progress.Probe(float(i),2087.75f,1894.f+i%2));
