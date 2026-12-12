@@ -2418,7 +2418,8 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 		CancelLadder(actor,"movement_state",false);
 		return;
 	}
-	const Vec3 center(m_ladderNow.a[0],m_ladderNow.a[1],m_ladderNow.a[2]+1.2f);
+	const LVec look=m_ladder.GrabLook(LVec{feet.x,feet.y,feet.z},m_now);
+	const Vec3 center(look.x,look.y,look.z);
 	LadderInput in;
 	in.now=m_now; in.feet=LVec{feet.x,feet.y,feet.z}; in.grounded=m_blackboard.grounded;
 	in.onLadder=stats && stats->isOnLadder.Value();

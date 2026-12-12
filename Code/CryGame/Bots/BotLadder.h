@@ -144,6 +144,17 @@ public:
 	const LVec& Top() const { return m_b; }
 	const LVec& Into() const { return m_into; }
 
+	// The approach stops within 0.5 m of the base. From the far side,
+	// looking back at that point can face away from the ladder indefinitely.
+	// Try the baked climb direction only after the normal look failed.
+	LVec GrabLook(const LVec& feet, float now) const
+	{
+		if (m_phase == LadderPhase::Grab && !m_nativeValid && now - m_phaseAt >= 1.f &&
+		    Dist2D(feet, m_a) <= 0.5f && Dist2D(m_a, m_b) >= 0.5f)
+			return {feet.x + m_into.x * 1.5f, feet.y + m_into.y * 1.5f, feet.z + 1.5f};
+		return {m_a.x, m_a.y, m_a.z + 1.2f};
+	}
+
 	LadderOutput Update(const LadderInput& in)
 	{
 		LadderOutput o;
