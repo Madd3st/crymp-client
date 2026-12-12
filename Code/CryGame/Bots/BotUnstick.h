@@ -305,6 +305,9 @@ inline float ClimbCostMultiplier(float ax, float ay, float az, float bx, float b
 	const float dz = bz - az;
 	if (dz <= 0.f) return 1.f;
 	const float h = std::sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+	// 0.78 < tan(38 degrees). Skip atan2 well below the threshold,
+	// keeping the original formula for all borderline and custom slopes.
+	if (fromDeg >= 38.f && dz <= 0.78f * h) return 1.f;
 	const float deg = std::atan2(dz, h) * 57.29578f;
 	if (deg <= fromDeg) return 1.f;
 	const float m = 1.f + (atMul - 1.f) * (deg - fromDeg) / (atDeg - fromDeg);
@@ -471,7 +474,15 @@ public:
 private:
 	struct E { float v = 0.f, at = 0.f; };
 	float Value(const E& e, float now) const { return now <= e.at ? e.v : e.v * std::pow(0.5f, (now - e.at) / halfLife); }
-	std::unordered_map<uint64_t, E> m_items;
+	// Detour references pack tile and polygon indices. Mix both in one
+	// integer multiply instead of hashing eight individual bytes on MSVC.
+	struct PolyHash {
+		size_t operator()(uint64_t id) const noexcept {
+			const uint64_t mixed = id * 0x9E3779B97F4A7C15ull;
+			return size_t(mixed ^ (mixed >> 32));
+		}
+	};
+	std::unordered_map<uint64_t, E, PolyHash> m_items;
 };
 
 // Fixed per-bot noise on a polygon's cost, in [1-amp, 1+amp]. Same bot + same polygon -> same value every query (the

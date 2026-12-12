@@ -205,6 +205,8 @@ int main()
 		auto up = [&](float deg) { return ClimbCostMultiplier(0, 0, 0, h, 0, h * std::tan(deg / 57.29578f)); };
 		assert(Near(up(30.f), 1.f) && Near(up(38.f), 1.f) && Near(up(45.f), 3.f, 0.01f) && up(41.f) > 1.5f && up(41.f) < 2.f);
 		assert(Near(up(60.f), 5.f));
+		assert(Near(up(37.99f),1.f) && up(38.01f)>1.f);
+		assert(ClimbCostMultiplier(0,0,0,1,0,.7f,30.f)>1.f);
 		assert(Near(ClimbCostMultiplier(h, 0, h, 0, 0, 0), 1.f));                  // same slope downhill: base cost
 		assert(Near(ClimbCostMultiplier(0, 0, 0, 0, 0, 0), 1.f));
 	}
