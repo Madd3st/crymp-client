@@ -8,3 +8,5 @@ CMakeSettings.json
 Build/
 # Local Claude QA runner workspace (see Tools/ClaudeQA)
 /ClaudeQA/
+/units/
+__pycache__/
