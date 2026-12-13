@@ -18,7 +18,7 @@ try {
         return
     }
     & ./Tools/Test-PSDamage.ps1
-    foreach ($t in 'BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
+    foreach ($t in 'BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
         $extra = @()
         $inputs = @()
         if ($t -in 'BotNavMeshCore','BotSubSwim') {
