@@ -1,0 +1,61 @@
+#pragma once
+#include "CryGame/Bots/BotNavMeshCore.h"
+#include <cmath>
+
+namespace WarsBots {
+// Replanning alone cannot clear a failed approach. Count failures only
+// during continuous travel on the same order, inside a small neighbourhood.
+struct OrderProgress
+{
+    int order = 0, failures = 0;
+    float tick = -1, first = 0, x = 0, y = 0;
+    float until = 0, retryAt = 0, via[3] = {};
+    bool right = false;
+
+    bool Travel(int id, float now, const float* p)
+    {
+        if (id != order || now < tick || now-tick > 1.f) *this = {};
+        order = id;
+        tick = now;
+        if (failures && (now-first > 45.f || std::hypot(p[0]-x,p[1]-y)>16.f))
+            failures = 0;
+        if (now >= until || std::hypot(p[0]-via[0],p[1]-via[1]) < 2.f)
+            until = 0;
+        return now < until;
+    }
+
+    bool Failed(float now, const float* p)
+    {
+        if (!order || tick != now || now < retryAt) return false;
+        if (!failures) { first = now; x = p[0]; y = p[1]; }
+        ++failures;
+        if (failures < 3 || now-first < 15.f) return false;
+        failures = 0;
+        retryAt = now + 20.f;
+        right = !right;
+        return true;
+    }
+
+    // A lateral waypoint is advisory. Normal pathfinding and movement
+    // must still succeed, and both legs must be reachable in this direction.
+    bool Reroute(const NavMeshCore& mesh, const float* p, const float* goal)
+    {
+        const float dx=goal[0]-p[0], dy=goal[1]-p[1];
+        const float len=std::hypot(dx,dy);
+        if (len < 35.f) return false;
+        for (float ahead : {6.f, -8.f, 14.f})
+        for (float side : {1.f,-1.f})
+        {
+            const float s=right ? side : -side;
+            const float q[3]={p[0]+(ahead*dx-22*s*dy)/len,p[1]+(ahead*dy+22*s*dx)/len,p[2]};
+            float v[3];
+            if (!mesh.Project(q,v,2.f,6.f,6.f) || !mesh.Reachable(p,v,2.6f) ||
+                !mesh.Reachable(v,goal,2.6f)) continue;
+            via[0]=v[0]; via[1]=v[1]; via[2]=v[2];
+            until=tick+12.f;
+            return true;
+        }
+        return false;
+    }
+};
+}

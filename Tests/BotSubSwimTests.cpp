@@ -4,6 +4,7 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotSubSwim.h"
 #include "CryGame/Bots/BotShoreExit.h"
+#include "CryGame/Bots/BotOrderProgress.h"
 #include <cmath>
 #include "CryGame/Bots/BotSwimProgress.h"
 #include <cstdio>
@@ -20,6 +21,26 @@ int main(int argc, char** argv)
 	const char* path = argc > 1 ? argv[1] : "Tools/RecastBake/meshes/Shore.navmesh";
 	NavMeshCore m; std::string err;
 	if (!m.LoadFile(path, &err)) { std::printf("FAIL load %s: %s\n", path, err.c_str()); return 1; }
+    // 700d93c7, #5. Three failed recoveries on the same approach.
+    {
+        OrderProgress progress;
+        const float a[]={2114.f,1379.1f,109.2f}, b[]={2110.f,1390.6f,111.4f}, c[]={2113.9f,1379.4f,109.3f};
+        const float goal[]={2082.12f,1284.04f,124.46f};
+        for(int i=0;i<=28;++i)
+        {
+            const float* p=i==12?b:i==28?c:a;
+            progress.Travel(316,float(i),p);
+            if(i==0 || i==12 || i==28) CHECK(progress.Failed(float(i),p)==(i==28));
+        }
+        CHECK(progress.Reroute(m,c,goal));
+        CHECK(progress.Travel(316,29.f,c));
+        CHECK(!progress.Travel(344,30.f,c));
+        CHECK(!progress.Failed(31.f,c)); // no travel tick
+        CHECK(!progress.Travel(344,35.f,c));
+        CHECK(!progress.Failed(35.f,c));
+        progress.Travel(344,36.f,goal);
+        CHECK(progress.failures==0);
+    }
     // fb573e1f: disconnected shallows during the order to capture bunker 211.
     {
         const float foot[3]={2087.81f,1780.16f,99.58f}, bunker[3]={2149.41f,1292.33f,123.78f};

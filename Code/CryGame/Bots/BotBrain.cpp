@@ -420,6 +420,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 void BotBrain::ResetLife()
 {
 	m_shoreExit = {};
+	m_orderProgress = {};
     m_swimProgress = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
 	m_trafficRetry = {};
@@ -939,7 +940,18 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	}
 	else
 	{
-		const Vec3 goal(point->x,point->y,point->z);
+		Vec3 goal(point->x,point->y,point->z);
+		if (!inside && !order.hold && BotConfig::Get().unstick==1 && !m_blackboard.swimming &&
+			!m_link.Active() && !m_ladder.Active() && !m_combat.Target() && !m_trapResort.Active())
+		{
+			const float p[3]={feet.x,feet.y,feet.z};
+			if (m_orderProgress.Travel(point->id,m_now,p))
+			{
+				const float* v=m_orderProgress.via;
+				goal=Vec3(v[0],v[1],v[2]);
+			}
+		}
+		else m_orderProgress={};
 		const Vec3 step=Steer(feet,goal);
 		WBI_MOVETO(step,step+Vec3(0,0,1.2f));
 		TravelGait((goal-feet).GetLength());
@@ -2041,6 +2053,14 @@ void BotBrain::UpdateUnstick(CPlayer& actor)
 		WB_LOG(1,"[WarsBots] #%d UNSTICK failed next=%s pos=(%.1f,%.1f,%.1f) allies5m=%d actor=%u.",m_number,UnstickStepName(step),feet.x,feet.y,feet.z,stuckNear,actor.GetEntityId());
 		if (UnstickShouldRecord(true,stuckNear,combat) && !UnstickAtSlowLadder(mesh))
 		{ const float f[3]={m_unstickFrom.x,m_unstickFrom.y,m_unstickFrom.z}, t[3]={m_unstickTo.x,m_unstickTo.y,m_unstickTo.z}; UnstickRecord(f,t,world); }
+		const float location[3]={feet.x,feet.y,feet.z};
+		if (!muted && !stuckNear && mesh && m_orderProgress.Failed(m_now,location))
+		{
+			const float goal[3]={m_pathGoal.x,m_pathGoal.y,m_pathGoal.z};
+			const bool found=m_orderProgress.Reroute(*mesh,location,goal);
+			const float* via=m_orderProgress.via;
+			WB_LOG(1,"[WarsBots] #%d ORDER RETRY actor=%u target=%d found=%d via=(%.1f,%.1f,%.1f)",m_number,m_actorId,m_orderProgress.order,int(found),via[0],via[1],via[2]);
+		}
 		m_nextRepath=m_minRepath=0;   // replan now: the cost context carries this bot's new block
 		m_unstickSensor.Reset();
 		if (step==UnstickStep::Wait)
