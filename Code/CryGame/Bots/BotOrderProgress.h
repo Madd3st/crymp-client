@@ -10,6 +10,7 @@ struct OrderProgress
     int order = 0, failures = 0;
     float tick = -1, first = 0, x = 0, y = 0;
     float until = 0, retryAt = 0, via[3] = {};
+    float initialDistance = 0;
     bool right = false;
 
     bool Travel(int id, float now, const float* p)
@@ -19,8 +20,15 @@ struct OrderProgress
         tick = now;
         if (failures && (now-first > 45.f || std::hypot(p[0]-x,p[1]-y)>16.f))
             failures = 0;
-        if (now >= until || std::hypot(p[0]-via[0],p[1]-via[1]) < 2.f)
-            until = 0;
+        if (until <= 0) return false;
+        const float remaining=std::hypot(p[0]-via[0],p[1]-via[1]);
+        if (remaining < 2.f) until = 0;
+        else if (now >= until)
+        {
+            // One grace period for net progress, still inside the 20s retry cooldown.
+            until = initialDistance-remaining >= 6.f ? until+6.f : 0.f;
+            initialDistance = 0;
+        }
         return now < until;
     }
 
@@ -34,6 +42,13 @@ struct OrderProgress
         retryAt = now + 20.f;
         right = !right;
         return true;
+    }
+
+    void StartDetour(const float* p, const float* v)
+    {
+        via[0]=v[0]; via[1]=v[1]; via[2]=v[2];
+        initialDistance=std::hypot(p[0]-via[0],p[1]-via[1]);
+        until=tick+12.f;
     }
 
     // A lateral waypoint is advisory. Normal pathfinding and movement
@@ -51,8 +66,7 @@ struct OrderProgress
             float v[3];
             if (!mesh.Project(q,v,2.f,6.f,6.f) || !mesh.Reachable(p,v,2.6f) ||
                 !mesh.Reachable(v,goal,2.6f)) continue;
-            via[0]=v[0]; via[1]=v[1]; via[2]=v[2];
-            until=tick+12.f;
+            StartDetour(p,v);
             return true;
         }
         return false;

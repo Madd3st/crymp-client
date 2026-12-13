@@ -28,6 +28,28 @@ int main(int argc, char** argv)
         const float positions[][3]={{1820.589f,1676.748f,100.977f},{1791.617f,1673.744f,100.224f},{1802.190f,1674.007f,100.366f}};
         for(const auto& pos:positions) CHECK(m.Reachable(pos,base,2.6f));
     }
+    // 41e7d3ad #6: still closing on the uphill waypoint at 158.63.
+    {
+        const float start[]={2007.89f,1765.38f,103.65f};
+        const float uphill[]={2018.87f,1764.94f,107.64f};
+        const float via[]={2029.11f,1768.8f,113.26f};
+        OrderProgress moving;
+        moving.Travel(344,146.55f,start);
+        moving.StartDetour(start,via);
+        OrderProgress stalled=moving;
+        for(int i=1;i<=12;++i)
+        {
+            CHECK(moving.Travel(344,146.5f+i,i<6?start:uphill));
+            CHECK(stalled.Travel(344,146.5f+i,start));
+        }
+        CHECK(!stalled.Travel(344,158.63f,start));
+        CHECK(moving.Travel(344,158.63f,uphill));
+        OrderProgress arrived=moving;
+        CHECK(!arrived.Travel(344,159.f,via));
+        CHECK(!arrived.Travel(344,159.5f,start));
+        for(int i=1;i<=5;++i) CHECK(moving.Travel(344,158.63f+i,uphill));
+        CHECK(!moving.Travel(344,164.63f,uphill));
+    }
     // 700d93c7, #5. Three failed recoveries on the same approach.
     {
         OrderProgress progress;
