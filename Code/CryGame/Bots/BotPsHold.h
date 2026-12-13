@@ -75,16 +75,28 @@ inline int HoldScore(const HoldCandidate& c, float centerZ)
 
 struct HoldPos { float x = 0, y = 0, z = 0; };
 
-// Last distinct post before the current one. Repeated assignments of
+// Last two distinct posts before the current one. Repeated assignments of
 // the same post must not erase the other end of an A-B-A loop.
 struct HoldHistory
 {
-    HoldPos prior;
-    bool valid = false;
+    HoldPos prior, older;
+    bool valid = false, hasOlder = false;
+    bool RevisitsOlder(const HoldCandidate& c, float spacing) const
+    {
+        if (!hasOlder) return false;
+        const float dx = c.x-older.x, dy = c.y-older.y;
+        return dx*dx + dy*dy < spacing*spacing;
+    }
     void Leave(const HoldPos& from, const HoldCandidate& to, float spacing)
     {
         const float dx = from.x-to.x, dy = from.y-to.y;
-        if (dx*dx + dy*dy >= spacing*spacing) { prior = from; valid = true; }
+        if (dx*dx + dy*dy >= spacing*spacing)
+        {
+            older = prior;
+            hasOlder = valid;
+            prior = from;
+            valid = true;
+        }
     }
 };
 
@@ -94,7 +106,7 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 	const std::vector<HoldPos>& others, const HoldConfig& cfg = HoldConfig(), const HoldPos* previous = nullptr,
 	const HoldHistory* history = nullptr)
 {
-	int best = -1, bestScore = -1; bool bestHigh = false; int bestNovelty = -1; float bestTurn = 0.f; float bestDist = 1e9f;
+	int best = -1, bestScore = -1; bool bestHigh = false; int bestNovelty = -1; bool bestRepeat = false; float bestTurn = 0.f; float bestDist = 1e9f;
 	for (size_t i = 0; i < cands.size(); ++i)
 	{
 		const HoldCandidate& c = cands[i];
@@ -136,11 +148,14 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 			const float norm = dist * std::hypot(ox,oy);
 			if (norm > .001f) turn = 1.f - (ox*dx + oy*dy)/norm;
 		}
+		// Break A-B-C-A ties only when the alternative has the same sight line quality.
+		const bool repeat = novelty == 2 && history && history->RevisitsOlder(c,cfg.spacing);
 		const bool better = best < 0 || (high != bestHigh ? high :
 			score != bestScore ? score > bestScore : novelty != bestNovelty ? novelty > bestNovelty :
 			c.seesApproach != cands[best].seesApproach ? c.seesApproach :
+			repeat != bestRepeat ? !repeat :
 			turn != bestTurn ? turn > bestTurn : dist < bestDist);
-		if (better) { best = int(i); bestScore = score; bestHigh = high; bestNovelty = novelty; bestTurn = turn; bestDist = dist; }
+		if (better) { best = int(i); bestScore = score; bestHigh = high; bestNovelty = novelty; bestRepeat = repeat; bestTurn = turn; bestDist = dist; }
 	}
 	return best;
 }

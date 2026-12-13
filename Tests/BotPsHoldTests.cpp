@@ -75,6 +75,22 @@ int main()
 		posts[2].onMesh=false;
 		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==0);
 	}
+	// 4b90fef3 #13 rotated A-B-C-A at 344. Offer a fourth equivalent post.
+	{
+		const HoldApproach west = MakeApproach(0,0,-200,0);
+		const HoldPos a{-15,0,-.2f}, b{-18.5f,-7.6f,-1}, c{-12.4f,12.4f,-1};
+		HoldHistory history;
+		history.Leave(a,C(b.x,b.y,b.z,false,false),cfg.spacing);
+		history.Leave(b,C(c.x,c.y,c.z,false,false),cfg.spacing);
+		std::vector<HoldCandidate> posts = {
+			C(a.x,a.y,a.z,false,false), C(-19,5,-1,false,false)};
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&c,&history)==1);
+		posts[0].seesApproach=true;
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&c,&history)==0);
+		posts[0].seesApproach=false;
+		posts[1].onMesh=false;
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&c,&history)==0);
+	}
 	// 32193a86: #13 covered adjacent bearings even with the opposite
 	// flank available. Both posts are valid and have the same utility.
 	{
