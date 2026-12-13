@@ -60,6 +60,25 @@ int main(int argc, char** argv)
         CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
         CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
     }
+    // 689419d7: 25 unsuccessful probes against the hull while heading to 344.
+    // Both side preferences must have an escape, even when forward diagonals fail.
+    {
+        const float target[3]={2135.32f,1482.51f,111.06f};
+        const float poses[][3]={{2087.75f,1894.03f,98.10f},{2087.7f,1895.0f,98.1f},
+                                {2087.7f,1895.3f,98.f},{2087.8f,1894.3f,98.f}};
+        for (const auto& pos:poses) for (bool reverse:{false,true})
+        {
+            const auto water=WaterQueryBounds(99.4f-pos[2]);
+            float out[3]={};
+            const bool found=m.SwimDetour(pos,target,water,reverse,out);
+            CHECK(found);
+            if (!found) continue;
+            CHECK(m.RayClear(pos,out,&water));
+            CHECK(!m.SolidAbove(out));
+            CHECK(m.Reachable(out,target,2.6f,&water));
+            CHECK(std::hypot(out[0]-pos[0],out[1]-pos[1])>4.f);
+        }
+    }
     // Shore 4a896ab7, actor 130963. Repeated successful paths while oscillating.
     SwimProgress progress;
     for (int i=0;i<10;++i) CHECK(!progress.Probe(float(i),2087.75f,1894.f+i%2));

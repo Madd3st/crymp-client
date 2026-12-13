@@ -326,12 +326,16 @@ bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQue
     const float length = std::hypot(dx, dy);
     if (length < 12.f) return false;
     const NavQueryBounds surface{0.4f, 0.6f, 0.6f};
+    // Facing a hull, reversing the side alone still points both probes
+    // into the obstacle. Try lateral and retreating legs after both diagonals.
+    for (float forward : {4.f, 0.f, -4.f})
     for (float sign : {1.f, -1.f})
     {
         const float side = reverse ? -sign : sign;
-        const float q[3] = {a[0]+(4*dx-6*side*dy)/length, a[1]+(4*dy+6*side*dx)/length, a[2]};
+        const float q[3] = {a[0]+(forward*dx-6*side*dy)/length, a[1]+(forward*dy+6*side*dx)/length, a[2]};
         float b[3];
         if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
+        if (std::hypot(b[0]-start[0], b[1]-start[1]) <= 4.f || !Reachable(b, goal, 2.6f, &surface)) continue;
         out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
         return true;
     }
