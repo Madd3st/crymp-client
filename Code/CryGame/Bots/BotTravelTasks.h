@@ -42,10 +42,10 @@ public:
         return step;
     }
 
-    Step Shore(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal)
+    Step Shore(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal, bool reachable=false)
     {
         const float before = shore.until;
-        if (!shore.Update(mesh,now,id,p,surface,goal)) return {};
+        if (!shore.Update(mesh,now,id,p,surface,goal,!reachable)) return {};
         return {shore.waypoint, before != shore.until, true};
     }
 

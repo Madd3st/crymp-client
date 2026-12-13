@@ -128,6 +128,22 @@ int main(int argc, char** argv)
         progress.Travel(344,36.f,goal);
         CHECK(progress.failures==0);
     }
+    // 060a6c4a #14: the order became reachable 3.3 m short of open water.
+    {
+        BotTravelTasks tasks;
+        const float foot[]={2085.6f,1779.0f,98.5f}, goal[]={2135.32f,1482.51f,111.06f};
+        const float afloat[]={2085.76f,1780.69f,97.95f};
+        const auto start=tasks.Shore(m,463.28f,344,foot,99.4f,goal);
+        CHECK(start.attempted && start.point);
+        tasks.Shore(m,464.f,344,foot,99.4f,goal);
+        tasks.Shore(m,465.f,344,foot,99.4f,goal);
+        const auto resume=tasks.Shore(m,465.29f,344,afloat,99.4f,goal,true);
+        CHECK(resume.point && resume.point==start.point && !resume.attempted);
+        auto changed=tasks;
+        CHECK(!changed.Shore(m,465.4f,211,afloat,99.4f,goal,true).point);
+        CHECK(!tasks.Shore(m,465.5f,344,start.point,99.4f,goal,true).point);
+        CHECK(!tasks.Shore(m,476.f,344,foot,99.4f,goal,true).point);
+    }
     // fb573e1f: disconnected shallows during the order to capture bunker 211.
     {
         const float foot[3]={2087.81f,1780.16f,99.58f}, bunker[3]={2149.41f,1292.33f,123.78f};

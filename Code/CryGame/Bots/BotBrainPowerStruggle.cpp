@@ -223,13 +223,13 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
 	// Local shoreline exit. Keep native SafeStep checks across the gap.
 	NavMeshCore* shoreMesh = CurrentNavMesh();
-	if (!reachable && order.kind!=PsKind::Spawn && point && point->validAreaGoal &&
+	if (order.kind!=PsKind::Spawn && point && point->validAreaGoal &&
 		BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 && shoreMesh &&
 		m_blackboard.waterValid && m_blackboard.waterAllowed && !m_combat.Target() &&
 		!m_subSwim && !m_link.Active() && !m_ladder.Active())
 	{
 		const float p[3]={feet.x,feet.y,feet.z}, goal[3]={point->x,point->y,point->z};
-		const auto exitStep=m_travel.Shore(*shoreMesh,m_now,point->id,p,m_blackboard.waterZ,goal);
+		const auto exitStep=m_travel.Shore(*shoreMesh,m_now,point->id,p,m_blackboard.waterZ,goal,reachable);
 		if (exitStep.point)
 		{
 			const float* w=exitStep.point;

@@ -11,7 +11,7 @@ struct ShoreExit
     int target = 0;
     float waypoint[3] = {};
 
-    bool Update(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal)
+    bool Update(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal, bool allowStart=true)
     {
         if (target != id || now < last || now-last > 1.f) until = 0;
         last = now;
@@ -22,6 +22,9 @@ struct ShoreExit
             if (dist > 1.f && dist <= 7.f && std::fabs(p[2]-surface) < 2.5f) return true;
             until = 0;
         }
+        // The first connected water polygon can still be in the shallows.
+        // Finish the active leg, but never start one for a reachable order.
+        if (!allowStart) { until = 0; return false; }
         if (now < next || std::fabs(p[2]-surface) > 1.f) return false;
         next = now + 6.f;
         if (!mesh.PolyAt(p) || mesh.Reachable(p,goal,2.6f)) return false;
