@@ -137,8 +137,17 @@ bool BotBrain::UpdateLadderQueue(CPlayer& actor,const NavPathLink& l,const Vec3&
 	if (!SlowLadderLink(true,l.a,l.b) || dist2>7.0f*7.0f || fabs_tpl(a.z-feet.z)>2.0f || m_now<m_subQueueCooldown || !g_pGame)
 	{ CancelLadderQueue("out_of_queue"); return false; }
 	const int ahead=g_pGame->GetBotManager().LadderQueueAhead(l.ref,a,dist2,m_number);
-	if (ahead<=0) { CancelLadderQueue("front"); return false; }   // nobody ahead: the normal gate/yield path decides
-	if (m_subQueueRef!=l.ref) { CancelLadderQueue("other_ladder"); m_subQueueRef=l.ref; m_subQueueSince=m_now; m_subQueueSlot=-1; }
+	// A transient empty queue releases movement immediately. Keep only the
+	// wait clock for the same ladder within the existing freshness interval.
+	if (m_subQueueRef && (m_subQueueRef!=l.ref || (m_subQueueSlot<0 && m_now-m_subQueueAt>0.5f)))
+		CancelLadderQueue("front");
+	if (ahead<=0)
+	{
+		m_subQueueSlot=-1;
+		m_subQueueStanding=false;
+		return false;
+	}
+	if (!m_subQueueRef) { m_subQueueRef=l.ref; m_subQueueSince=m_now; m_subQueueSlot=-1; }
 	m_subQueueAt=m_now;
 	// Codex #38: the queue owns the bot - an UNSTICK chain already running (jump/strength/back-off) ends here, its intent too.
 	m_unstickSteps.Reset(); m_unstickStuck=false; m_unstickHasStall=false; m_unstickBackTried=false;
@@ -268,7 +277,7 @@ bool BotBrain::SubSwimRescue(CPlayer& actor, float decisionTime, const Vec3& fee
 }
 
 bool BotBrain::LadderQueued() const
-{ return m_subQueueRef != 0 && BotConfig::Get().subExit == 1 && m_now - m_subQueueAt <= 0.5f; }
+{ return m_subQueueRef != 0 && m_subQueueSlot > 0 && BotConfig::Get().subExit == 1 && m_now - m_subQueueAt <= 0.5f; }
 
 // The one way out of a queue (flag OFF, climbing, link, combat, path change, front of the queue, other ladder, reset).
 void BotBrain::CancelLadderQueue(const char* why)

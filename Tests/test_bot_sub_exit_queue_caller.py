@@ -87,6 +87,18 @@ int main() {
 
     // 4a. timeout: 25 s in the queue -> cancel + replan + 10 s cooldown
     q.m_now = 4.7f; q.ApplyLadderExecutor(aq);
+    // 87de1336 #14: a single front tick after 21s must not restart the wait.
+    const float since = q.m_subQueueSince;
+    q.m_now = since + 21.f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    climber.m_running = false;
+    q.m_now += 0.13f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    check(!q.LadderQueued(), "front immediately releases queue ownership");
+    climber.m_running = true;
+    q.m_now += 0.13f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    check(q.LadderQueued() && q.m_subQueueSince == since, "brief front keeps wait budget");
     q.m_now = q.m_subQueueSince + 25.1f; q.m_intent = BotIntent(); q.m_intent.move = true;
     check(!q.ApplyLadderExecutor(aq) && q.m_subQueueRef == 0 && q.m_subQueueCooldown > q.m_now, "timeout cancels and cools down");
     // 4b. cold OFF never queues
