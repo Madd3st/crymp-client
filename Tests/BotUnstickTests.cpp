@@ -25,6 +25,25 @@ int main()
 		r.Arm(1,1,false); assert(!r.Consume(7,1,false,0,0));
 		r.Arm(1,1,false); assert(r.Consume(6.1f,1,false,16,144));
 	}
+	// f541fdaf #9, order 654: keep the successful retry cost for one
+	// nearby refresh, then restore traffic even after another success.
+	{
+		TrafficRetry r;
+		r.Arm(598.38f,1,false);
+		assert(r.Consume(600.40f,1,false,0,49));
+		r.Succeeded(600.40f);
+		assert(r.Consume(605.51f,1,false,0,74,true));
+		r.Succeeded(605.51f);
+		assert(!r.Consume(610.60f,1,false,0,74,true));
+		r.Arm(620,1,false);
+		assert(r.Consume(622,1,false,0,49));
+		r.Succeeded(622);
+		assert(!r.Consume(627,2,false,0,74,true));
+		r.Arm(630,1,false);
+		assert(r.Consume(632,1,false,0,49));
+		r.Succeeded(632);
+		assert(!r.Consume(633,1,false,0,74)); // reset, not a refresh
+	}
 	// --- remaining path: same sum as the old inline wb_bot_path_progress code (row 20 keeps the weapon goal) ---
 	std::vector<V> path{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}};
 	V feet{0, -3, 0};

@@ -446,13 +446,22 @@ struct TrafficRetry {
     unsigned topology = 0;
     bool water = false;
 
+    bool refreshOnly = false;
+    // Preserve a successful retry's costs for one nearby scheduled refresh.
+    // Restoring traffic immediately can exhaust the same search every 5 s.
+    void Succeeded(float now) {
+        if (refreshOnly) return;
+        until = now + 6.f;
+        refreshOnly = true;
+    }
     void Arm(float now, unsigned version, bool wet) {
+        refreshOnly = false;
         until = now + 6.f; // covers the normal 2 s retry or a 5 s graph fallback
         topology = version;
         water = wet;
     }
-    bool Consume(float now, unsigned version, bool wet, float goalDeltaSq, float startDeltaSq) {
-        const bool ok = until > 0.f && now < until && now >= until - 6.f &&
+    bool Consume(float now, unsigned version, bool wet, float goalDeltaSq, float startDeltaSq, bool refresh = false) {
+        const bool ok = (!refreshOnly || refresh) && until > 0.f && now < until && now >= until - 6.f &&
             version == topology && water == wet && goalDeltaSq <= 16.f && startDeltaSq <= 144.f;
         until = 0.f;
         return ok;

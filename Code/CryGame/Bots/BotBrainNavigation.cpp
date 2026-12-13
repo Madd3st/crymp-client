@@ -88,8 +88,11 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 			// SPEC-004 (wb_bot_unstick): climb/memory/trodden/noise cost and this bot's blocks for this one query.
 			NavCostContext cost;
 			const bool layered = BotConfig::Get().unstick == 1;
-			const bool retry = m_trafficRetry.Consume(m_now,mesh->TopologyVersion(),waterStart,
-				(goal-m_pathGoal).GetLengthSquared(),(feet-m_pathStart).GetLengthSquared());
+			const bool allowRetry = layered && BotConfig::Get().trafficRetry==1;
+			if (!allowRetry) m_trafficRetry = {};
+			const bool retry = allowRetry && m_trafficRetry.Consume(m_now,mesh->TopologyVersion(),waterStart,
+				(goal-m_pathGoal).GetLengthSquared(),(feet-m_pathStart).GetLengthSquared(),
+				!m_path.empty() && m_nextRepath>0.f);
 			const bool avoid = LadderAvoidActive();   // SPEC-009: this bot's failed ladder/jump link costs x50 for 30 s
 			if (layered)
 			{
@@ -114,7 +117,8 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 			const float queryMs=std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
 			PathQueryTimed(queryMs, gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
 			if (layered || avoid) mesh->SetCostContext(nullptr);
-			if (!found && layered && !retry && BotConfig::Get().trafficRetry==1 && !std::strcmp(why,"search_exhausted"))
+			if (found && retry) m_trafficRetry.Succeeded(m_now);
+			if (!found && allowRetry && !retry && !std::strcmp(why,"search_exhausted"))
 				m_trafficRetry.Arm(m_now,mesh->TopologyVersion(),waterStart);
 			if (tracing)
 				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d",
