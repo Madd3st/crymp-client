@@ -43,6 +43,15 @@ int main() {
     climber.m_now = q.m_now = 1.0f;
     check(climber.ApplyLadderExecutor(ac) && climber.m_ladder.Active(), "#2 starts the ladder");
 
+    // 1c363dd8 #10: four no_grab attempts at the same 29 cm offset.
+    ac.e.p = climber.m_blackboard.position = Vec3(2115.84f,1880.71f,90.12f);
+    climber.UpdateLadder(ac,0.1f);
+    check(climber.m_intent.arrive == .5f, "allow normal alignment first");
+    climber.m_now += 2.1f;
+    climber.UpdateLadder(ac,0.1f);
+    check(climber.m_intent.move && climber.m_intent.arrive < .28f,
+          "failed alignment must allow the last step to the base");
+
     // 1. queue entry with a running UNSTICK chain: walking to the 2.5 m slot
     q.m_unstickSteps.step = 2; q.m_unstickStuck = true; q.m_intent.jump = BotJump::Strength; q.m_intent.unstickStrength = true;
     const bool owned = q.ApplyLadderExecutor(aq);

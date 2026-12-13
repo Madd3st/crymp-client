@@ -429,7 +429,7 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 		WBI(gait,BotGait::Walk);
 		WBI(suitMode,NANOMODE_DEFENSE);
 		m_intent.combat=BotCombatIntent::None; m_intent.jump=BotJump::None; m_intent.linkJump=false;
-		m_intent.meshPath=false; m_intent.arrive=0.5f; m_intent.swimDown=false; m_intent.swimUp=false;
+		m_intent.meshPath=false; m_intent.arrive=o.arrive; m_intent.swimDown=false; m_intent.swimUp=false;
 		m_locomotion.Execute(actor,m_intent,m_blackboard,m_now,dt);
 	}
 	if (m_verbose) WB_LOG(2,"[WarsBots] #%d LADDER phase=%d grab=%d climb=%d settle=%d nativeOn=%d exiting=%d grounded=%d vz=%.2f pos=(%.2f,%.2f,%.2f) actor=%u.",

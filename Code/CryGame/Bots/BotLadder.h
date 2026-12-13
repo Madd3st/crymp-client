@@ -88,6 +88,7 @@ struct LadderOutput {
 	bool climbing = false;      // keep forward into the ladder; no sideways steer
 	bool settling = false;      // normal safe movement to the landing floor
 	LadderFail fail = LadderFail::None;
+	float arrive = 0.5f;
 };
 
 struct LadderParams {
@@ -186,6 +187,12 @@ private:
 		case LadderPhase::Grab:
 			o.moveTo = m_a;
 			o.grab = in.canGrab && m_nativeValid;
+			// After both look attempts, let grounded bots close the last half metre
+			// from the approach side. Never step past the base or force attachment.
+			if (!m_nativeValid && !in.onLadder && in.grounded && in.now-m_phaseAt >= 2.f &&
+			    Dist2D(in.feet,m_a) <= .5f && Dist2D(m_a,m_b) >= .5f &&
+			    (m_a.x-in.feet.x)*m_into.x + (m_a.y-in.feet.y)*m_into.y > 0.f)
+				o.arrive = .15f;
 			if (in.onLadder && !m_nativeValid) return Fail(o,LadderFail::WrongLadder);
 			if (in.onLadder) Enter(LadderPhase::Climb, in.now);
 			else if (m_rejectNative) return Fail(o, LadderFail::WrongLadder);
