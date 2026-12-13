@@ -296,7 +296,11 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 			!m_link.Active() && !m_ladder.Active() && !m_combat.Target() && !m_trapResort.Active())
 		{
 			const float p[3]={feet.x,feet.y,feet.z};
-			if (const float* v=m_travel.Approach(point->id,m_now,p))
+			const float target[3]={goal.x,goal.y,goal.z};
+			const auto route=m_travel.Approach(point->id,m_now,p,shoreMesh,target);
+			if (route.attempted)
+				WB_LOG(1,"[WarsBots] #%d ORDER CONFINED actor=%u target=%d found=%d",m_number,m_actorId,m_travel.Order(),int(route.found));
+			if (const float* v=route.point)
 			{
 				goal=Vec3(v[0],v[1],v[2]);
 			}

@@ -11,6 +11,7 @@ struct OrderProgress
     float tick = -1, first = 0, x = 0, y = 0;
     float lastFailure = 0, lastX = 0, lastY = 0;
     float until = 0, retryAt = 0, via[3] = {};
+    float localSince = -1, localX = 0, localY = 0;
     float initialDistance = 0;
     bool right = false;
 
@@ -19,6 +20,12 @@ struct OrderProgress
         if (id != order || now < tick || now-tick > 1.f) *this = {};
         order = id;
         tick = now;
+        if (localSince < 0 || std::hypot(p[0]-localX,p[1]-localY)>10.f)
+        {
+            localSince = now;
+            localX = p[0];
+            localY = p[1];
+        }
         if (failures && std::hypot(p[0]-x,p[1]-y)>16.f) failures = 0;
         // A later failure can start its own window only while we stay nearby.
         if (failures > 1 && std::hypot(p[0]-lastX,p[1]-lastY)>16.f)
@@ -49,7 +56,22 @@ struct OrderProgress
         lastFailure = now; lastX = p[0]; lastY = p[1];
         ++failures;
         if (failures < 3 || now-first < 15.f) return false;
+        return BeginRetry(now);
+    }
+
+    // A valid path does not imply progress. Count prolonged confinement
+    // independently of recovery events, only on uninterrupted travel.
+    bool Confined(float now)
+    {
+        if (!order || tick!=now || now<retryAt || failures<2 || first<localSince ||
+            now-first<15.f || now-localSince<45.f) return false;
+        return BeginRetry(now);
+    }
+
+    bool BeginRetry(float now)
+    {
         failures = 0;
+        localSince = -1;
         retryAt = now + 20.f;
         right = !right;
         return true;

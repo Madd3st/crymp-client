@@ -54,6 +54,19 @@ public:
         return approach.Travel(id,now,p) ? approach.via : nullptr;
     }
 
+    Step Approach(int id, float now, const float* p, const NavMeshCore* mesh, const float* goal)
+    {
+        Step step;
+        step.point=Approach(id,now,p);
+        if (!step.point && mesh && approach.Confined(now))
+        {
+            step.attempted=true;
+            step.found=approach.Reroute(*mesh,p,goal);
+            if (step.found) step.point=approach.via;
+        }
+        return step;
+    }
+
     Step Failure(const NavMeshCore& mesh, float now, const float* p, const float* goal)
     {
         if (!approach.Failed(now,p)) return {};

@@ -28,6 +28,32 @@ int main(int argc, char** argv)
         const float positions[][3]={{1820.589f,1676.748f,100.977f},{1791.617f,1673.744f,100.224f},{1802.190f,1674.007f,100.366f}};
         for(const auto& pos:positions) CHECK(m.Reachable(pos,base,2.6f));
     }
+    // d68e7f0d #6: two failed recoveries, then successful path refreshes
+    // without leaving the same patch of ground on the way to 344.
+    {
+        const float origin[]={1989.92f,1550.09f,102.31f};
+        const float a[]={1985.1f,1557.4f,102.7f}, b[]={1983.7f,1554.4f,101.5f};
+        const float goal[]={2135.32f,1482.51f,111.06f};
+        BotTravelTasks tasks;
+        for(int i=0;i<45;++i)
+        {
+            const float now=402.57f+i;
+            CHECK(!tasks.Approach(344,now,origin));
+            if(i==25 || i==34)
+            {
+                const float* p=i==25?a:b;
+                const float t=i==25?427.62f:436.85f;
+                tasks.Approach(344,t,p);
+                CHECK(!tasks.Failure(m,t,p,goal).attempted);
+            }
+        }
+        BotTravelTasks changed=tasks, moved=tasks;
+        CHECK(!changed.Approach(211,447.57f,origin,&m,goal).attempted);
+        CHECK(!moved.Approach(344,447.57f,goal,&m,goal).attempted);
+        auto retry=tasks.Approach(344,447.57f,origin,&m,goal);
+        CHECK(retry.attempted && retry.found && retry.point);
+        CHECK(!tasks.Approach(344,447.7f,origin,&m,goal).attempted);
+    }
     // 6daab592 #10: the first failure expires, but the last three fit in 45s.
     {
         OrderProgress retry;
