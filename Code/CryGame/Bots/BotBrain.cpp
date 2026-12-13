@@ -443,7 +443,7 @@ void BotBrain::ResetLife()
 	m_hold.Reset(); m_lastFightTarget = 0; m_lootUntil = 0;
 	m_upgradeTracked = 0; m_upgradeBest = 1e9f; m_upgradeBestAt = m_now;   // DS-005
 	m_withdrawUntil=m_nextWithdraw=0; m_withdrawCoverValid=false;
-	m_psCapture.Reset(); m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHas=m_psHoldCapture=m_psHoldBack=false; m_psTarget=0; m_psOrderKind=-1; m_psFight=false; m_psSeenMark=0; m_nextPsCapture=0; m_psPoints.clear(); m_psBought=false; m_psBuys=0; m_lifeStartedAt=m_now; m_nextAliveBuy=0; m_doorUsed.clear();
+	m_psCapture.Reset(); m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHistory={}; m_psHoldHas=m_psHoldCapture=m_psHoldBack=false; m_psTarget=0; m_psOrderKind=-1; m_psFight=false; m_psSeenMark=0; m_nextPsCapture=0; m_psPoints.clear(); m_psBought=false; m_psBuys=0; m_lifeStartedAt=m_now; m_nextAliveBuy=0; m_doorUsed.clear();
 	m_speedTravel = false; m_nextTravelJump = m_now + 3.0f; m_nextDodge = 0; m_lastHitSeen = 0;
 	m_upgradeTarget = 0; m_nextUpgradeSearch = 0; m_stuckReported = false; m_upgradeSince = 0;
 	ReleaseClaims(); // death or a new level: the item is free for the others at once
@@ -950,7 +950,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 void BotBrain::ResetPSHold(int team)
 {
 	if(m_psHoldTarget)PSHoldClaim(team,unsigned(m_actorId),nullptr);
-	m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHas=false; m_psHoldCapture=false; m_psHoldBack=false;
+	m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHistory={}; m_psHoldHas=false; m_psHoldCapture=false; m_psHoldBack=false;
 }
 // SPEC-005b: pick (on start, every 20-40 s, after a hit) and keep a defender position; false = stage-1 behaviour this
 // tick (an enemy inside the zone: p. 7 go in and fight; no candidate passed: stand inside the zone as before).
@@ -1019,17 +1019,18 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		for(size_t i=0;i+2<flat.size();i+=3)others.push_back(HoldPos{flat[i],flat[i+1],flat[i+2]});
 		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
 		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
-		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr);
+		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory);
 		m_psHoldTimer.Assign(m_now,HoldPeriod(Rand01(),cfg));
 		if(pick<0)
 		{
 			if(m_psHoldHas||why==HoldReason::Start)
 				WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=none candidates=%d sector=%d reason=%s t=%.1f.",m_number,self,point.id,int(cands.size()),ap.valid?1:0,HoldReasonName(why),m_now);
-			m_psHoldHas=false; PSHoldClaim(team,self,nullptr);
+			m_psHoldHas=false; m_psHoldHistory={}; PSHoldClaim(team,self,nullptr);
 		}
 		else
 		{
 			const HoldCandidate& h=cands[size_t(pick)];
+			if(m_psHoldHas)m_psHoldHistory.Leave(previous,h,cfg.spacing);
 			m_psHoldPos=Vec3(h.x,h.y,h.z); m_psHoldHas=true;
 			m_psHoldDir[0]=ap.valid?ap.x:(h.x-c.x); m_psHoldDir[1]=ap.valid?ap.y:(h.y-c.y);
 			const float pos[3]={h.x,h.y,h.z}; PSHoldClaim(team,self,pos);

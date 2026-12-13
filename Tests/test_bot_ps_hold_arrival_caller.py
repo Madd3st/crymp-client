@@ -53,7 +53,7 @@ struct Intent { bool move = false; Vec3 aim, destination; };
 class BotBrain { public:
     int m_number = 1, m_psHoldTarget = 64; unsigned m_actorId = 7; float m_now = 10;
     bool m_psHoldCapture = false, m_psHoldHas = true, m_psHoldBack = false;
-    HoldTimer m_psHoldTimer; Vec3 m_psHoldPos = Vec3(17.5f, 0, 103); float m_psHoldDir[2] = {1, 0};
+    HoldTimer m_psHoldTimer; HoldHistory m_psHoldHistory; Vec3 m_psHoldPos = Vec3(17.5f, 0, 103); float m_psHoldDir[2] = {1, 0};
     struct { float damagedUntil = -1; } m_blackboard; Intent m_intent; int steers = 0; Vec3 steerGoal;
     BotBrain() { m_psHoldTimer.Assign(10, 30); }
     void ResetPSHold(int) { m_psHoldTarget = 0; m_psHoldHas = false; m_psHoldTimer.Reset(); }

@@ -58,6 +58,23 @@ int main()
 		CHECK(PickHold(bad, 0, 0, 0, east, false, nobody, cfg) == -1);
 		CHECK(PickHold({}, 0, 0, 0, east, false, nobody, cfg) == -1);
 	}
+	// Shore 31249f5a, west sector, relative to the prototype centre.
+	{
+		const HoldApproach west = MakeApproach(0,0,-200,0);
+		const HoldPos a{-13.8f,-5.7f,-.9f}, b{-13.8f,5.8f,-.7f};
+		std::vector<HoldCandidate> posts = {C(a.x,a.y,a.z,false,false),
+			C(b.x,b.y,b.z,false,false), C(-14,14,-1,false,false)};
+		HoldHistory history;
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b)==0);
+		history.Leave(a,posts[1],cfg.spacing);
+		history.Leave(b,posts[1],cfg.spacing);
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==2);
+		posts[0].cover=true;
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==0);
+		posts[0].cover=false;
+		posts[2].onMesh=false;
+		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==0);
+	}
 	// Rotation breaks ties without sacrificing cover or inventing a position.
 	{
 		const HoldPos old{15,0,0};
