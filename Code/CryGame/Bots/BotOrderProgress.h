@@ -9,6 +9,7 @@ struct OrderProgress
 {
     int order = 0, failures = 0;
     float tick = -1, first = 0, x = 0, y = 0;
+    float lastFailure = 0, lastX = 0, lastY = 0;
     float until = 0, retryAt = 0, via[3] = {};
     float initialDistance = 0;
     bool right = false;
@@ -18,8 +19,17 @@ struct OrderProgress
         if (id != order || now < tick || now-tick > 1.f) *this = {};
         order = id;
         tick = now;
-        if (failures && (now-first > 45.f || std::hypot(p[0]-x,p[1]-y)>16.f))
-            failures = 0;
+        if (failures && std::hypot(p[0]-x,p[1]-y)>16.f) failures = 0;
+        // A later failure can start its own window only while we stay nearby.
+        if (failures > 1 && std::hypot(p[0]-lastX,p[1]-lastY)>16.f)
+            lastFailure = first;
+        if (failures && now-first > 45.f)
+        {
+            failures = now-lastFailure <= 45.f ? 1 : 0;
+            first = lastFailure;
+            x = lastX;
+            y = lastY;
+        }
         if (until <= 0) return false;
         const float remaining=std::hypot(p[0]-via[0],p[1]-via[1]);
         if (remaining < 2.f) until = 0;
@@ -36,6 +46,7 @@ struct OrderProgress
     {
         if (!order || tick != now || now < retryAt) return false;
         if (!failures) { first = now; x = p[0]; y = p[1]; }
+        lastFailure = now; lastX = p[0]; lastY = p[1];
         ++failures;
         if (failures < 3 || now-first < 15.f) return false;
         failures = 0;

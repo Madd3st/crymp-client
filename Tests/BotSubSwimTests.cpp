@@ -28,6 +28,20 @@ int main(int argc, char** argv)
         const float positions[][3]={{1820.589f,1676.748f,100.977f},{1791.617f,1673.744f,100.224f},{1802.190f,1674.007f,100.366f}};
         for(const auto& pos:positions) CHECK(m.Reachable(pos,base,2.6f));
     }
+    // 6daab592 #10: the first failure expires, but the last three fit in 45s.
+    {
+        OrderProgress retry;
+        const float times[]={561.46f,587.03f,608.99f,619.15f};
+        const float positions[][2]={{1984.1f,1550.4f},{1986.5f,1549.7f},
+                                    {1990.f,1554.3f},{1990.1f,1556.8f}};
+        for(int i=0;i<4;++i)
+        {
+            if(i) for(float t=times[i-1]+1.f;t<times[i];t+=1.f)
+                retry.Travel(211,t,positions[i-1]);
+            retry.Travel(211,times[i],positions[i]);
+            CHECK(retry.Failed(times[i],positions[i])==(i==3));
+        }
+    }
     // 41e7d3ad #6: still closing on the uphill waypoint at 158.63.
     {
         const float start[]={2007.89f,1765.38f,103.65f};
