@@ -582,6 +582,15 @@ const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules)
 	return nullptr;
 }
 
+bool PSReserveBase(int team, float* out)
+{
+    const Commander& c = Cmd();
+    if (team < 1 || team > 2 || !c.baseFound[team]) return false;
+    const Vec3& p = c.basePos[team];
+    out[0]=p.x; out[1]=p.y; out[2]=p.z;
+    return true;
+}
+
 bool PSBothTeamsInside(int target)
 {
     const auto& occupied = Cmd().contested;

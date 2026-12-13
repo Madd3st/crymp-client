@@ -50,7 +50,15 @@ struct TeamOrder
 	int pair = 0;             // 1.. for attacking pairs, 0 for defenders and spawn holders
 	const char* reason = "start";
 	float since = 0.f;        // time this task was given (the 20 s quiet-change rule)
+	bool reserve = false;    // rally at team spawn when only the prototype is free
 };
+
+inline bool ReserveTravel(const TeamOrder& o, float dx, float dy, float dz)
+{
+    // Do not funnel the entire reserve onto the same spawn transform.
+    return o.reserve && o.kind == PsKind::Spawn && o.hold &&
+        (dx*dx + dy*dy > 12.f*12.f || dz > 3.f || dz < -3.f);
+}
 
 // Events of one plan, highest priority first (SPEC-005 p. 5). The caller passes the strongest one seen since the
 // last plan; respawn is per bot (TeamBot::respawned). Roster = a bot joined or left the team; a death is not a roster
@@ -296,7 +304,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 			for (const TeamBot& b : pairs[p])
 			{
 				TeamOrder o = order(b, t, !attack, attack ? int(p) + 1 : 0);
-				if (reserve && !t) o.reason = "reserve";
+				if (reserve && !t) { o.reserve = true; o.reason = "reserve"; }
 				else if (!t) o.reason = "unreachable";
 				desired.push_back(o);
 			}
@@ -342,7 +350,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		}
 		o.since = now;
 		if (o.kind == PsKind::Spawn && !o.hold) o.reason = freed ? "quiet" : "roam";               // D-059 roam
-		else if (o.kind == PsKind::Spawn && o.reason && o.reason[0] == 'r') o.reason = "reserve";   // sole-prototype reserve
+		else if (o.kind == PsKind::Spawn && o.reserve) o.reason = "reserve";   // sole-prototype reserve
 		else if (o.kind == PsKind::Spawn || (o.reason && o.reason[0] == 'u')) o.reason = "unreachable";
 		else if (!p) o.reason = "start";
 		else if (respawned) o.reason = "respawn";

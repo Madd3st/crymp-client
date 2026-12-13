@@ -21,6 +21,12 @@ int main(int argc, char** argv)
 	const char* path = argc > 1 ? argv[1] : "Tools/RecastBake/meshes/Shore.navmesh";
 	NavMeshCore m; std::string err;
 	if (!m.LoadFile(path, &err)) { std::printf("FAIL load %s: %s\n", path, err.c_str()); return 1; }
+    // 52839d8e at t=550: reserve away from the snapped team base.
+    {
+        const float base[]={1839.8f,1238.6f,111.3f};
+        const float positions[][3]={{1820.589f,1676.748f,100.977f},{1791.617f,1673.744f,100.224f},{1802.190f,1674.007f,100.366f}};
+        for(const auto& pos:positions) CHECK(m.Reachable(pos,base,2.6f));
+    }
     // 700d93c7, #5. Three failed recoveries on the same approach.
     {
         OrderProgress progress;

@@ -148,6 +148,15 @@ int main()
 			CHECK(onP >= 2 && onP <= 3 && onP * 2 <= nb + 2);
 			int reserve = 0; for (const TeamOrder& x : os) if (x.kind == PsKind::Spawn) { CHECK(x.hold && std::strcmp(x.reason, "reserve") == 0); ++reserve; }
 			CHECK(reserve == nb - onP);
+			// 52839d8e: three reserve orders far from base held the old position.
+			for (const TeamOrder& x : os)
+			{
+				CHECK(ReserveTravel(x,19.2f,-438.1f,10.3f) == (x.kind == PsKind::Spawn));
+				CHECK(!ReserveTravel(x,8.f,3.f,1.f));
+				CHECK(ReserveTravel(x,0.f,0.f,6.f) == x.reserve);
+			}
+			TeamOrder unavailable; unavailable.hold=true;
+			CHECK(!ReserveTravel(unavailable,100.f,0.f,0.f));
 			auto again = PlanTeamOrders(sole, Bots(nb), 2, 5.f, TeamEvent::None, os);   // stable: the reserve stays a reserve
 			CHECK(CountOn(again, 344, false) == onP);
 			// with another own point and an unreachable bunker: one pair on 344, one D-054 defender from 5 bots, rest reserve

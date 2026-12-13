@@ -918,6 +918,23 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	if(order.kind!=PsKind::Spawn&&!reachable)return false;
 	// D-059 (wb_bot_ps_hold 1): no free target and no defender slot - roam: the usual chain (fight, roam), not a stand.
 	if(order.kind==PsKind::Spawn&&!order.hold)return false;
+	// A reserve order used to stop the bot wherever the previous task ended.
+	float base[3];
+	if (order.reserve && shoreMesh && PSReserveBase(team,base) &&
+		ReserveTravel(order,base[0]-feet.x,base[1]-feet.y,base[2]-feet.z))
+	{
+		const float from[3]={feet.x,feet.y,feet.z};
+		NavQueryBounds water;
+		if (shoreMesh->Reachable(from,base,2.6f,WaterStartBounds(m_blackboard,feet.z,water)?&water:nullptr))
+		{
+			const Vec3 rally(base[0],base[1],base[2]);
+			const Vec3 step=Steer(feet,rally);
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			TravelGait((rally-feet).GetLength());
+			ExecuteIntent(actor,decisionTime);
+			return true;
+		}
+	}
 	bool inside=false;
 	if(reachable&&point->areaId)
 		if(IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(point->areaId)))
