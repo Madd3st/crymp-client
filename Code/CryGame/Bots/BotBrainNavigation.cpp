@@ -52,7 +52,8 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
         {
             const bool found=detour.found;
             if (found) m_nextRepath=0;
-            WB_LOG(1,"[WarsBots] #%d SWIM DETOUR actor=%u found=%d pos=(%.1f,%.1f,%.1f)",m_number,m_actorId,int(found),feet.x,feet.y,feet.z);
+            WB_LOG(1,"[WarsBots] #%d SWIM DETOUR actor=%u found=%d pos=(%.1f,%.1f,%.1f) leg=%.1f",m_number,m_actorId,int(found),feet.x,feet.y,feet.z,
+                detour.point ? std::hypot(detour.point[0]-feet.x,detour.point[1]-feet.y) : 0.f);
         }
         if (detour.point)
         {

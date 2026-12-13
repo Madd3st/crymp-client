@@ -30,8 +30,13 @@ public:
         if (swim.Probe(now,p[0],p[1]))
         {
             step.attempted = true;
-            step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint);
-            if (step.found) swim.until = now + 6.f;
+            const bool extended = swim.returned;
+            step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint,extended);
+            if (step.found)
+            {
+                const float length = std::hypot(swim.waypoint[0]-p[0],swim.waypoint[1]-p[1]);
+                swim.BeginLeg(now,p[0],p[1],extended && length>10.f);
+            }
         }
         if (swim.Following(now,p[0],p[1])) step.point = swim.waypoint;
         return step;

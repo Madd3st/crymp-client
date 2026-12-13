@@ -318,7 +318,7 @@ unsigned long long NavMeshCore::StartRef(const float* start, float* snapped, con
 }
 
 // Local surface detour. Reject dry decks, blocked rays and covered endpoints.
-bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out) const
+bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out, bool extended) const
 {
     float a[3];
     if (!StartRef(start, a, &bounds) || SolidAbove(start)) return false;
@@ -328,11 +328,14 @@ bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQue
     const NavQueryBounds surface{0.4f, 0.6f, 0.6f};
     // Facing a hull, reversing the side alone still points both probes
     // into the obstacle. Try lateral and retreating legs after both diagonals.
+    // After returning to the origin, first try to clear the local loop.
+    // Keep the short probes as fallback if no long segment passes the checks.
+    for (int pass = extended ? 0 : 1; pass < 2; ++pass)
     for (float forward : {4.f, 0.f, -4.f})
     for (float sign : {1.f, -1.f})
     {
-        const float side = reverse ? -sign : sign;
-        const float q[3] = {a[0]+(forward*dx-6*side*dy)/length, a[1]+(forward*dy+6*side*dx)/length, a[2]};
+        const float side = (reverse ? -sign : sign) * (pass == 0 ? 14.f : 6.f);
+        const float q[3] = {a[0]+(forward*dx-side*dy)/length, a[1]+(forward*dy+side*dx)/length, a[2]};
         float b[3];
         if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
         if (std::hypot(b[0]-start[0], b[1]-start[1]) <= 4.f || !Reachable(b, goal, 2.6f, &surface)) continue;

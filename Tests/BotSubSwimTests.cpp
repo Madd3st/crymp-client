@@ -84,6 +84,44 @@ int main(int argc, char** argv)
         CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
         CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
     }
+    // 6cdab19c #14: first short leg succeeded, normal steering returned
+    // to the same hull. A second probe must not repeat the same local leg.
+    {
+        BotTravelTasks tasks;
+        const float target[]={2135.32f,1482.51f,111.06f};
+        const auto water=WaterQueryBounds(1.4f);
+        const float xs[]={2087.8f,2089.1f,2090.6f,2092.2f,2092.f,2089.f,2087.8f};
+        const float ys[]={1893.7f,1894.6f,1894.9f,1895.1f,1894.9f,1895.7f,1896.55f};
+        int probes=0;
+        for(int i=-10;i<=18;++i)
+        {
+            const int j=i<0?0:i>6?6:i;
+            const float p[]={xs[j],ys[j],98.1f};
+            const auto leg=tasks.Swim(m,float(i+78),p,target,water);
+            if(!leg.attempted) continue;
+            ++probes;
+            CHECK(leg.found && leg.point);
+            if(!leg.point) continue;
+            CHECK(m.RayClear(p,leg.point,&water));
+            CHECK(m.Reachable(leg.point,target,2.6f,&water));
+            if(probes==2) CHECK(std::hypot(leg.point[0]-p[0],leg.point[1]-p[1])>10.f);
+        }
+        CHECK(probes==2);
+    }
+    {
+        SwimProgress watch;
+        watch.Probe(0,0,0);
+        watch.BeginLeg(0,0,0,false);
+        watch.Probe(1,1,0);
+        CHECK(!watch.returned);
+        watch.Probe(2,5,0);
+        watch.Probe(3,2,0);
+        CHECK(watch.returned);
+        watch.Probe(4,21,0);
+        CHECK(!watch.returned);
+        watch.Probe(5,1,0);
+        CHECK(!watch.returned);
+    }
     // 689419d7: 25 unsuccessful probes against the hull while heading to 344.
     // Both side preferences must have an escape, even when forward diagonals fail.
     {
