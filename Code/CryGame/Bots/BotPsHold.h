@@ -26,6 +26,7 @@ struct HoldCandidate
 	bool onMesh = false;         // projection found
 	float path = 1e9f;           // path length from the zone centre (1e9 = no path)
 	bool cover = false;          // low ray towards the approach hits geometry within 3 m, the 1.6 m ray is free
+	bool seesApproach = false;   // existing standing-height ray along the approach
 	bool seesCenter = false;     // eye (1.6 m) sees the zone centre
 };
 
@@ -137,6 +138,7 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 		}
 		const bool better = best < 0 || (high != bestHigh ? high :
 			score != bestScore ? score > bestScore : novelty != bestNovelty ? novelty > bestNovelty :
+			c.seesApproach != cands[best].seesApproach ? c.seesApproach :
 			turn != bestTurn ? turn > bestTurn : dist < bestDist);
 		if (better) { best = int(i); bestScore = score; bestHigh = high; bestNovelty = novelty; bestTurn = turn; bestDist = dist; }
 	}

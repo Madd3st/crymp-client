@@ -1017,6 +1017,7 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		const Vec3 c(point.x,point.y,point.z);
 		const HoldApproach ap=info.approach?MakeApproach(c.x,c.y,info.ax,info.ay):HoldApproach();
 		std::vector<HoldCandidate> cands;
+		int sampled=0, projected=0, noPath=0, tooFar=0, clearApproach=0, clearCenter=0, covered=0;
 		const float c0[3]={c.x,c.y,c.z}; float cs[3]={c.x,c.y,c.z};
 		const bool centerOn=mesh&&mesh->Ready()&&mesh->Project(c0,cs,2.0f,2.0f,4.0f);
 		if(centerOn)
@@ -1024,9 +1025,9 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 				for(float r:{cfg.ringMin,(cfg.ringMin+cfg.ringMax)*0.5f,cfg.ringMax})
 				{
 					const float q[3]={c.x+std::cos(ang)*r,c.y+std::sin(ang)*r,c.z};
-					float s[3]; HoldCandidate h;
+					float s[3]; HoldCandidate h; ++sampled;
 					if(!mesh->Project(q,s,1.5f,6.0f,6.0f))continue;
-					h.onMesh=true; h.x=s[0]; h.y=s[1]; h.z=s[2];
+					++projected; h.onMesh=true; h.x=s[0]; h.y=s[1]; h.z=s[2];
 					std::vector<float> xyz;
 					if(mesh->FindPath(cs,s,xyz))
 					{
@@ -1034,13 +1035,16 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 						for(size_t i=0;i+2<xyz.size();i+=3){const Vec3 p(xyz[i],xyz[i+1],xyz[i+2]);len+=(p-prev).GetLength();prev=p;}
 						h.path=len;
 					}
-					if(h.path>cfg.pathMax)continue;
+					else { ++noPath; continue; }
+					if(h.path>cfg.pathMax){ ++tooFar; continue; }
 					const Vec3 p(s[0],s[1],s[2]);
 					Vec3 d=ap.valid?Vec3(ap.x,ap.y,0):Vec3(p.x-c.x,p.y-c.y,0); d.NormalizeSafe(Vec3(1,0,0));
 					const bool lowBlocked=!EyeRayClear(actor,p+Vec3(0,0,0.8f),p+Vec3(0,0,0.8f)+d*3.0f);
 					const bool highFree=EyeRayClear(actor,p+Vec3(0,0,1.6f),p+Vec3(0,0,1.6f)+d*30.0f);
 					h.cover=lowBlocked&&highFree;
+					h.seesApproach=highFree;
 					h.seesCenter=EyeRayClear(actor,p+Vec3(0,0,1.6f),c+Vec3(0,0,1.0f));
+					clearApproach+=int(h.seesApproach); clearCenter+=int(h.seesCenter); covered+=int(h.cover);
 					cands.push_back(h);
 				}
 		std::vector<float> flat; PSHoldOthers(team,self,flat);
@@ -1049,6 +1053,9 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
 		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
 		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory);
+		WB_LOG(2,"[WarsBots] #%d POST SCAN actor=%u target=%d sampled=%d projected=%d noPath=%d tooFar=%d candidates=%d clearApproach=%d clearCenter=%d covered=%d selectedApproach=%d selectedCenter=%d",
+			m_number,self,point.id,sampled,projected,noPath,tooFar,int(cands.size()),clearApproach,clearCenter,covered,
+			pick<0?-1:int(cands[pick].seesApproach),pick<0?-1:int(cands[pick].seesCenter));
 		m_psHoldTimer.Assign(m_now,HoldPeriod(Rand01(),cfg));
 		if(pick<0)
 		{

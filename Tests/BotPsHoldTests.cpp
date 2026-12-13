@@ -90,6 +90,17 @@ int main()
 		options[0].cover=true;
 		CHECK(PickHold(options,0,0,0,west,false,nobody,cfg,&current)==0);
 	}
+	// Equally useful posts: prefer a clear approach to staring at a wall.
+	{
+		std::vector<HoldCandidate> options = {C(15,0,0,false,false), C(16,7,0,false,false)};
+		options[1].seesApproach=true;
+		CHECK(PickHold(options,0,0,0,east,false,nobody,cfg)==1);
+		options[0].seesCenter=true;
+		CHECK(PickHold(options,0,0,0,east,false,nobody,cfg)==0);
+		options[0].seesCenter=false;
+		options[1].onMesh=false;
+		CHECK(PickHold(options,0,0,0,east,false,nobody,cfg)==0);
+	}
 	// Rotation breaks ties without sacrificing cover or inventing a position.
 	{
 		const HoldPos old{15,0,0};
