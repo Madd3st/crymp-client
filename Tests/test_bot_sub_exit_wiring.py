@@ -2,13 +2,14 @@
 wb_bot_sub_exit 1, the memory filter only reads (no file rewrite), the queue mutes the SPEC-004 sensor and never moves
 the bot by SetPos/impulse. BotLadderTests.cpp covers the helpers. Not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
 rd = lambda p: (root / p).read_text(encoding='utf-8-sig')
 cfg_h, cfg_c, brain, nav, core = (rd('Code/CryGame/Bots/BotConfig.h'), rd('Code/CryGame/Bots/BotConfig.cpp'),
-    rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotNavMesh.cpp'), rd('Code/CryGame/Bots/BotNavMeshCore.cpp'))
+    brain_source(rd), rd('Code/CryGame/Bots/BotNavMesh.cpp'), rd('Code/CryGame/Bots/BotNavMeshCore.cpp'))
 mgr = rd('Code/CryGame/Bots/BotManager.cpp')
 loco, player, intent_h = rd('Code/CryGame/Bots/BotLocomotion.cpp'), rd('Code/CryGame/Actors/Player/Player.cpp'), rd('Code/CryGame/Bots/BotIntent.h')
 checks = []

@@ -3,6 +3,7 @@ Checks the real sources: with the flag OFF CancelLadder bans on the first failur
 LadderBanBook (BotLadderBanTests) decides bot/level scope, the bot's path query raises the cost of its avoided link,
 level bans are lifted (NavMeshCore::UnbanLink) and the book is cleared at level end.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import re
 import sys
@@ -34,7 +35,7 @@ def body(src, head):
 
 
 def main():
-    brain = code('Code/CryGame/Bots/BotBrain.cpp')
+    brain = brain_source(code)
     cancel = body(brain, 'void BotBrain::CancelLadder(')
     check('if (BotConfig::Get().ladderBan!=1) mesh->BanLink(m_ladderNow.ref);' in cancel, 'flag OFF: ban on the first failure as before')
     check('SharedLinkFailure(*mesh,m_ladderNow.ref)' in cancel, 'flag ON: the shared book decides (only-exit check)')

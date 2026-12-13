@@ -1,0 +1,60 @@
+#pragma once
+#include "BotSwimProgress.h"
+#include "BotShoreExit.h"
+#include "BotOrderProgress.h"
+
+namespace WarsBots {
+// Per-life travel state. No actor, input, logging or game clock dependencies.
+// Callers choose when a task is allowed. Only this object advances its timers.
+class BotTravelTasks
+{
+    SwimProgress swim;
+    ShoreExit shore;
+    OrderProgress approach;
+public:
+    struct Step
+    {
+        const float* point = nullptr; // borrowed until the next mutation
+        bool attempted = false;
+        bool found = false;
+    };
+
+    void Reset() { *this = {}; }
+    void CancelSwim() { swim = {}; }
+    void CancelShore() { shore.until = 0; } // retain the retry cooldown
+    void CancelApproach() { approach = {}; }
+
+    Step Swim(const NavMeshCore& mesh, float now, const float* p, const float* goal, const NavQueryBounds& bounds)
+    {
+        Step step;
+        if (swim.Probe(now,p[0],p[1]))
+        {
+            step.attempted = true;
+            step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint);
+            if (step.found) swim.until = now + 6.f;
+        }
+        if (swim.Following(now,p[0],p[1])) step.point = swim.waypoint;
+        return step;
+    }
+
+    Step Shore(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal)
+    {
+        const float before = shore.until;
+        if (!shore.Update(mesh,now,id,p,surface,goal)) return {};
+        return {shore.waypoint, before != shore.until, true};
+    }
+
+    const float* Approach(int id, float now, const float* p)
+    {
+        return approach.Travel(id,now,p) ? approach.via : nullptr;
+    }
+
+    Step Failure(const NavMeshCore& mesh, float now, const float* p, const float* goal)
+    {
+        if (!approach.Failed(now,p)) return {};
+        const bool found = approach.Reroute(mesh,p,goal);
+        return {approach.via,true,found};
+    }
+    int Order() const { return approach.order; }
+};
+}

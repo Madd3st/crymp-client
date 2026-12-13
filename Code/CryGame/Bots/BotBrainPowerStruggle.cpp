@@ -1,0 +1,428 @@
+#include "PortIncludes.h"
+#define WB_BRAIN_BASE 6000
+#include "BotBrainInternal.h"
+
+namespace WarsBots
+{
+bool BotBrain::PSTryBuy(BotInstance& bot,CPlayer& actor)
+{
+	CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
+	IEntity* rulesEntity=rules?rules->GetEntity():nullptr;
+	IScriptTable* table=rulesEntity?rulesEntity->GetScriptTable():nullptr;
+	if(!table || !gEnv || !gEnv->pScriptSystem)return false;
+	IScriptSystem* ss=gEnv->pScriptSystem;
+	const EntityId id=actor.GetEntityId();
+	int pp=0;
+	if(ss->BeginCall(table,"GetPlayerPP")) { ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id)); ss->EndCall(pp); }
+	PsBuyInput in;
+	in.pp=pp; in.style=int(m_profile.style); in.skill=int(m_profile.skill);
+	in.preferredRange=PickupRange(); in.hasPrimary=BotWeapons::HasPrimary(actor); in.alive=actor.GetHealth()>0;
+	const PsBuyPlan plan=ChoosePsBuy(in);
+	if(!plan.buyPrimary)
+	{
+		WB_LOG(1,"[WarsBots] #%d PS BUY skip pp=%d style=%s range=%.0f primary=%d.",m_number,pp,
+			BotProfile::StyleName(m_profile.style),in.preferredRange,in.hasPrimary?1:0);
+		return false;
+	}
+	auto buy=[&](const char* item)->bool {
+		if(!item)return false;
+		if(!ss->BeginCall(table,"WarsBotsBuy"))return false;
+		ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id)); ss->PushFuncParam(item);
+		// X-192: WarsBotsBuy returns a Lua boolean; EndCall(int) leaves 0 on success (PP 100->25/50 in the demo
+		// while ok=0), so the laser branch never ran. Read it as bool, like CanEnterVehicle does.
+		bool ok=false; ss->EndCall(ok); return ok;
+	};
+	const bool primary=buy(plan.primary);
+	if (primary) SetUpgradeTarget(0); // Re-score against the new inventory, without banning the old item.
+	const bool laser=primary&&plan.buyLaser?buy(plan.laser):false;
+	const bool ammo=primary&&plan.buyAmmo?buy(plan.ammo):false;
+	m_psBuys+=int(primary)+int(laser)+int(ammo);
+	WB_LOG(1,"[WarsBots] #%d PS BUY pp=%d primary=%s price=%d ok=%d laser=%s ok=%d ammo=%s ok=%d actor=%u.",
+		m_number,pp,plan.primary,plan.primaryPrice,primary?1:0,plan.buyLaser?plan.laser:"-",laser?1:0,
+		plan.buyAmmo?plan.ammo:"-",ammo?1:0,id);
+	(void)bot;
+	return primary;
+}
+
+
+// DS-067d: doors are their own step so they can run before the capture goal without giving vehicles the same
+// priority. Capture still runs before vehicles (unchanged); a door request never preempts capture movement.
+bool BotBrain::UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime)
+{
+	CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
+	if(!rules || BotMatch::Mode(*rules).Kind()!=BotGameModeKind::PowerStruggle)return false;
+	if (BotConfig::Get().psDoors!=1) return false;
+	if (m_now<m_nextDoorUse) return false;
+	const EntityId id=actor.GetEntityId();
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
+	m_nextDoorUse=m_now+0.25f; // bound the 10 Hz proximity scan even when no door opens (C145 note)
+	SEntityProximityQuery query; query.box=AABB(feet-Vec3(5,5,3),feet+Vec3(5,5,3)); gEnv->pEntitySystem->QueryProximity(query);
+	for (int i=0;i<query.nCount;++i)
+	{
+		IEntity* e=query.pEntities[i]; if(!e || e->IsHidden())continue;
+		const char* cls=e->GetClass()?e->GetClass()->GetName():""; if(std::strcmp(cls,"Door"))continue;
+		IScriptTable* dt=e->GetScriptTable(); if(!dt)continue;
+		int action=-1; dt->GetValue("action",action); if(action==1)continue; // DOOR_OPEN
+		auto used=m_doorUsed.find(e->GetId()); if(used!=m_doorUsed.end() && m_now<used->second)continue;
+		const Vec3 to=e->GetWorldPos()-feet; if(to.GetLengthSquared2D()>25.0f)continue;
+		bool ahead=false;
+		if (m_meshPathActive && m_pathIndex<m_path.size())
+		{
+			const Vec3 seg=m_path[m_pathIndex]-feet; const float len2=seg.GetLengthSquared2D();
+			if (len2>0.01f) { const float t=clamp_tpl(to.Dot(seg)/len2,0.f,1.f); const Vec3 on=feet+seg*t; ahead=t>0.1f && (e->GetWorldPos()-on).GetLength2D()<=3.0f; }
+			AABB box; e->GetLocalBounds(box);
+			if (ahead && box.min.x<box.max.x && box.min.y<box.max.y)
+			{
+				const Matrix34 toDoor=e->GetWorldTM().GetInverted();
+				Vec3 from=toDoor*feet;
+				bool through=false;
+				for (size_t k=m_pathIndex;k<m_path.size() && k<m_pathIndex+3 && !through;++k)
+				{
+					const Vec3 next=toDoor*m_path[k];
+					through=WarsBots::SegmentCrossesDoor(from.x,from.y,next.x,next.y,box.min.x,box.min.y,box.max.x,box.max.y);
+					from=next;
+				}
+				ahead=through;
+			}
+		}
+		else { const Vec3 fwd=actor.GetEntity()->GetWorldRotation().GetColumn1(); ahead=fwd.Dot(to.GetNormalizedSafe(fwd))>=0.2f; }
+		if(!ahead) { WB_LOG(2,"[WarsBots] #%d PS DOOR skip entity=%u actor=%u reason=ahead dist=%.2f.",m_number,e->GetId(),id,to.GetLength()); continue; }
+		// DS-054: Door:OnUsed is the client use path (self.server:SvRequestOpen RMI at Door.lua:356); from the server
+		// it hits the client RMI dispatcher ("not a client"). Call the stock server handler Door:Open(user, DOOR_OPEN)
+		// directly: Door.lua:523-524 "this is only safe to be called from server", :565/:572 allClients broadcast.
+		Script::CallMethod(dt,"Open",actor.GetEntity()->GetScriptTable(),1);
+		int post=-1; dt->GetValue("action",post);
+		const Vec3 doorPos=e->GetWorldPos();
+		m_doorUsed[e->GetId()]=m_now+2.0f;
+		WB_LOG(1,"[WarsBots] #%d PS DOOR open entity=%u actor=%u pre=%d post=%d dist=%.2f actorPos=(%.2f,%.2f,%.2f) doorPos=(%.2f,%.2f,%.2f).",
+			m_number,e->GetId(),id,action,post,(doorPos-feet).GetLength(),feet.x,feet.y,feet.z,doorPos.x,doorPos.y,doorPos.z);
+		break;
+	}
+	return false; // never preempts capture in the same tick
+}
+
+bool BotBrain::UpdatePSInteract(BotInstance& bot,CPlayer& actor,float decisionTime)
+{
+	CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
+	if(!rules || BotMatch::Mode(*rules).Kind()!=BotGameModeKind::PowerStruggle)return false;
+	if (BotConfig::Get().psVehicles!=1) return false;
+	const EntityId id=actor.GetEntityId();
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
+	if (IVehicle* v=actor.GetLinkedVehicle())
+	{
+		if (m_now>=m_vehicleExitAt)
+		{
+			if (IVehicleSeat* s=v->GetSeatForPassenger(id)) s->Exit(false,false);
+			WB_LOG(1,"[WarsBots] #%d PS VEHICLE exit vehicle=%u actor=%u.",m_number,v->GetEntityId(),id);
+			m_nextVehicle=m_now+5.0f;
+		}
+		return true;
+	}
+
+	if (m_now>=m_nextVehicle)
+	{
+		SEntityProximityQuery query; query.box=AABB(feet-Vec3(10,10,3),feet+Vec3(10,10,3)); gEnv->pEntitySystem->QueryProximity(query);
+		for (int i=0;i<query.nCount;++i)
+		{
+			IEntity* e=query.pEntities[i]; if(!e || e->IsHidden())continue;
+			const char* cls=e->GetClass()?e->GetClass()->GetName():"";
+			if (std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
+			IVehicle* v=g_pGame->GetIGameFramework()->GetIVehicleSystem()->GetVehicle(e->GetId());
+			if(!v)continue; IVehicleSeat* seat=v->GetSeatById(1); if(!seat || seat->GetPassenger())continue;
+			bool can=false; IScriptTable* rt=rules->GetEntity()->GetScriptTable(); IScriptTable* vt=e->GetScriptTable();
+			if(rt && vt && gEnv->pScriptSystem->BeginCall(rt,"CanEnterVehicle")) { gEnv->pScriptSystem->PushFuncParam(rt); gEnv->pScriptSystem->PushFuncParam(vt); gEnv->pScriptSystem->PushFuncParam(ScriptHandle(id)); gEnv->pScriptSystem->EndCall(can); }
+			if(!can)continue;
+			if(seat->Enter(id,false)){ m_vehicleExitAt=m_now+3.0f; WB_LOG(1,"[WarsBots] #%d PS VEHICLE enter vehicle=%u class=%s actor=%u.",m_number,e->GetId(),cls,id); return true; }
+		}
+		m_nextVehicle=m_now+2.0f;
+	}
+	return false;
+}
+
+bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTime)
+{
+	CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
+	if(!rules)return false;
+	const int team=rules->GetTeam(actor.GetEntityId());
+	if(!team)return false;
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
+	if(m_now>=m_nextPsCapture)
+	{
+		m_nextPsCapture=m_now+2.0f;
+		const float from[3]={feet.x,feet.y,feet.z};
+		// DS-087/089: keep the PS capture goal alive from the same bounded, plane-sized water start.
+		NavQueryBounds water;
+		const bool waterStart = WaterStartBounds(m_blackboard, feet.z, water);
+		PSCaptureSnapshot(m_psPoints,*rules,from, waterStart?&water:nullptr);
+	}
+	if (BotConfig::Get().psSquads==1) return UpdatePSSquad(actor,decisionTime,*rules,team,feet);
+	if (m_psHoldTarget) ResetPSHold(team);
+	// DS-072: hold on native area membership of the current target, not a 6 m sphere around the entity pivot.
+	bool inside=false;
+	if (m_psTarget)
+	{
+		for (const PsCapturePoint& p : m_psPoints)
+			if (p.id==m_psTarget && p.areaId)
+			{
+				if (IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(p.areaId)))
+					if (IEntityAreaProxy* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
+						inside=proxy->IsPointWithin(feet);
+				break;
+			}
+	}
+	const PsCapturePlan plan=m_psCapture.Update(m_psPoints.empty()?nullptr:m_psPoints.data(),int(m_psPoints.size()),team,
+		feet.x,feet.y,feet.z,inside);
+	if(!plan.valid)return false;
+	if(m_psTarget!=plan.id)
+	{
+		m_psTarget=plan.id;
+		WB_LOG(1,"[WarsBots] #%d PS CAPTURE target=%d pos=(%.1f,%.1f,%.1f) team=%d hold=%d actor=%u.",
+			m_number,plan.id,plan.x,plan.y,plan.z,team,plan.hold?1:0,actor.GetEntityId());
+	}
+	Change(State::SEARCHING_ENEMY);
+	if(plan.hold)
+	{
+		WBI(move,false);
+		WBI(aim,Vec3(plan.x,plan.y,plan.z+1.5f));
+	}
+	else
+	{
+		const Vec3 goal(plan.x,plan.y,plan.z);
+		const Vec3 step=Steer(feet,goal);
+		WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+		TravelGait((goal-feet).GetLength());
+	}
+	ExecuteIntent(actor,decisionTime);
+	return true;
+}
+// SPEC-005 stage 1: the task comes from the team commander (BotTeamOrders.h via PSTeamOrder). Capture and hold both
+// stand inside the native capture area (stage 1; cover and positions are SPEC-005b). Nothing reachable: hold the spawn.
+bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet)
+{
+	const TeamOrder* found=PSTeamOrder(unsigned(actor.GetEntityId()),team,rules);
+	if(!found){if(m_psHoldTarget)ResetPSHold(team);return false;}
+	const TeamOrder order=*found;   // the commander may replace its vector on the next tick
+	// SPEC-005 p. 6: log the end of a fight once, for the row-5 exclusions ("combat over" + 10 s).
+	if(m_combat.LastSeen()>m_psSeenMark){m_psSeenMark=m_combat.LastSeen();m_psFight=true;}
+	if(m_psFight&&CombatOver(m_now,m_combat.LastSeen(),m_blackboard.damagedUntil-3.0f))
+	{
+		m_psFight=false; m_psHoldBack=true;   // SPEC-005b p. 5: back on the position (PS HOLD reason=back)
+		WB_LOG(1,"[WarsBots] #%d PS FIGHT over target=%d actor=%u.",m_number,order.target,actor.GetEntityId());
+	}
+	Change(State::SEARCHING_ENEMY);
+	const PsCapturePoint* point=nullptr;
+	for(const PsCapturePoint& p:m_psPoints) if(p.id==order.target){point=&p;break;}
+	const bool reachable=order.kind!=PsKind::Spawn&&point&&point->hasDestination;
+	if(m_psTarget!=order.target||m_psOrderKind!=int(order.kind))
+	{
+		m_psTarget=order.target; m_psOrderKind=int(order.kind);
+		if(order.kind!=PsKind::Spawn&&!reachable)   // the cache says reachable, this bot's own start does not
+			WB_LOG(1,"[WarsBots] #%d PS ORDER bot=%u target=%d reason=bot_unreachable fallback=roam.",m_number,actor.GetEntityId(),order.target);
+	}
+	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
+	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
+	// Local shoreline exit. Keep native SafeStep checks across the gap.
+	NavMeshCore* shoreMesh = CurrentNavMesh();
+	if (!reachable && order.kind!=PsKind::Spawn && point && point->validAreaGoal &&
+		BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 && shoreMesh &&
+		m_blackboard.waterValid && m_blackboard.waterAllowed && !m_combat.Target() &&
+		!m_subSwim && !m_link.Active() && !m_ladder.Active())
+	{
+		const float p[3]={feet.x,feet.y,feet.z}, goal[3]={point->x,point->y,point->z};
+		const auto exitStep=m_travel.Shore(*shoreMesh,m_now,point->id,p,m_blackboard.waterZ,goal);
+		if (exitStep.point)
+		{
+			const float* w=exitStep.point;
+			const Vec3 step(w[0],w[1],w[2]);
+			if (exitStep.attempted)
+				WB_LOG(1,"[WarsBots] #%d SHORE EXIT actor=%u target=%d pos=(%.1f,%.1f,%.1f) step=(%.1f,%.1f,%.1f)",m_number,actor.GetEntityId(),point->id,feet.x,feet.y,feet.z,w[0],w[1],w[2]);
+			m_meshPathActive=false;
+			m_nextRepath=0;
+			m_intent.meshPath=false;
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			ExecuteIntent(actor,decisionTime);
+			return true;
+		}
+	}
+	else m_travel.CancelShore();
+	// Playtest 09.11: standing here froze bots in a separate navmesh piece for the whole match (US on the dry lower deck
+	// of the submarine, KNDR in the pit at (1995,1239): Detour other_component). No own path: hand the bot back to the
+	// usual chain (unstick, trap recovery, roam, swim-out) exactly as with wb_bot_ps_squads 0; the 2 s snapshot from its
+	// own position gives the order back once a path exists.
+	if(order.kind!=PsKind::Spawn&&!reachable)return false;
+	// D-059 (wb_bot_ps_hold 1): no free target and no defender slot - roam: the usual chain (fight, roam), not a stand.
+	if(order.kind==PsKind::Spawn&&!order.hold)return false;
+	// A reserve order used to stop the bot wherever the previous task ended.
+	float base[3];
+	if (order.reserve && shoreMesh && PSReserveBase(team,base) &&
+		ReserveTravel(order,base[0]-feet.x,base[1]-feet.y,base[2]-feet.z))
+	{
+		const float from[3]={feet.x,feet.y,feet.z};
+		NavQueryBounds water;
+		if (shoreMesh->Reachable(from,base,2.6f,WaterStartBounds(m_blackboard,feet.z,water)?&water:nullptr))
+		{
+			const Vec3 rally(base[0],base[1],base[2]);
+			const Vec3 step=Steer(feet,rally);
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			TravelGait((rally-feet).GetLength());
+			ExecuteIntent(actor,decisionTime);
+			return true;
+		}
+	}
+	bool inside=false;
+	if(reachable&&point->areaId)
+		if(IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(point->areaId)))
+			if(IEntityAreaProxy* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
+				inside=proxy->IsPointWithin(feet);
+	// SPEC-005b (wb_bot_ps_hold 1): a defender of an own point stands on the 15-20 m ring in cover facing the approach.
+	if(holdPath&&UpdatePSHold(actor,*point,team,feet)){ExecuteIntent(actor,decisionTime);return true;}
+	// In a stalemate approach the known interior destination instead of
+	// waiting at opposite edges. Combat and visibility remain authoritative.
+	bool advance=false;
+	if(inside && reachable && !order.hold && BotConfig::Get().psHold==1)
+	{
+		const Vec3 delta=Vec3(point->x,point->y,point->z)-feet;
+		advance=CaptureAdvance(PSBothTeamsInside(point->id),delta.x,delta.y,delta.z);
+	}
+	if(!reachable||(inside&&!advance))
+	{
+		WBI(move,false);
+		if(reachable)WBI(aim,Vec3(point->x,point->y,point->z+1.5f));
+	}
+	else
+	{
+		Vec3 goal(point->x,point->y,point->z);
+		if (!inside && !order.hold && BotConfig::Get().unstick==1 && !m_blackboard.swimming &&
+			!m_link.Active() && !m_ladder.Active() && !m_combat.Target() && !m_trapResort.Active())
+		{
+			const float p[3]={feet.x,feet.y,feet.z};
+			if (const float* v=m_travel.Approach(point->id,m_now,p))
+			{
+				goal=Vec3(v[0],v[1],v[2]);
+			}
+		}
+		else m_travel.CancelApproach();
+		const Vec3 step=Steer(feet,goal);
+		WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+		TravelGait((goal-feet).GetLength());
+	}
+	ExecuteIntent(actor,decisionTime);
+	return true;
+}
+void BotBrain::ResetPSHold(int team)
+{
+	if(m_psHoldTarget)PSHoldClaim(team,unsigned(m_actorId),nullptr);
+	m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHistory={}; m_psHoldHas=false; m_psHoldCapture=false; m_psHoldBack=false;
+}
+// SPEC-005b: pick (on start, every 20-40 s, after a hit) and keep a defender position; false = stage-1 behaviour this
+// tick (an enemy inside the zone: p. 7 go in and fight; no candidate passed: stand inside the zone as before).
+bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,const Vec3& feet)
+{
+	const unsigned self=unsigned(actor.GetEntityId());
+	if(m_psHoldTarget!=point.id){ResetPSHold(team);m_psHoldTarget=point.id;}
+	PsHoldInfo info; PSHoldInfo(team,point.id,info);
+	if(info.contested)
+	{
+		if(!m_psHoldCapture)WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=(%.1f,%.1f,%.1f) reason=capture t=%.1f.",m_number,self,point.id,point.x,point.y,point.z,m_now);
+		m_psHoldCapture=true;
+		// 57f00bed: both sides stopped at opposite boundaries of the same
+		// zone. Use the existing interior destination, never an unseen actor.
+		const Vec3 goal(point.x,point.y,point.z);
+		const Vec3 delta=goal-feet;
+		if (point.hasDestination && !HoldArrived(delta.x,delta.y,delta.z,2.0f))
+		{
+			const Vec3 step=Steer(feet,goal);
+			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+			return true;
+		}
+		return false; // still require the native area test in UpdatePSSquad
+	}
+	const HoldConfig cfg;
+	const float hitAt=m_blackboard.damagedUntil>0.0f?m_blackboard.damagedUntil-3.0f:-1e9f;   // damagedUntil = hit + 3 s
+	HoldReason why=m_psHoldTimer.Due(m_now,hitAt);
+	if(m_psHoldCapture){m_psHoldCapture=false;why=HoldReason::Back;}
+	else if(why==HoldReason::None&&m_psHoldBack&&m_psHoldHas){m_psHoldBack=false;
+		WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=(%.1f,%.1f,%.1f) reason=back t=%.1f.",m_number,self,point.id,m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z,m_now);}
+	if(why!=HoldReason::None)
+	{
+		m_psHoldBack=false;
+		NavMeshCore* mesh=CurrentNavMesh();
+		const Vec3 c(point.x,point.y,point.z);
+		const HoldApproach ap=info.approach?MakeApproach(c.x,c.y,info.ax,info.ay):HoldApproach();
+		std::vector<HoldCandidate> cands;
+		int sampled=0, projected=0, noPath=0, tooFar=0, clearApproach=0, clearCenter=0, covered=0;
+		const float c0[3]={c.x,c.y,c.z}; float cs[3]={c.x,c.y,c.z};
+		const bool centerOn=mesh&&mesh->Ready()&&mesh->Project(c0,cs,2.0f,2.0f,4.0f);
+		if(centerOn)
+			for(float ang:SectorDirections(ap,cfg.sectorDeg))
+				for(float r:{cfg.ringMin,(cfg.ringMin+cfg.ringMax)*0.5f,cfg.ringMax})
+				{
+					const float q[3]={c.x+std::cos(ang)*r,c.y+std::sin(ang)*r,c.z};
+					float s[3]; HoldCandidate h; ++sampled;
+					if(!mesh->Project(q,s,1.5f,6.0f,6.0f))continue;
+					++projected; h.onMesh=true; h.x=s[0]; h.y=s[1]; h.z=s[2];
+					std::vector<float> xyz;
+					if(mesh->FindPath(cs,s,xyz))
+					{
+						float len=0.0f; Vec3 prev(cs[0],cs[1],cs[2]);
+						for(size_t i=0;i+2<xyz.size();i+=3){const Vec3 p(xyz[i],xyz[i+1],xyz[i+2]);len+=(p-prev).GetLength();prev=p;}
+						h.path=len;
+					}
+					else { ++noPath; continue; }
+					if(h.path>cfg.pathMax){ ++tooFar; continue; }
+					const Vec3 p(s[0],s[1],s[2]);
+					Vec3 d=ap.valid?Vec3(ap.x,ap.y,0):Vec3(p.x-c.x,p.y-c.y,0); d.NormalizeSafe(Vec3(1,0,0));
+					const bool lowBlocked=!EyeRayClear(actor,p+Vec3(0,0,0.8f),p+Vec3(0,0,0.8f)+d*3.0f);
+					const bool highFree=EyeRayClear(actor,p+Vec3(0,0,1.6f),p+Vec3(0,0,1.6f)+d*30.0f);
+					h.cover=lowBlocked&&highFree;
+					h.seesApproach=highFree;
+					h.seesCenter=EyeRayClear(actor,p+Vec3(0,0,1.6f),c+Vec3(0,0,1.0f));
+					clearApproach+=int(h.seesApproach); clearCenter+=int(h.seesCenter); covered+=int(h.cover);
+					cands.push_back(h);
+				}
+		std::vector<float> flat; PSHoldOthers(team,self,flat);
+		std::vector<HoldPos> others;
+		for(size_t i=0;i+2<flat.size();i+=3)others.push_back(HoldPos{flat[i],flat[i+1],flat[i+2]});
+		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
+		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
+		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory);
+		WB_LOG(2,"[WarsBots] #%d POST SCAN actor=%u target=%d sampled=%d projected=%d noPath=%d tooFar=%d candidates=%d clearApproach=%d clearCenter=%d covered=%d selectedApproach=%d selectedCenter=%d",
+			m_number,self,point.id,sampled,projected,noPath,tooFar,int(cands.size()),clearApproach,clearCenter,covered,
+			pick<0?-1:int(cands[pick].seesApproach),pick<0?-1:int(cands[pick].seesCenter));
+		m_psHoldTimer.Assign(m_now,HoldPeriod(Rand01(),cfg));
+		if(pick<0)
+		{
+			if(m_psHoldHas||why==HoldReason::Start)
+				WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=none candidates=%d sector=%d reason=%s t=%.1f.",m_number,self,point.id,int(cands.size()),ap.valid?1:0,HoldReasonName(why),m_now);
+			m_psHoldHas=false; m_psHoldHistory={}; PSHoldClaim(team,self,nullptr);
+		}
+		else
+		{
+			const HoldCandidate& h=cands[size_t(pick)];
+			if(m_psHoldHas)m_psHoldHistory.Leave(previous,h,cfg.spacing);
+			m_psHoldPos=Vec3(h.x,h.y,h.z); m_psHoldHas=true;
+			m_psHoldDir[0]=ap.valid?ap.x:(h.x-c.x); m_psHoldDir[1]=ap.valid?ap.y:(h.y-c.y);
+			const float pos[3]={h.x,h.y,h.z}; PSHoldClaim(team,self,pos);
+			WB_LOG(1,"[WarsBots] #%d PS HOLD bot=%u target=%d pos=(%.1f,%.1f,%.1f) score=%d cover=%d up=%.1f sector=%d reason=%s t=%.1f.",
+				m_number,self,point.id,h.x,h.y,h.z,HoldScore(h,c.z),h.cover?1:0,h.z-c.z,ap.valid?1:0,HoldReasonName(why),m_now);
+		}
+	}
+	if(!m_psHoldHas)return false;
+	const Vec3 off(m_psHoldPos.x-feet.x,m_psHoldPos.y-feet.y,m_psHoldPos.z-feet.z);
+	if(!HoldArrived(off.x,off.y,off.z))   // Codex #44: the upper floor is only reached at its height, keep the path
+	{
+		const Vec3 step=Steer(feet,m_psHoldPos);
+		WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+		TravelGait(off.GetLength());
+	}
+	else
+	{
+		WBI(move,false);   // on the position: watch the approach at eye height (p. 6)
+		Vec3 d(m_psHoldDir[0],m_psHoldDir[1],0); d.NormalizeSafe(Vec3(1,0,0));
+		WBI(aim,m_psHoldPos+d*20.0f+Vec3(0,0,1.5f));
+	}
+	return true;
+}
+
+static_assert(__LINE__ < 3000, "Brain telemetry range exhausted");
+}

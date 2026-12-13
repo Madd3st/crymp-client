@@ -6,6 +6,7 @@ Codex review of 96a09959 so a later edit cannot silently undo them.
   3. Detour penalties decay per query by the memory clock, and the clock is saved without new records;
   4. allies are the same non-zero team only (Instant Action has none).
 """
+from brain_sources import local_brain
 from pathlib import Path
 import re
 import sys
@@ -42,7 +43,7 @@ def main():
     check('ApplyPathSignature' not in sensor, 'sensor: no legacy restart rule (alternating replans give no progress)')
     check(re.search(r'm_sig\s*=\s*sig;\s*m_best\s*=\s*rem;\s*\}', sensor) is not None, 'sensor: new path = new baseline, same clock')
 
-    brain = (BOTS / 'BotBrain.cpp').read_text(encoding='utf-8-sig')
+    brain = local_brain(BOTS / 'BotBrain.cpp')
     upd = code(body(brain, 'void BotBrain::UpdateUnstick('))
     check('linkJump' not in upd, 'steps: Strength never sets linkJump (JumpSpace stays on)')
     check(re.search(r'UnstickJumpInput\(needJump,needJump && m_locomotion\.CanJump\(actor,forward,false\),\s*needJump && m_locomotion\.CanJump\(actor,forward,true\)', upd) is not None, 'steps: each jump step gets its own real probe')

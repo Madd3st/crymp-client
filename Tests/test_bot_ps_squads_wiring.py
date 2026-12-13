@@ -2,13 +2,14 @@
 join the target snapshot only under the flag, OFF keeps the old planner path, and the logs carry the fields the spec
 metrics read. BotTeamOrdersTests.cpp covers the planning logic itself. Not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
 rd = lambda p: (root / p).read_text(encoding='utf-8-sig')
 cfg_h, cfg_c = rd('Code/CryGame/Bots/BotConfig.h'), rd('Code/CryGame/Bots/BotConfig.cpp')
-cap, brain, brain_h = rd('Code/CryGame/Bots/BotPSCapture.cpp'), rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotBrain.h')
+cap, brain, brain_h = rd('Code/CryGame/Bots/BotPSCapture.cpp'), brain_source(rd), rd('Code/CryGame/Bots/BotBrain.h')
 orders = rd('Code/CryGame/Bots/BotTeamOrders.h')
 checks = []
 def check(name, ok): checks.append((name, bool(ok)))

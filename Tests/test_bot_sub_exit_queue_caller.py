@@ -10,6 +10,7 @@ test_bot_shore_ladder_queue_caller.py, and checks the state paths:
   4. cold OFF never queues; the 25 s timeout cancels and cools down.
 Engine boundaries are mocked; this is not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -103,7 +104,7 @@ int main() {
 
 def build(repo: Path, out: Path) -> int:
     rd = lambda p: (repo / p).read_text(encoding='utf-8-sig')
-    brain, manager = rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotManager.cpp')
+    brain, manager = brain_source(rd), rd('Code/CryGame/Bots/BotManager.cpp')
     m = base.method
     t = base.CPP_TEMPLATE
     t = t[:t.index('static void RegisterBot(')]   # the base fixture without its own scenarios

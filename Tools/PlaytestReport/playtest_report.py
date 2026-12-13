@@ -34,9 +34,21 @@ def source_functions(path):
     """line -> enclosing BotBrain function name."""
     if not path or not os.path.exists(path): return None
     starts = []
-    for i, l in enumerate(open(path, encoding='utf-8', errors='replace'), 1):
-        m = re.match(r'^[A-Za-z_][\w:<>,\s\*&]*\b(BotBrain::\w+)\s*\(', l)
-        if m: starts.append((i, m.group(1).split('::')[1]))
+    from pathlib import Path
+    root = Path(path)
+    files = [root]
+    if 'WB_BRAIN_BASE' in root.read_text(encoding='utf-8', errors='replace'):
+        files = sorted(root.parent.glob('BotBrain*.cpp'))
+    for unit in files:
+        base = 0
+        for i, l in enumerate(unit.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
+            offset = re.match(r'^#define WB_BRAIN_BASE (\d+)', l)
+            if offset:
+                base = int(offset[1])
+            m = re.match(r'^[A-Za-z_][\w:<>,\s\*&]*\b(BotBrain::\w+)\s*\(', l)
+            if m:
+                starts.append((base + i, m.group(1).split('::')[1]))
+    starts.sort()
     def f(line):
         k = bisect.bisect_right([s[0] for s in starts], line) - 1
         return starts[k][1] if k >= 0 else '?'

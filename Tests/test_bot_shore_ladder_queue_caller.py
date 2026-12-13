@@ -25,6 +25,7 @@ Verifies:
      - Approaching a NavLinkLadder corner within 4 m sets m_cornerSlow=true on new code (false on old), while
        NavLinkStrength/NavLinkJump keep m_cornerSlow=false.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -512,7 +513,7 @@ int main(int argc, char** argv) {
 
 
 def build_and_run(repo: Path, rev: str, expect: str, out: Path) -> int:
-    brain = read_source(repo, rev, 'Code/CryGame/Bots/BotBrain.cpp')
+    brain = brain_source(lambda path: read_source(repo, rev, path))
     manager = read_source(repo, rev, 'Code/CryGame/Bots/BotManager.cpp')
     ladder_h = read_source(repo, rev, 'Code/CryGame/Bots/BotLadder.h')
     corners_h = read_source(repo, rev, 'Code/CryGame/Bots/BotCorners.h')

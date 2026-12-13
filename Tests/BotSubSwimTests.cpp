@@ -5,6 +5,7 @@
 #include "CryGame/Bots/BotSubSwim.h"
 #include "CryGame/Bots/BotShoreExit.h"
 #include "CryGame/Bots/BotOrderProgress.h"
+#include "CryGame/Bots/BotTravelTasks.h"
 #include <cmath>
 #include "CryGame/Bots/BotSwimProgress.h"
 #include <cstdio>
@@ -39,6 +40,24 @@ int main(int argc, char** argv)
             if(i==0 || i==12 || i==28) CHECK(progress.Failed(float(i),p)==(i==28));
         }
         CHECK(progress.Reroute(m,c,goal));
+        BotTravelTasks tasks;
+        for(int i=0;i<=28;++i)
+        {
+            const float* p=i==12?b:i==28?c:a;
+            CHECK(!tasks.Approach(316,float(i),p));
+            if(i==0 || i==12 || i==28)
+            {
+                const auto result=tasks.Failure(m,float(i),p,goal);
+                CHECK(result.attempted==(i==28));
+                CHECK(result.found==(i==28));
+            }
+        }
+        CHECK(tasks.Approach(316,29.f,c));
+        tasks.Reset();
+        CHECK(!tasks.Approach(316,29.1f,c));
+        CHECK(tasks.Order()==316);
+        tasks.CancelApproach();
+        CHECK(tasks.Order()==0);
         CHECK(progress.Travel(316,29.f,c));
         CHECK(!progress.Travel(344,30.f,c));
         CHECK(!progress.Failed(31.f,c)); // no travel tick
@@ -53,6 +72,11 @@ int main(int argc, char** argv)
         CHECK(!m.Reachable(foot,bunker,2.6f));
         ShoreExit exit;
         CHECK(exit.Update(m,600.f,211,foot,99.4f,bunker));
+        BotTravelTasks tasks;
+        CHECK(tasks.Shore(m,600.f,211,foot,99.4f,bunker).attempted);
+        CHECK(tasks.Shore(m,600.1f,211,foot,99.4f,bunker).point);
+        tasks.CancelShore();
+        CHECK(!tasks.Shore(m,600.2f,211,foot,99.4f,bunker).point);
         const auto water=WaterQueryBounds();
         CHECK(m.Reachable(exit.waypoint,bunker,2.6f,&water));
         CHECK(exit.Update(m,600.2f,211,foot,99.4f,bunker));
@@ -86,6 +110,11 @@ int main(int argc, char** argv)
     const float start[3]={2087.715f,1894.239f,97.997f}, goal[3]={1794.54f,1690.64f,101.47f};
     const auto bounds=WaterQueryBounds(1.403f);
     CHECK(m.SwimDetour(start,goal,bounds,progress.reverse,progress.waypoint));
+    BotTravelTasks swimTasks;
+    for(int i=0;i<10;++i) CHECK(!swimTasks.Swim(m,float(i),start,goal,bounds).point);
+    CHECK(swimTasks.Swim(m,10.f,start,goal,bounds).point);
+    swimTasks.CancelSwim();
+    CHECK(!swimTasks.Swim(m,10.1f,start,goal,bounds).point);
     CHECK(m.RayClear(start,progress.waypoint,&bounds));
     CHECK(!m.SwimDetour(start,start,bounds,false,progress.waypoint));
     progress.until=16.f;

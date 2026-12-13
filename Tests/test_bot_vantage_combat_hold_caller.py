@@ -9,6 +9,7 @@ Verifies:
   3. When visible == true and distance > 12m, the bot fires from the held spot (returns true, move == false).
   4. When distance <= 12m (CQB threat on the roof), returns false so close-quarters combat takes over.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -219,7 +220,7 @@ def main():
 
     repo_root = Path(__file__).resolve().parent.parent
     code_dir = repo_root / 'Code'
-    brain_cpp = (code_dir / 'CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8')
+    brain_cpp = local_brain(code_dir / 'CryGame/Bots/BotBrain.cpp')
     try_vantage = method(brain_cpp, 'bool BotBrain::TryVantageCombat')
 
     # Replace class qualifier for standalone struct MockBotBrain

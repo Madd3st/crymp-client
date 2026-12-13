@@ -3,6 +3,7 @@
 Engine boundaries are mocked; movement/clearance/landing decisions are extracted from production.
 This proves refusal contracts and requested displacements, not real engine collision or route success.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -132,7 +133,7 @@ def main():
     restore = method(player, 'void CPlayer::RestoreWarsBotLadderGraph()')
     assert restore.index('SetWarsBotLadderExitPhysics(false,false)') < restore.index('if (!m_warsBotLadderGraphOverride)')
     cpp = CPP.replace('@HEADER@', (root / 'Code/CryGame/Bots/BotLadder.h').as_posix())
-    brain = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+    brain = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
     cpp = cpp.replace('@BIND_TARGET@', method(brain, 'if (m_ladderNativeLocked && in.onLadder)'))
     cpp = cpp.replace('@CLEANUP_PREFIX@', restore[restore.index('{')+1:restore.index('ClearWarsBotLadderExitRetry();')])
     for token, source, signature in [('@SET_TARGET@', player, 'void CPlayer::SetWarsBotLadderExitTarget('),

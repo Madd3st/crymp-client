@@ -3,13 +3,14 @@ SPEC-005 squad path, the prototype-until-TAC rule reaches the planner only under
 fields the spec PASS table reads, no SetPos/impulse and no level coordinates. BotPsHoldTests.cpp and
 BotTeamOrdersTests.cpp cover the logic. Not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
 rd = lambda p: (root / p).read_text(encoding='utf-8-sig')
 cfg_h, cfg_c = rd('Code/CryGame/Bots/BotConfig.h'), rd('Code/CryGame/Bots/BotConfig.cpp')
-cap, brain, brain_h = rd('Code/CryGame/Bots/BotPSCapture.cpp'), rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotBrain.h')
+cap, brain, brain_h = rd('Code/CryGame/Bots/BotPSCapture.cpp'), brain_source(rd), rd('Code/CryGame/Bots/BotBrain.h')
 hold, orders, flags = rd('Code/CryGame/Bots/BotPsHold.h'), rd('Code/CryGame/Bots/BotTeamOrders.h'), rd('Docs/FLAGS.md')
 checks = []
 def check(name, ok): checks.append((name, bool(ok)))

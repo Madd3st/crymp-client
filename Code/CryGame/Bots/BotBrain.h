@@ -18,9 +18,7 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotLadderBan.h"
 #include "CryGame/Bots/BotUnstick.h"
-#include "CryGame/Bots/BotSwimProgress.h"
-#include "CryGame/Bots/BotShoreExit.h"
-#include "CryGame/Bots/BotOrderProgress.h"
+#include "CryGame/Bots/BotTravelTasks.h"
 #include <string>
 #include "CryGame/Bots/BotCorners.h"
 #include "CryGame/Bots/BotDecisionCommit.h"
@@ -66,9 +64,7 @@ public:
 	void CancelSubSwim(CPlayer& actor, const char* why, const Vec3& feet);      // the single cancel (native bit cleared)
 	bool SubSwimDescending() const;
 	bool SubSwimAscending() const;   // Codex #41 re-review: controlled ascent with open sky
-	SwimProgress m_swimProgress;
-	ShoreExit m_shoreExit;
-	OrderProgress m_orderProgress;
+	BotTravelTasks m_travel;
 	bool m_subSwimClear=false; float m_subSwimProbeAt=0;
 	bool m_subSwim=false, m_subSwimDown=false, m_subSwimUp=false; float m_subSwimSince=0, m_subSwimCooldown=0; Vec3 m_subSwimTarget=Vec3(0,0,0);
 	bool UnstickAtSlowLadder(const NavMeshCore* mesh) const; // SPEC-006a

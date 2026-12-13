@@ -4,6 +4,7 @@ native self-kill. Pins: level 4 starts the series instead of killing, the kill l
 steps are checked on the navmesh, nothing teleports or pushes the bot, every action logs TRAP4 with a position, and
 every watchdog reset also resets the series. The series logic itself: Tests/BotTrapWatchdogTests.cpp.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import re
 import sys
@@ -35,7 +36,7 @@ def body(text, signature):
     raise ValueError(signature)
 
 
-brain = (BOTS / 'BotBrain.cpp').read_text(encoding='utf-8', errors='replace')
+brain = local_brain(BOTS / 'BotBrain.cpp')
 header = (BOTS / 'BotBrain.h').read_text(encoding='utf-8', errors='replace')
 trap = code(body(brain, 'bool BotBrain::RecoverTrap('))
 resort = code(body(brain, 'bool BotBrain::RunTrapResort('))

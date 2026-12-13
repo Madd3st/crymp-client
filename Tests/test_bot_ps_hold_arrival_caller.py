@@ -12,6 +12,7 @@ chosen, and checks:
   6. one floor, a 0.4 m snap difference: arrived (normal arrival keeps working).
 Engine boundaries are mocked; this is not a game test (Codex: E:/WarsBots/QA/PR44-605137be/Tests/elevated-arrival.cpp).
 """
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -113,7 +114,7 @@ int main() {
 
 
 def build(repo: Path, out: Path) -> int:
-    brain = (repo / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+    brain = local_brain(repo / 'Code/CryGame/Bots/BotBrain.cpp')
     t = PRE + method(brain, 'bool BotBrain::UpdatePSHold(') + '\n' + MAIN
     out.mkdir(parents=True, exist_ok=True)
     unit, exe = out / 'ps_hold_arrival_caller.cpp', out / 'ps_hold_arrival_caller.exe'

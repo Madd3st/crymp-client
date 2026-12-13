@@ -13,6 +13,7 @@ BotLocomotion::Stop and CPlayer::SetWarsBotSwimDown from the source tree with sm
   7. flag OFF: no start.
 Engine boundaries are mocked; this is not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -201,7 +202,7 @@ int main() {
 
 def build(repo: Path, out: Path) -> int:
     rd = lambda p: (repo / p).read_text(encoding='utf-8-sig')
-    brain, loco, player = rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotLocomotion.cpp'), rd('Code/CryGame/Actors/Player/Player.cpp')
+    brain, loco, player = brain_source(rd), rd('Code/CryGame/Bots/BotLocomotion.cpp'), rd('Code/CryGame/Actors/Player/Player.cpp')
     subswim = rd('Code/CryGame/Bots/BotSubSwim.h').replace('#pragma once', '')
     real = [subswim, 'using WarsBots::SubSwimVertical;',
             method(player, 'void CPlayer::SetWarsBotSwimDown('), method(player, 'void CPlayer::SetWarsBotSwimVertical('), method(loco, 'void BotLocomotion::Stop('),
