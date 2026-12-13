@@ -75,6 +75,21 @@ int main()
 		posts[2].onMesh=false;
 		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==0);
 	}
+	// 32193a86: #13 covered adjacent bearings even with the opposite
+	// flank available. Both posts are valid and have the same utility.
+	{
+		const HoldApproach west = MakeApproach(0,0,-200,0);
+		const HoldPos current{-13.8f,5.8f,-.7f};
+		std::vector<HoldCandidate> options = {
+			C(-13.8f,-5.7f,-.9f,false,false), C(-14.f,-14.f,-1.f,false,false)};
+		CHECK(PickHold(options,0,0,0,west,false,nobody,cfg,&current)==1);
+		CHECK(PickHold(options,0,0,0,west,false,nobody,cfg)==0);
+		HoldHistory history;
+		history.Leave({-14.f,-14.f,-1.f},options[0],cfg.spacing);
+		CHECK(PickHold(options,0,0,0,west,false,nobody,cfg,&current,&history)==0);
+		options[0].cover=true;
+		CHECK(PickHold(options,0,0,0,west,false,nobody,cfg,&current)==0);
+	}
 	// Rotation breaks ties without sacrificing cover or inventing a position.
 	{
 		const HoldPos old{15,0,0};

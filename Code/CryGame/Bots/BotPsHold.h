@@ -93,7 +93,7 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 	const std::vector<HoldPos>& others, const HoldConfig& cfg = HoldConfig(), const HoldPos* previous = nullptr,
 	const HoldHistory* history = nullptr)
 {
-	int best = -1, bestScore = -1; bool bestHigh = false; int bestNovelty = -1; float bestDist = 1e9f;
+	int best = -1, bestScore = -1; bool bestHigh = false; int bestNovelty = -1; float bestTurn = 0.f; float bestDist = 1e9f;
 	for (size_t i = 0; i < cands.size(); ++i)
 	{
 		const HoldCandidate& c = cands[i];
@@ -126,9 +126,19 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 				}
 			}
 		}
+		// With equal utility and freshness, cover another bearing of the
+		// approach instead of cycling through the closest posts on one flank.
+		float turn = 0.f;
+		if (novelty > 0)
+		{
+			const float ox = previous->x-cx, oy = previous->y-cy;
+			const float norm = dist * std::hypot(ox,oy);
+			if (norm > .001f) turn = 1.f - (ox*dx + oy*dy)/norm;
+		}
 		const bool better = best < 0 || (high != bestHigh ? high :
-			score != bestScore ? score > bestScore : novelty != bestNovelty ? novelty > bestNovelty : dist < bestDist);
-		if (better) { best = int(i); bestScore = score; bestHigh = high; bestNovelty = novelty; bestDist = dist; }
+			score != bestScore ? score > bestScore : novelty != bestNovelty ? novelty > bestNovelty :
+			turn != bestTurn ? turn > bestTurn : dist < bestDist);
+		if (better) { best = int(i); bestScore = score; bestHigh = high; bestNovelty = novelty; bestTurn = turn; bestDist = dist; }
 	}
 	return best;
 }
