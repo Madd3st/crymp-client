@@ -6,3 +6,5 @@ $src = Get-ChildItem ThirdParty/Lua/src/*.c -Exclude luac.c,print.c | ForEach-Ob
 if ($LASTEXITCODE) { throw 'Lua test interpreter build failed' }
 & ./units/qa-lua.exe Tests/PSDamage.lua
 if ($LASTEXITCODE) { throw 'PS damage routing failed' }
+& python Tests/test_bot_registration_caller.py
+if ($LASTEXITCODE) { throw 'PS registration caller failed' }
