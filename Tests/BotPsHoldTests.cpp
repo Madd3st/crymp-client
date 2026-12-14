@@ -24,6 +24,24 @@ int main()
 	CHECK(east.valid && std::fabs(east.x - 1.f) < 1e-5f);
 	CHECK(!MakeApproach(5, 5, 5.1f, 5).valid);
 
+	// e57447ac #14: the only two accepted posts on successive scans
+	// were on the same bearing and just 2.5 m apart.
+	{
+		const HoldApproach south = MakeApproach(0,0,20,-200);
+		const auto probes=RotationProbes(south,cfg,-5.74f,-13.81f);
+		CHECK(probes.size()==2);
+		for(float angle:probes)
+		{
+			const float x=cfg.ringMax*std::cos(angle), y=cfg.ringMax*std::sin(angle);
+			CHECK(InSector(0,0,south,x,y,cfg.sectorDeg));
+			CHECK(std::hypot(x+5.74f,y+13.81f)>=cfg.spacing);
+			for(float a:SectorDirections(south,cfg.sectorDeg))
+				CHECK(std::cos(angle-a)<.999f);
+		}
+		CHECK(RotationProbes(HoldApproach(),cfg,0,0).empty());
+		CHECK(RotationProbes(east,cfg,15,0).empty());
+	}
+
 	// sector +-45 deg
 	CHECK(InSector(0, 0, east, 17, 0, 45));
 	CHECK(InSector(0, 0, east, 12, 12, 45));        // exactly 45 deg

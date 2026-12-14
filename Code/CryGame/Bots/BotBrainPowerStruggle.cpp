@@ -357,10 +357,11 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		int sampled=0, projected=0, noPath=0, tooFar=0, clearApproach=0, clearCenter=0, covered=0;
 		const float c0[3]={c.x,c.y,c.z}; float cs[3]={c.x,c.y,c.z};
 		const bool centerOn=mesh&&mesh->Ready()&&mesh->Project(c0,cs,2.0f,2.0f,4.0f);
-		if(centerOn)
-			for(float ang:SectorDirections(ap,cfg.sectorDeg))
+		auto scanBearing = [&](float ang, bool edge)
+		{
 				for(float r:{cfg.ringMin,(cfg.ringMin+cfg.ringMax)*0.5f,cfg.ringMax})
 				{
+					if (edge && r!=cfg.ringMax) continue;
 					const float q[3]={c.x+std::cos(ang)*r,c.y+std::sin(ang)*r,c.z};
 					float s[3]; HoldCandidate h; ++sampled;
 					if(!mesh->Project(q,s,1.5f,6.0f,6.0f))continue;
@@ -384,12 +385,23 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 					clearApproach+=int(h.seesApproach); clearCenter+=int(h.seesCenter); covered+=int(h.cover);
 					cands.push_back(h);
 				}
+		};
+		if(centerOn)
+			for(float ang:SectorDirections(ap,cfg.sectorDeg)) scanBearing(ang,false);
 		std::vector<float> flat; PSHoldOthers(team,self,flat);
 		std::vector<HoldPos> others;
 		for(size_t i=0;i+2<flat.size();i+=3)others.push_back(HoldPos{flat[i],flat[i+1],flat[i+2]});
 		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
 		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
-		const int pick=PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory);
+		auto choose = [&]() { return PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory); };
+		int pick=choose();
+		if (rotate && pick>=0 &&
+			std::hypot(cands[pick].x-previous.x,cands[pick].y-previous.y)<cfg.spacing)
+		{
+			for(float ang:RotationProbes(ap,cfg,previous.x-c.x,previous.y-c.y))
+				scanBearing(ang,true);
+			pick=choose();
+		}
 		WB_LOG(2,"[WarsBots] #%d POST SCAN actor=%u target=%d sampled=%d projected=%d noPath=%d tooFar=%d candidates=%d clearApproach=%d clearCenter=%d covered=%d selectedApproach=%d selectedCenter=%d",
 			m_number,self,point.id,sampled,projected,noPath,tooFar,int(cands.size()),clearApproach,clearCenter,covered,
 			pick<0?-1:int(cands[pick].seesApproach),pick<0?-1:int(cands[pick].seesCenter));

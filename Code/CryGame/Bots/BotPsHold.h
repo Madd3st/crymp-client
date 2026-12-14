@@ -63,6 +63,23 @@ inline std::vector<float> SectorDirections(const HoldApproach& a, float sectorDe
 	return out;
 }
 
+// When the standard rays collapse to one post, try both sector edges.
+// Use the outer ring to find a distinct post even on the nearer flank.
+inline std::vector<float> RotationProbes(const HoldApproach& a, const HoldConfig& cfg, float x, float y)
+{
+	std::vector<float> out;
+	if (!a.valid) return out;
+	const float axis=std::atan2(a.y,a.x);
+	const float edge=cfg.sectorDeg*3.14159265f/180.f;
+	for(float t:{axis-edge,axis+edge})
+	{
+		if (std::fabs(std::sin(8.f*t))<.001f) continue; // already sampled at 22.5 degree intervals
+		const float dx=cfg.ringMax*std::cos(t)-x, dy=cfg.ringMax*std::sin(t)-y;
+		if (dx*dx+dy*dy>=cfg.spacing*cfg.spacing) out.push_back(t);
+	}
+	return out;
+}
+
 // p. 3: cover +3, +1 per metre above the centre up to +5, centre visible +2.
 inline int HoldScore(const HoldCandidate& c, float centerZ)
 {

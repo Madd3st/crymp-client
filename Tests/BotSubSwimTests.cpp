@@ -6,6 +6,7 @@
 #include "CryGame/Bots/BotShoreExit.h"
 #include "CryGame/Bots/BotOrderProgress.h"
 #include "CryGame/Bots/BotTravelTasks.h"
+#include "CryGame/Bots/BotPsHold.h"
 #include <cmath>
 #include "CryGame/Bots/BotSwimProgress.h"
 #include <cstdio>
@@ -27,6 +28,32 @@ int main(int argc, char** argv)
         const float base[]={1839.8f,1238.6f,111.3f};
         const float positions[][3]={{1820.589f,1676.748f,100.977f},{1791.617f,1673.744f,100.224f},{1802.190f,1674.007f,100.366f}};
         for(const auto& pos:positions) CHECK(m.Reachable(pos,base,2.6f));
+    }
+    // e57447ac #14: verify the extra sector ray on the actual prototype mesh.
+    {
+        const float c[]={2135.32f,1482.51f,111.06f};
+        float center[3];
+        CHECK(m.Project(c,center,2.f,2.f,4.f));
+        const HoldConfig cfg;
+        bool usable=false;
+        const float r=cfg.ringMax;
+        for(float angle:RotationProbes(MakeApproach(0,0,20,-200),cfg,-5.74f,-13.81f))
+        {
+            const float q[]={c[0]+r*std::cos(angle),c[1]+r*std::sin(angle),c[2]};
+            float s[3];
+            std::vector<float> path;
+            if(!m.Project(q,s,1.5f,6.f,6.f) || !m.FindPath(center,s,path)) continue;
+            const float* prev=center;
+            float len=0;
+            for(size_t i=0;i+2<path.size();i+=3)
+            {
+                const float* v=&path[i];
+                len+=std::hypot(v[0]-prev[0],v[1]-prev[1],v[2]-prev[2]);
+                prev=v;
+            }
+            if(len<=cfg.pathMax) usable=true;
+        }
+        CHECK(usable);
     }
     // d68e7f0d #6: two failed recoveries, then successful path refreshes
     // without leaving the same patch of ground on the way to 344.
