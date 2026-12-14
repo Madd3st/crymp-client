@@ -67,9 +67,9 @@ public:
         return step;
     }
 
-    Step Failure(const NavMeshCore& mesh, float now, const float* p, const float* goal)
+    Step Failure(const NavMeshCore& mesh, float now, const float* p, const float* goal, const float* corner=nullptr)
     {
-        if (!approach.Failed(now,p)) return {};
+        if (!approach.Failed(now,p,corner)) return {};
         const bool found = approach.Reroute(mesh,p,goal);
         return {approach.via,true,found};
     }

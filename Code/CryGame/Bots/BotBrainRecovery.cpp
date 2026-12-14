@@ -273,7 +273,9 @@ void BotBrain::UpdateUnstick(CPlayer& actor)
 		if (!muted && !stuckNear && mesh)
 		{
 			const float goal[3]={m_pathGoal.x,m_pathGoal.y,m_pathGoal.z};
-			const auto retry=m_travel.Failure(*mesh,m_now,location,goal);
+			const float failedCorner[3]={m_unstickTo.x,m_unstickTo.y,m_unstickTo.z};
+			const auto retry=m_travel.Failure(*mesh,m_now,location,goal,
+				UnstickAtSlowLadder(mesh)?nullptr:failedCorner);
 			if (retry.attempted)
 			{
 				const float* via=retry.point;

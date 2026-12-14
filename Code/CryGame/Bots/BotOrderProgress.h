@@ -14,6 +14,8 @@ struct OrderProgress
     float localSince = -1, localX = 0, localY = 0;
     float initialDistance = 0;
     bool right = false;
+    bool uphill = false;
+    float lastCorner[3] = {};
 
     bool Travel(int id, float now, const float* p)
     {
@@ -49,13 +51,20 @@ struct OrderProgress
         return now < until;
     }
 
-    bool Failed(float now, const float* p)
+    bool Failed(float now, const float* p, const float* corner=nullptr)
     {
         if (!order || tick != now || now < retryAt) return false;
         if (!failures) { first = now; x = p[0]; y = p[1]; }
+        // Two separate backoffs below the same elevated corner indicate a
+        // repeated climb failure even when recovery moved the bot downhill.
+        const bool below = corner && corner[2]-p[2] >= 3.f;
+        const bool repeated = failures && below && uphill && now-lastFailure>=15.f &&
+            std::hypot(corner[0]-lastCorner[0],corner[1]-lastCorner[1],corner[2]-lastCorner[2])<1.f;
+        uphill = below;
+        if (below) for (int i=0;i<3;++i) lastCorner[i]=corner[i];
         lastFailure = now; lastX = p[0]; lastY = p[1];
         ++failures;
-        if (failures < 3 || now-first < 15.f) return false;
+        if (!repeated && (failures < 3 || now-first < 15.f)) return false;
         return BeginRetry(now);
     }
 

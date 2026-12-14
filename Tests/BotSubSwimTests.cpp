@@ -55,6 +55,23 @@ int main(int argc, char** argv)
         }
         CHECK(usable);
     }
+    // 0a50156d #14: both recoveries ended downhill from the same corner.
+    {
+        const float a[]={1982.8f,1551.9f,101.1f}, b[]={1985.3f,1548.4f,101.7f};
+        const float corner[]={1995.9f,1552.1f,107.8f}, goal[]={2135.32f,1482.51f,111.06f};
+        BotTravelTasks tasks;
+        tasks.Approach(344,150.02f,a);
+        CHECK(!tasks.Failure(m,150.02f,a,goal,corner).attempted);
+        for(int i=151;i<=165;++i) tasks.Approach(344,float(i),b);
+        tasks.Approach(344,165.13f,b);
+        auto different=tasks, flat=tasks;
+        CHECK(!different.Failure(m,165.13f,b,goal,goal).attempted);
+        const float upper[]={b[0],b[1],107.8f};
+        CHECK(!flat.Failure(m,165.13f,upper,goal,corner).attempted);
+        const auto retry=tasks.Failure(m,165.13f,b,goal,corner);
+        CHECK(retry.attempted && retry.found);
+        CHECK(tasks.Approach(344,165.26f,b));
+    }
     // d68e7f0d #6: two failed recoveries, then successful path refreshes
     // without leaving the same patch of ground on the way to 344.
     {
