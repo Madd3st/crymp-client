@@ -158,7 +158,18 @@ bool BotBrain::Start(BotInstance& bot)
 	WB_LOG(2, "[WarsBots] #%d AI state=SPAWNING (explicit server start) profile=%s/%s.", m_number,
 		BotProfile::StyleName(m_profile.style), BotProfile::SkillName(m_profile.skill));
 	m_running = true;
+	// Only Start rewinds the local clock. ResetLife on respawn keeps live deadlines.
+	// Ladder/jump avoidance uses engine time and must survive a local restart.
 	m_now = 0;
+	m_unstickSteps.ResetClock();
+	m_unstickBlocks.erase(std::remove_if(m_unstickBlocks.begin(),m_unstickBlocks.end(),
+		[](const NavCostBlock& b){ return b.until >= 0.f; }),m_unstickBlocks.end());
+	m_unstickLast = -100.f;
+	m_unstickMuteUntil = m_unstickNextTrodden = m_unstickNextAlly = 0;
+	m_nextDoorUse = m_nextVehicle = m_vehicleExitAt = 0;
+	m_nextGlance = m_nextLookDiagnostic = m_nextWithdrawPick = 0;
+	m_glanceUntil = -1.f;
+	for (BadItem& item : m_badItems) item = {};
 	// Stagger 10 Hz decision frames across bots instead of running all on one frame.
 	m_tick = 0.1f * float(m_number % 10) / 10.0f;
 	m_nextTelemetry = 0;

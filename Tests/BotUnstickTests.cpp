@@ -13,6 +13,16 @@ static UnstickSteps Legacy() { UnstickSteps s; s.sprintTime = s.jumpTime = s.str
 int main()
 {
 	{
+		UnstickSteps st;
+		UnstickInput in;
+		in.stuck=true; in.canJump=false; in.canStrength=false; in.transition=73;
+		st.Update(598.5f,in); st.Update(600.f,in);
+		st.Reset(); // respawn keeps the same clock
+		assert(st.Closed(73,600.1f) && !st.Closed(73,631.f));
+		st.ResetClock(); // restart at zero
+		assert(!st.Closed(73,1.f));
+	}
+	{
 		TrafficRetry r;
 		assert(!r.Consume(1,1,false,0,0));
 		r.Arm(1,1,false);
@@ -144,7 +154,8 @@ int main()
 		assert(st.Update(20.f, in) == UnstickStep::Wait);        // row 15: two failed back-offs -> wait aside
 		assert(st.Update(24.9f, in) == UnstickStep::Wait);
 		assert(st.Update(25.f, in) == UnstickStep::None);
-		assert(st.Closed(42, 1000.f));                          // strength-closed stays closed
+		st.ResetClock();
+		assert(st.StrengthUsed(42) && st.Closed(42, 1000.f));                          // strength-closed stays closed
 	}
 	{   // row 12: ceiling and no energy -> straight to back off, without repeats
 		UnstickSteps st = Legacy(); UnstickInput in; in.stuck = true; in.canJump = false; in.canStrength = false; in.transition = 7;

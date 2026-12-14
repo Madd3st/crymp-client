@@ -217,6 +217,8 @@ public:
 	int backoffsBeforeWait = 2;
 
 	void Reset() { m_step = UnstickStep::None; m_backoffs = 0; m_lastExitByStrength = false; }
+	// A new local time origin invalidates finite deadlines, not permanent uphill decisions.
+	void ResetClock() { Reset(); m_banned.clear(); }
 	UnstickStep Step() const { return m_step; }
 	UnstickEvent Event() const { return m_event; }
 	bool LastExitByStrength() const { return m_lastExitByStrength; }

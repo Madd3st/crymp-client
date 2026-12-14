@@ -44,6 +44,17 @@ def main():
     check(re.search(r'm_sig\s*=\s*sig;\s*m_best\s*=\s*rem;\s*\}', sensor) is not None, 'sensor: new path = new baseline, same clock')
 
     brain = local_brain(BOTS / 'BotBrain.cpp')
+    start = code(body(brain, 'bool BotBrain::Start('))
+    life = code(body(brain, 'void BotBrain::ResetLife('))
+    check('m_unstickSteps.ResetClock()' in start and 'b.until >= 0.f' in start and
+          'm_unstickSteps.Reset()' in life and 'ResetClock' not in life and
+          not re.search(r'm_now\s*=(?!=)', life), 'finite bans expire on clock restart only')
+    for field in ('m_unstickLast', 'm_unstickMuteUntil', 'm_unstickNextTrodden', 'm_unstickNextAlly',
+                  'm_nextDoorUse', 'm_nextVehicle', 'm_vehicleExitAt', 'm_nextGlance',
+                  'm_glanceUntil', 'm_nextLookDiagnostic', 'm_badItems'):
+        check(field in start, 'local clock resets ' + field)
+    check('m_ladderAvoidUntil' not in start and 'm_jumpAvoidUntil' not in start,
+          'engine clock avoidance survives brain restart')
     upd = code(body(brain, 'void BotBrain::UpdateUnstick('))
     check('linkJump' not in upd, 'steps: Strength never sets linkJump (JumpSpace stays on)')
     check(re.search(r'UnstickJumpInput\(needJump,needJump && m_locomotion\.CanJump\(actor,forward,false\),\s*needJump && m_locomotion\.CanJump\(actor,forward,true\)', upd) is not None, 'steps: each jump step gets its own real probe')
