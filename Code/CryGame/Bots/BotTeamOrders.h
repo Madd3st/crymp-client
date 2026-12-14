@@ -213,6 +213,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 	}
 
 	const int n = int(bots.size());
+	const TeamTarget* mandatory = nullptr;
 	std::vector<const TeamTarget*> guard;
 	if (!cfg.d059)
 	{
@@ -234,7 +235,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		bool neutralLeft = false;
 		for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == 0) neutralLeft = true;
 		if (!pool.empty() && n >= cfg.prototypeFrom && !cfg.teamHasTac)
-			for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { guard.push_back(&t); break; }
+			for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { mandatory = &t; guard.push_back(&t); break; }
 		const int protoGuards = int(guard.size());
 		if (!pool.empty() && n >= cfg.defendFrom && !neutralLeft)
 		{
@@ -311,6 +312,32 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		}
 	}
 
+	// The first desired slot is the mandatory prototype guard. If it belongs to a dead
+	// bot, leave the pair layout intact and substitute just one live bot before stability.
+	if (mandatory)
+	{
+		auto priority = [&](const TeamBot& b)
+		{
+			const TeamOrder* p = FindPrev(prev, b.id);
+			if (!b.alive) return 4;
+			if (!p || p->target != mandatory->id) return 3;
+			if (!p->hold) return 2;
+			return b.respawned ? 1 : 0;
+		};
+		const auto chosen = std::min_element(bots.begin(), bots.end(), [&](const TeamBot& a, const TeamBot& b)
+		{
+			const int pa = priority(a), pb = priority(b);
+			if (pa != pb) return pa < pb;
+			// A returning guard may still have a frozen, older order. Keep the replacement.
+			if (pa == 0) return FindPrev(prev, a.id)->since > FindPrev(prev, b.id)->since;
+			if (pa != 3) return false;
+			return a.skill != b.skill ? a.skill < b.skill : a.id < b.id;
+		});
+		if (chosen->alive && chosen->id != desired.front().bot)
+			for (TeamOrder& o : desired)
+				if (o.bot == chosen->id) { std::swap(o.bot, desired.front().bot); break; }
+	}
+
 	// Stability: an event or a respawn changes a task at once; otherwise at most once per `quietChange` seconds, and only
 	// while the old task is still valid (target known, reachable, and capture/hold still matches its owner).
 	auto stillValid = [&](const TeamOrder& o)
@@ -344,7 +371,9 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		// is still valid waits for the 20 s rule, as with no event. Unreachable and Roster still replan everybody.
 		const bool pointEvent = event == TeamEvent::Captured || event == TeamEvent::Lost;
 		const bool eventNow = event != TeamEvent::None && !(pointEvent && valid);
-		if (p && valid && !freed && !respawned && !eventNow && now - p->since < cfg.quietChange)
+		const bool guardChange = mandatory && ((o.hold && o.target == mandatory->id) ||
+			(p && p->hold && p->target == mandatory->id));
+		if (p && valid && !guardChange && !freed && !respawned && !eventNow && now - p->since < cfg.quietChange)
 		{
 			out.push_back(*p); continue;   // a quiet change waits for the 20 s rule
 		}

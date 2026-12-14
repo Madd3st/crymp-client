@@ -39,6 +39,40 @@ static unsigned Rnd() { g_seed = g_seed * 1103515245u + 12345u; return (g_seed >
 int main()
 {
 	const std::vector<TeamOrder> none;
+	// D-059: an unreachable prototype becomes ours while all other orders are still valid.
+	{
+		auto t = Shore(1);
+		t.back().reachable = false;
+		auto bots = Bots(8);
+		TeamPlanConfig cfg; cfg.d059 = true;
+		auto initial = PlanTeamOrders(t, bots, 1, 1, TeamEvent::None, none, cfg);
+		t.back().owner = 1; t.back().reachable = true;
+		auto tac = cfg; tac.teamHasTac = true;
+		CHECK(CountOn(PlanTeamOrders(t, bots, 1, 6, TeamEvent::Captured, initial, tac), 344, true) == 0);
+		CHECK(CountOn(PlanTeamOrders(t, bots, 1, 6, TeamEvent::Captured, initial), 344, true) == 0);
+		auto plan = initial;
+		for (float now : {6.f, 11.f, 16.f, 21.f})
+		{
+			plan = PlanTeamOrders(t, bots, 1, now, now == 6 ? TeamEvent::Captured : TeamEvent::None, plan, cfg);
+			CHECK(CountOn(plan, 344, true) == 1);
+			for (const auto& x : plan)
+			{
+				if (x.hold) { CHECK(x.bot == 100 && x.since == 6); continue; }
+				const auto* old = Of(initial, x.bot);
+				if (now < 21) CHECK(old && x.target == old->target && x.since == old->since && x.pair == old->pair);
+			}
+		}
+		bots[0].alive = false;
+		auto dead = PlanTeamOrders(t, bots, 1, 7, TeamEvent::Captured, initial, cfg);
+		CHECK(Of(dead, 101)->hold && Of(dead, 101)->target == 344);
+		auto replaced = PlanTeamOrders(t, bots, 1, 22, TeamEvent::None, plan, cfg);
+		CHECK(Of(replaced, 100)->hold && Of(replaced, 101)->hold); // dead order frozen, one live guard
+		bots[0].alive = true; bots[0].respawned = true;
+		auto back = PlanTeamOrders(t, bots, 1, 23, TeamEvent::None, replaced, cfg);
+		CHECK(CountOn(back, 344, true) == 1 && Of(back, 101)->hold);
+		t.back().owner = 2;
+		CHECK(CountOn(PlanTeamOrders(t, bots, 1, 24, TeamEvent::Lost, back, cfg), 344, true) == 0);
+	}
 	// 1. Order: bunkers and energy before factories, by path; with prototypeFirst (>= 4 bots) the prototype leads.
 	{
 		const std::vector<TeamTarget> f = FreeTargets(Shore(1), 1, false);
@@ -434,7 +468,7 @@ int main()
 		}
 	}
 	// 15. Property test for the same rule: N = 3..16, 300 random sets per N (skills, ownership, reachability, contact,
-	//     TAC, planner, victim). A death and a respawn never change the task of another bot; the respawned bot gets one.
+	//     TAC, planner, victim). Only the mandatory prototype guard needs a live substitute on death.
 	for (int n = 3; n <= 16; ++n)
 		for (int rep = 0; rep < 300; ++rep)
 		{
@@ -454,7 +488,18 @@ int main()
 			const auto calm = PlanTeamOrders(t, bots, 1, now, TeamEvent::None, prev, cfg);
 			const auto o = PlanTeamOrders(t, dead, 1, now, TeamEvent::None, prev, cfg);
 			CHECK(int(o.size()) == n);
-			for (const TeamOrder& x : calm) if (x.bot != victim) CHECK(same(x, Of(o, x.bot)));
+			const auto* victimOrder = Of(calm, victim);
+			const bool needsGuard = cfg.d059 && !cfg.teamHasTac && n >= cfg.prototypeFrom &&
+				victimOrder && victimOrder->hold && victimOrder->kind == PsKind::Prototype;
+			int substitutions = 0;
+			for (const TeamOrder& x : calm) if (x.bot != victim)
+			{
+				const auto* next = Of(o, x.bot);
+				if (same(x, next)) continue;
+				CHECK(needsGuard && next && next->hold && next->target == victimOrder->target && next->since == now);
+				++substitutions;
+			}
+			CHECK(substitutions == int(needsGuard));
 			{ const TeamOrder* was = Of(prev, victim); const TeamOrder* is = Of(o, victim); CHECK(was && same(*was, is)); }   // frozen
 			std::vector<TeamBot> back = bots;
 			for (TeamBot& b : back) if (b.id == victim) b.respawned = true;
