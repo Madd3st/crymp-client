@@ -335,8 +335,14 @@ bool BotBrain::UpdateDead(BotInstance& bot,CPlayer& actor,float dt)
 		m_combat.StopFire();
 		m_locomotion.Stop(actor);
 		m_testJump=BotJump::None; m_testGait=m_testMode=-1; m_testUntil=m_testModeUntil=m_testJumpAt=0;
+		CGameRules* rules = g_pGame ? g_pGame->GetGameRules() : nullptr;
+		BotGameModePolicy mode;
+		if (rules) mode = BotMatch::Mode(*rules).Policy();
+		const bool ps = mode.waveRevive;
 		if (m_state != State::DEAD)
 		{
+			if (rules && ps && BotConfig::Get().psSquads == 1)
+				PSOrderDeath(m_actorId, rules->GetTeam(m_actorId));
 			ReleaseClaims(); // a dead bot walks to nothing: the item is free for the others now, not at revive
 			Change(State::DEAD); m_deadTime=0; m_intent=BotIntent();
 			m_blackboard.nextJump=m_blackboard.nextSuitChange=0; m_suit.Reset();
@@ -344,8 +350,6 @@ bool BotBrain::UpdateDead(BotInstance& bot,CPlayer& actor,float dt)
 		m_deadTime += dt;
 		// DS-043: in PowerStruggle the PS revive wave owns the respawn; the 5 s self-revive double-revived a bot that
 		// the wave then revived again. Keep a 30 s fallback so a broken queue cannot leave a bot dead for the match.
-		BotGameModePolicy mode; if (g_pGame && g_pGame->GetGameRules()) mode = BotMatch::Mode(*g_pGame->GetGameRules()).Policy();
-		const bool ps = mode.waveRevive;
 		if (ps && mode.reviveBuy && BotConfig::Get().psBuy==1 && !m_psBought && m_deadTime>=2.0f) { m_psBought=true; PSTryBuy(bot,actor); }
 		if (ps && !m_psReviveLogged && m_deadTime >= 5.0f)
 		{

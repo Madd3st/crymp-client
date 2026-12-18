@@ -50,6 +50,8 @@ jobs:
           & ./Tools/Test-PSDamage.ps1
           & python Tests/test_bot_shore_episodes.py
           if ($LASTEXITCODE) { throw "Shore episode diagnostics failed" }
+          & python Tests/test_bot_ps_respawn_caller.py
+          if ($LASTEXITCODE) { throw "PS respawn caller failed" }
           & python Tests/test_bot_brain_modules.py
           if ($LASTEXITCODE) { throw "Brain module mapping failed" }
           # Engine-free tests (same list Codex builds by hand, plus new ones). Tests that need engine headers

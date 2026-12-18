@@ -446,7 +446,7 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)
 	return cfg;
 }
 
-void Tick(Commander& c, CGameRules& rules, float now)
+bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 {
 	ILevel* level = g_pGame->GetIGameFramework()->GetILevelSystem()->GetCurrentLevel();
 	const char* name = level && level->GetLevelInfo() ? level->GetLevelInfo()->GetName() : "";
@@ -455,12 +455,13 @@ void Tick(Commander& c, CGameRules& rules, float now)
 	{
 		c = Commander(); c.level = name ? name : ""; c.mesh = mesh;   // new level, navmesh or a restarted clock
 	}
-	if (c.lastTick > 0.f && now - c.lastTick < 0.25f) return;   // every bot calls this; work at 4 Hz
+	if (!mesh || !mesh->Ready()) return false;
+	// A living caller with a frozen slot needs the wave's plan before its first decision.
+	if (!respawnTeam && c.lastTick > 0.f && now - c.lastTick < 0.25f) return true;
 	const float dt = c.lastTick > 0.f ? std::min(now - c.lastTick, 1.f) : 0.f;
 	c.lastTick = now;
 	std::vector<PsCapturePoint> points;
 	PSCaptureSnapshot(points, rules, nullptr);
-	if (!mesh || !mesh->Ready()) return;
 	if (c.cacheBuilt && c.topology != mesh->TopologyVersion())
 	{   // Codex 15.11 #52: a link ban/unban on the same mesh changed reachability; the old fromBase/between are stale
 		WB_LOG(0, "[WarsBots] PS ORDER cache topology %u -> %u, rebuild.", c.topology, mesh->TopologyVersion());
@@ -510,7 +511,7 @@ void Tick(Commander& c, CGameRules& rules, float now)
 	for (int team = 1; team <= 2; ++team)
 	{
 		TeamRuntime& tr = c.teams[team];
-		if (now < tr.nextCheck && tr.pending == TeamEvent::None) continue;
+		if (team != respawnTeam && now < tr.nextCheck && tr.pending == TeamEvent::None) continue;
 		tr.nextCheck = now + 0.5f;
 		// targets with cache reachability: from the base, or from one of the team's own points
 		std::vector<TeamTarget> targets;
@@ -569,16 +570,32 @@ void Tick(Commander& c, CGameRules& rules, float now)
 		tr.orders.swap(next);
 		tr.pending = TeamEvent::None;
 	}
+	return true;
 }
 
 } // namespace
+
+void PSOrderDeath(unsigned actor, int team)
+{
+	if (team < 1 || team > 2) return;
+	TeamRuntime& tr = Cmd().teams[team];
+	auto it = tr.alive.find(actor);
+	if (it == tr.alive.end()) return;
+	it->second = false;
+	tr.holdPos.erase(actor);
+}
 
 const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules)
 {
 	if (team < 1 || team > 2 || !gEnv || !gEnv->pTimer || !g_pGame) return nullptr;
 	Commander& c = Cmd();
-	Tick(c, rules, gEnv->pTimer->GetCurrTime());
-	for (const TeamOrder& o : c.teams[team].orders) if (o.bot == actor) return &o;
+	const TeamRuntime& tr = c.teams[team];
+	const auto was = tr.alive.find(actor);
+	const bool returning = was != tr.alive.end() && !was->second;
+	if (!Tick(c, rules, gEnv->pTimer->GetCurrTime(), returning ? team : 0)) return nullptr;
+	const auto current = tr.alive.find(actor);
+	if (current == tr.alive.end() || !current->second || !tr.roster.count(actor)) return nullptr;
+	for (const TeamOrder& o : tr.orders) if (o.bot == actor) return &o;
 	return nullptr;
 }
 

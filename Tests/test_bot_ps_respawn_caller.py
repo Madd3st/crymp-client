@@ -1,0 +1,143 @@
+"""Run the real PS commander and planner against a wave between roster polls."""
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+src = (ROOT / 'Code/CryGame/Bots/BotPSCapture.cpp').read_text(encoding='utf-8-sig')
+types = src[src.index('struct TeamRuntime'):src.index('void BuildCache(')]
+commander = src[src.index('TeamPlanConfig PlanConfig('):src.index('bool PSReserveBase(')]
+
+mock = r"""
+#include "CryGame/Bots/BotTeamOrders.h"
+#include "CryGame/Bots/BotPSCapture.h"
+#include <cstdio>
+#include <map>
+#include <set>
+#include <string>
+#define WB_LOG(...) ((void)0)
+namespace WarsBots {
+namespace {
+struct Vec3 {};
+struct NavMeshCore {
+    bool ready = true;
+    bool Ready() const { return ready; }
+    unsigned TopologyVersion() const { return 0; }
+} mesh;
+NavMeshCore* CurrentNavMesh() { return &mesh; }
+struct CActor {
+    unsigned id;
+    int health = 100;
+    unsigned GetEntityId() const { return id; }
+    int GetHealth() const { return health; }
+};
+struct BotInstance {
+    CActor* actor;
+    int skill = 1;
+    CActor* GetActor() const { return actor; }
+    bool AIEnabled() const { return true; }
+    const BotInstance& Profile() const { return *this; }
+};
+struct CGameRules { int GetTeam(unsigned id) const { return id == 4 ? 2 : 1; } } rules;
+CActor actors[] = {{1}, {2}, {3}, {4}};
+struct ILevel {
+    ILevel* GetIGameFramework() { return this; }
+    ILevel* GetILevelSystem() { return this; }
+    ILevel* GetCurrentLevel() { return this; }
+    ILevel* GetLevelInfo() { return this; }
+    const char* GetName() { return "shore"; }
+    ILevel& GetBotManager() { return *this; }
+    template<class F> void ForEachBot(F f) { for (auto& a : actors) f(BotInstance{&a}); }
+} game, *g_pGame = &game;
+struct Clock {
+    Clock* pTimer = this;
+    float now = 296.20f;
+    float GetCurrTime() const { return now; }
+} timer, *gEnv = &timer;
+struct BotConfig { int psHold = 1; static BotConfig Get() { return {}; } };
+int snapshots;
+void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
+    ++snapshots;
+    PsCapturePoint p; p.id = 579; p.hasDestination = true;
+    out.push_back(p);
+}
+"""
+stubs = r"""
+void BuildCache(Commander& c, NavMeshCore&, const std::vector<PsCapturePoint>&, CGameRules&) {
+    c.cacheBuilt = true;
+    c.fromBase[1][579] = 100.f;
+}
+void HoldScan(Commander&, CGameRules&, float) {}
+void D059Scan(Commander&, CGameRules&, const std::vector<PsCapturePoint>&, float) {}
+"""
+test = r"""
+void seed(float lastTick) {
+    auto& c = Cmd();
+    c = Commander{};
+    c.level = "shore"; c.mesh = &mesh; c.lastTick = lastTick;
+    c.teams[2].nextCheck = 296.40f;
+    auto& tr = c.teams[1];
+    tr.nextCheck = 296.31f; tr.nextPlan = 300.f;
+    for (unsigned id : {1u, 2u, 3u}) {
+        tr.roster.insert(id);
+        tr.alive[id] = id == 3;
+        TeamOrder o;
+        o.bot = id; o.target = id == 3 ? 579 : 344; o.since = 285.f; o.kind = PsKind::Factory;
+        tr.orders.push_back(o);
+    }
+    snapshots = 0;
+}
+#define CHECK(x) if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); return 1; }
+int run() {
+    for (float last : {296.10f, 295.90f}) { // global throttle and team throttle alone
+        seed(last);
+        auto o = PSTeamOrder(1, 1, rules);
+        CHECK(o && o->target == 579 && std::string(o->reason) == "respawn");
+        o = PSTeamOrder(2, 1, rules);
+        CHECK(o && o->target == 579 && o->since == timer.now);
+        o = PSTeamOrder(3, 1, rules);
+        CHECK(o && o->since == 285.f);
+        CHECK(snapshots == 1 && Cmd().teams[2].nextCheck == 296.40f);
+    }
+    seed(296.10f);
+    CHECK(PSTeamOrder(3, 1, rules) && snapshots == 0);
+    mesh.ready = false;
+    CHECK(!PSTeamOrder(1, 1, rules));
+    mesh.ready = true;
+    auto fresh = PSTeamOrder(1, 1, rules);
+    CHECK(fresh && fresh->target == 579);
+
+    // Death and the next wave can both happen between two roster samples.
+    seed(296.10f);
+    auto& tr = Cmd().teams[1];
+    tr.alive[1] = true;
+    tr.holdPos[1] = {};
+    PSOrderDeath(1, 1);
+    CHECK(!tr.alive[1] && !tr.holdPos.count(1) && tr.roster.size() == 3);
+    CHECK(tr.orders[0].target == 344);
+    fresh = PSTeamOrder(1, 1, rules);
+    CHECK(fresh && fresh->target == 579 && fresh->since == timer.now);
+    PSOrderDeath(5, 1);
+    CHECK(!tr.alive.count(5));
+
+    seed(296.10f);
+    actors[0].health = 0;
+    CHECK(!PSTeamOrder(1, 1, rules));
+    CHECK(!tr.alive[1] && tr.roster.count(1));
+    actors[0].health = 100;
+    Cmd().level = "previous";
+    fresh = PSTeamOrder(1, 1, rules);
+    CHECK(fresh && fresh->target == 579 && std::string(fresh->reason) == "start");
+    return 0;
+}
+}
+int main() { return WarsBots::run(); }
+"""
+
+out = ROOT / 'units'
+out.mkdir(exist_ok=True)
+cpp = out / 'BotPSRespawnCaller.cpp'
+cpp.write_text(mock + types + stubs + commander + test, encoding='utf-8')
+subprocess.run(['cl.exe', '/nologo', '/std:c++17', '/EHsc', '/I', str(ROOT / 'Code'), cpp.name],
+               cwd=out, check=True)
+subprocess.run([str(cpp.with_suffix('.exe'))], cwd=out, check=True)
+print('PS respawn caller passed')

@@ -97,7 +97,7 @@ def main():
     check('UnbanLink(ref);' in keep and 'm_topology = topology;' in keep, 'a refused ban leaves the mesh and topology as they were')
 
     cap = code('Code/CryGame/Bots/BotPSCapture.cpp')
-    tick = body(cap, 'void Tick(Commander& c, CGameRules& rules, float now)')
+    tick = body(cap, 'bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)')
     check('if (c.cacheBuilt && c.topology != mesh->TopologyVersion())' in tick and 'c.cacheBuilt = false;' in tick
           and 'c.topology = mesh->TopologyVersion();' in tick, 'commander cache rebuilds after a ban/unban (same mesh)')
     check(tick.index('c.topology != mesh->TopologyVersion()') < tick.index('BuildCache(c, *mesh, points, rules);'), 'invalidation before the build')
