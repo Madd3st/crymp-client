@@ -71,6 +71,13 @@ int main(int argc, char** argv)
         const auto retry=tasks.Failure(m,165.13f,b,goal,corner);
         CHECK(retry.attempted && retry.found);
         CHECK(tasks.Approach(344,165.26f,b));
+        auto same=tasks, hold=tasks, changed=tasks;
+        same.ObserveOrder(344,true);
+        hold.ObserveOrder(344,false);
+        changed.ObserveOrder(211,true);
+        CHECK(same.Approach(344,165.53f,b));
+        CHECK(!hold.Approach(344,165.53f,b));
+        CHECK(!changed.Approach(344,165.53f,b));
     }
     // d68e7f0d #6: two failed recoveries, then successful path refreshes
     // without leaving the same patch of ground on the way to 344.

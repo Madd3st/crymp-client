@@ -200,7 +200,7 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet)
 {
 	const TeamOrder* found=PSTeamOrder(unsigned(actor.GetEntityId()),team,rules);
-	if(!found){if(m_psHoldTarget)ResetPSHold(team);return false;}
+	if(!found){m_travel.CancelApproach();if(m_psHoldTarget)ResetPSHold(team);return false;}
 	const TeamOrder order=*found;   // the commander may replace its vector on the next tick
 	// SPEC-005 p. 6: log the end of a fight once, for the row-5 exclusions ("combat over" + 10 s).
 	if(m_combat.LastSeen()>m_psSeenMark){m_psSeenMark=m_combat.LastSeen();m_psFight=true;}
@@ -213,6 +213,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	const PsCapturePoint* point=nullptr;
 	for(const PsCapturePoint& p:m_psPoints) if(p.id==order.target){point=&p;break;}
 	const bool reachable=order.kind!=PsKind::Spawn&&point&&point->hasDestination;
+	m_travel.ObserveOrder(order.target,reachable && !order.hold);
 	if(m_psTarget!=order.target||m_psOrderKind!=int(order.kind))
 	{
 		m_psTarget=order.target; m_psOrderKind=int(order.kind);

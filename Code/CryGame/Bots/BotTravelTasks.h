@@ -24,6 +24,13 @@ public:
     void CancelShore() { shore.until = 0; } // retain the retry cooldown
     void CancelApproach() { approach = {}; }
 
+    // A hold can return before Approach runs. Invalidate the old capture leg
+    // even if the same point is assigned again inside Travel's one-second gap.
+    void ObserveOrder(int target, bool capture)
+    {
+        if (approach.order && (!capture || target != approach.order)) CancelApproach();
+    }
+
     Step Swim(const NavMeshCore& mesh, float now, const float* p, const float* goal, const NavQueryBounds& bounds)
     {
         Step step;

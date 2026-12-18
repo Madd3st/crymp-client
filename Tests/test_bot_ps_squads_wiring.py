@@ -31,6 +31,9 @@ check('UpdatePSSquad declared', 'bool UpdatePSSquad(CPlayer& actor,float decisio
 sq = brain[brain.index('bool BotBrain::UpdatePSSquad('):]
 sq = sq[:sq.index('\nbool BotBrain::', 10)]
 check('order copied (commander vector may change)', 'const TeamOrder order=*found;' in sq)
+check('discard old approach before a hold or shoreline exit can return early',
+      0 < sq.find('m_travel.ObserveOrder(order.target,reachable && !order.hold);') <
+      sq.index('m_travel.Shore(') < sq.index('UpdatePSHold('))
 check('stage 1 stands inside the native area', 'IsPointWithin(feet)' in sq and 'WBI(move,false);' in sq)
 check('no SetPos/impulse in the squad path', not re.search(r'SetPos|AddImpulse|SetWorldTM', sq))
 # playtest 09.11: a bot without its own path must not stand for the whole match (US sub lower deck, KNDR pit)
