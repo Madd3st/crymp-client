@@ -17,7 +17,17 @@ mock = r"""
 #define WB_LOG(...) ((void)0)
 namespace WarsBots {
 namespace {
-struct Vec3 {};
+struct Vec3 { unsigned id; };
+using EntityId = unsigned;
+unsigned insideMask = 0;
+bool handover = false;
+unsigned areaId = 330;
+struct IEntityAreaProxy { bool IsPointWithin(Vec3 p) const { return (insideMask & (1u << p.id)) != 0; } } proxy;
+enum { ENTITY_PROXY_AREA };
+struct IEntity { IEntityAreaProxy* GetProxy(int) { return &proxy; } } area;
+struct EntitySystem {
+    IEntity* GetEntity(EntityId id) { return id == 330 ? &area : nullptr; }
+} entities;
 struct NavMeshCore {
     bool ready = true;
     bool Ready() const { return ready; }
@@ -29,6 +39,8 @@ struct CActor {
     int health = 100;
     unsigned GetEntityId() const { return id; }
     int GetHealth() const { return health; }
+    CActor* GetEntity() { return this; }
+    Vec3 GetWorldPos() const { return {id}; }
 };
 struct BotInstance {
     CActor* actor;
@@ -38,7 +50,7 @@ struct BotInstance {
     const BotInstance& Profile() const { return *this; }
 };
 struct CGameRules { int GetTeam(unsigned id) const { return id == 4 ? 2 : 1; } } rules;
-CActor actors[] = {{1}, {2}, {3}, {4}};
+CActor actors[] = {{1}, {2}, {3}, {4}, {5}};
 struct ILevel {
     ILevel* GetIGameFramework() { return this; }
     ILevel* GetILevelSystem() { return this; }
@@ -46,10 +58,11 @@ struct ILevel {
     ILevel* GetLevelInfo() { return this; }
     const char* GetName() { return "shore"; }
     ILevel& GetBotManager() { return *this; }
-    template<class F> void ForEachBot(F f) { for (auto& a : actors) f(BotInstance{&a}); }
+    template<class F> void ForEachBot(F f) { for (auto& a : actors) if (a.id != 5 || handover) f(BotInstance{&a}); }
 } game, *g_pGame = &game;
 struct Clock {
     Clock* pTimer = this;
+    EntitySystem* pEntitySystem = &entities;
     float now = 296.20f;
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
@@ -59,6 +72,10 @@ void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;
     PsCapturePoint p; p.id = 579; p.hasDestination = true;
     out.push_back(p);
+    if (handover) {
+        p.id = 344; p.areaId = areaId; p.ownerTeam = 1; p.kind = int(PsKind::Prototype);
+        out.push_back(p);
+    }
 }
 """
 stubs = r"""
@@ -127,6 +144,30 @@ int run() {
     Cmd().level = "previous";
     fresh = PSTeamOrder(1, 1, rules);
     CHECK(fresh && fresh->target == 579 && std::string(fresh->reason) == "start");
+    // f0bf219c: two live attackers on 344. Only the second is in the native area.
+    handover = true;
+    const unsigned first = 1u<<1, second = 1u<<2, bystander = 1u<<3;
+    struct Case { unsigned mask, expected; bool missing=false, dead=false, existing=false; };
+    const Case cases[] = {
+        {second,2}, {first,1}, {0,1}, {bystander,1}, {first|second,1},
+        {second,1,true}, {second,1,false,true}, {second,1,false,false,true}
+    };
+    for (const auto& c : cases) {
+        seed(295.f);
+        insideMask = c.mask;
+        areaId = c.missing ? 999 : 330;
+        actors[1].health = c.dead ? 0 : 100;
+        Cmd().owner[344] = 0;
+        tr.roster.insert(5);
+        tr.alive[1] = tr.alive[2] = tr.alive[5] = true;
+        tr.orders[0].kind = tr.orders[1].kind = PsKind::Prototype;
+        tr.orders[0].hold = c.existing; // an existing live guard stays on duty
+        const unsigned expected = c.expected;
+        auto guard = PSTeamOrder(expected, 1, rules);
+        CHECK(guard && guard->hold && guard->target == 344);
+        auto partner = PSTeamOrder(3-expected, 1, rules);
+        CHECK(c.dead ? !partner : partner && !partner->hold && partner->target != 344);
+    }
     return 0;
 }
 }

@@ -446,6 +446,26 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)
 	return cfg;
 }
 
+// At handover use the same native area as capture. Only query an allied
+// attacker's own assigned objective, without keeping any actor coordinates.
+bool InsideCapturedPrototype(CActor& actor, int team, const TeamOrder* previous,
+                             const std::vector<PsCapturePoint>& points)
+{
+	if (!previous || previous->hold || previous->kind != PsKind::Prototype || !actor.GetEntity()) return false;
+	for (const PsCapturePoint& p : points)
+	{
+		if (p.id != previous->target || p.ownerTeam != team || !p.areaId) continue;
+		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
+		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
+		if (!proxy) return false;
+		const bool inside = proxy->IsPointWithin(actor.GetEntity()->GetWorldPos());
+		WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
+			unsigned(actor.GetEntityId()), p.id, int(inside));
+		return inside;
+	}
+	return false;
+}
+
 bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 {
 	ILevel* level = g_pGame->GetIGameFramework()->GetILevelSystem()->GetCurrentLevel();
@@ -552,7 +572,10 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			// audit 14.11 p. 2: the roster is the team's members, alive or dead. A death is no Roster event and the dead
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);
-			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive; bots.push_back(b);
+			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
+			if (psHold && isAlive && !respawned && !tr.tac)
+				b.insidePrototype = InsideCapturedPrototype(*a, team, TeamOrdersDetail::FindPrev(tr.orders, id), points);
+			bots.push_back(b);
 		});
 		bool anyRespawn = false; for (const TeamBot& b : bots) anyRespawn |= b.respawned;
 		if (roster != tr.roster && !tr.roster.empty()) tr.pending = StrongerEvent(tr.pending, TeamEvent::Roster);
