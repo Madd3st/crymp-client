@@ -111,6 +111,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 void BotBrain::ResetLife()
 {
 	m_travel.Reset();
+	m_lastMoveTrace = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
 	m_trafficRetry = {};
 	m_unstickSensor.Reset(); m_unstickSteps.Reset(); m_unstickStuck=false; m_unstickPoints.clear(); m_unstickPointsUntil=0;   // SPEC-004

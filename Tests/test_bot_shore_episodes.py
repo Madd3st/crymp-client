@@ -44,6 +44,18 @@ class Episodes(unittest.TestCase):
         lines.insert(35, move(34.5, 0))
         self.assertEqual(circles(parse(lines)[0][7])[0], [])
 
+    def test_actual_stop_is_distinct_from_an_overridden_hold(self):
+        lines = ["0.0 MOVE DECISION actor=7 move=1 reason=override requested=post_arrived writer=12120 target=344 owner=2 goal=(1,2,3) step=(3,2,1)",
+                 move(0),
+                 "0.5 MOVE DECISION actor=7 move=0 reason=post_arrived requested=post_arrived writer=6436 target=344 owner=2 goal=(1,2,3) step=(0,0,0)"]
+        result = analyze(parse(lines+[move(i) for i in range(1,63)]),
+                         dict(window=[0, 62], circle10=[]))
+        e = result["episodes"][0]
+        self.assertEqual(e["stop_command_lines"], [3])
+        self.assertEqual(e["stop_cause"], [{"reason": "post_arrived", "line": 3}])
+        self.assertEqual(e["decisions"][0]["reason"], "override")
+        self.assertEqual(e["decisions"][1]["owner"], 2)
+
     def test_merged_duration_is_not_peak(self):
         rows = [sample(i, i/4) for i in range(101)]
         self.assertEqual(circles(rows), ([(0, 100, 80)], 80))

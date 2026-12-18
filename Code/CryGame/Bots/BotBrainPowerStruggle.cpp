@@ -220,6 +220,11 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 		if(order.kind!=PsKind::Spawn&&!reachable)   // the cache says reachable, this bot's own start does not
 			WB_LOG(1,"[WarsBots] #%d PS ORDER bot=%u target=%d reason=bot_unreachable fallback=roam.",m_number,actor.GetEntityId(),order.target);
 	}
+	if (point)
+	{
+		m_intent.psOwner=point->ownerTeam;
+		m_intent.psGoal=Vec3(point->x,point->y,point->z);
+	}
 	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
 	// Local shoreline exit. Keep native SafeStep checks across the gap.
@@ -233,6 +238,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 		const auto exitStep=m_travel.Shore(*shoreMesh,m_now,point->id,p,m_blackboard.waterZ,goal,reachable);
 		if (exitStep.point)
 		{
+			m_intent.psAction="shore_exit";
 			const float* w=exitStep.point;
 			const Vec3 step(w[0],w[1],w[2]);
 			if (exitStep.attempted)
@@ -263,6 +269,8 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 		if (shoreMesh->Reachable(from,base,2.6f,WaterStartBounds(m_blackboard,feet.z,water)?&water:nullptr))
 		{
 			const Vec3 rally(base[0],base[1],base[2]);
+			m_intent.psAction="reserve";
+			m_intent.psGoal=rally;
 			const Vec3 step=Steer(feet,rally);
 			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
 			TravelGait((rally-feet).GetLength());
@@ -288,10 +296,12 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	if(!reachable||(inside&&!advance))
 	{
 		WBI(move,false);
+		m_intent.psAction=!reachable?"spawn_wait":order.hold?"hold_inside":"capture_inside";
 		if(reachable)WBI(aim,Vec3(point->x,point->y,point->z+1.5f));
 	}
 	else
 	{
+		m_intent.psAction=advance?"contested_advance":order.hold?"hold_return":"capture";
 		Vec3 goal(point->x,point->y,point->z);
 		if (!inside && !order.hold && BotConfig::Get().unstick==1 && !m_blackboard.swimming &&
 			!m_link.Active() && !m_ladder.Active() && !m_combat.Target() && !m_trapResort.Active())
@@ -303,6 +313,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 				WB_LOG(1,"[WarsBots] #%d ORDER CONFINED actor=%u target=%d found=%d",m_number,m_actorId,m_travel.Order(),int(route.found));
 			if (const float* v=route.point)
 			{
+				m_intent.psAction="capture_detour";
 				goal=Vec3(v[0],v[1],v[2]);
 			}
 		}
@@ -336,6 +347,7 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		const Vec3 delta=goal-feet;
 		if (point.hasDestination && !HoldArrived(delta.x,delta.y,delta.z,2.0f))
 		{
+			m_intent.psAction="contested_return";
 			const Vec3 step=Steer(feet,goal);
 			WBI_MOVETO(step,step+Vec3(0,0,1.2f));
 			return true;
@@ -425,15 +437,18 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		}
 	}
 	if(!m_psHoldHas)return false;
+	m_intent.psGoal=m_psHoldPos;
 	const Vec3 off(m_psHoldPos.x-feet.x,m_psHoldPos.y-feet.y,m_psHoldPos.z-feet.z);
 	if(!HoldArrived(off.x,off.y,off.z))   // Codex #44: the upper floor is only reached at its height, keep the path
 	{
+		m_intent.psAction="post_approach";
 		const Vec3 step=Steer(feet,m_psHoldPos);
 		WBI_MOVETO(step,step+Vec3(0,0,1.2f));
 		TravelGait(off.GetLength());
 	}
 	else
 	{
+		m_intent.psAction="post_arrived";
 		WBI(move,false);   // on the position: watch the approach at eye height (p. 6)
 		Vec3 d(m_psHoldDir[0],m_psHoldDir[1],0); d.NormalizeSafe(Vec3(1,0,0));
 		WBI(aim,m_psHoldPos+d*20.0f+Vec3(0,0,1.5f));

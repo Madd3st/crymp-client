@@ -4,9 +4,28 @@
 
 namespace WarsBots
 {
+// Log changes in the command sent to locomotion. A path query alone cannot
+// distinguish arrival, a stopped capture and an override by a recovery step.
+void BotBrain::TraceSquadMove(int requestedWriter, bool requestedMove)
+{
+	const auto& i=m_intent;
+	auto& last=m_lastMoveTrace;
+	if (!i.psAction || BotConfig::Get().pathTrace!=1) { last.action=nullptr; return; }
+	const bool replaced=requestedWriter!=i.why.move || requestedMove!=i.move;
+	if (last.action==i.psAction && last.target==m_psTarget && last.owner==i.psOwner &&
+		last.writer==i.why.move && last.move==i.move && last.replaced==replaced &&
+		(last.goal-i.psGoal).GetLengthSquared()<0.01f) return;
+	last={i.psAction,m_psTarget,i.psOwner,i.why.move,i.move,replaced,i.psGoal};
+	WB_LOG(2,"[WarsBots] #%d MOVE DECISION actor=%u move=%d reason=%s requested=%s writer=%d target=%d owner=%d goal=(%.2f,%.2f,%.2f) step=(%.2f,%.2f,%.2f)",
+		m_number,m_actorId,int(i.move),replaced?"override":i.psAction,i.psAction,int(i.why.move),m_psTarget,i.psOwner,
+		i.psGoal.x,i.psGoal.y,i.psGoal.z,i.destination.x,i.destination.y,i.destination.z);
+}
+
 void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
 {
-    if (RecoverTrap(actor)) return;
+    const int requestedWriter=m_intent.why.move;
+    const bool requestedMove=m_intent.move;
+    if (RecoverTrap(actor)) { m_lastMoveTrace.action=nullptr; return; }
 	// DS-043 P1: hold a destination inside one state. A new state resets the commit in Change(); trap/link override it.
 	if (BotConfig::Get().stateCommit>=2)
 	{
@@ -35,7 +54,7 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
 	m_intent.linkJump=false; m_intent.unstickStrength=false; m_intent.unstickClimb=false;
 	m_link.SetBlockedFailFast(BotConfig::Get().linkFailFast==1); // DS-048, default OFF
 	if (BotConfig::Get().ladder!=1) CancelLadderQueue("ladder_off");
-	if (BotConfig::Get().ladder==1 && ApplyLadderExecutor(actor)) return; // DS-107: immediate/exclusive ownership
+	if (BotConfig::Get().ladder==1 && ApplyLadderExecutor(actor)) { m_lastMoveTrace.action=nullptr; return; } // DS-107: immediate/exclusive ownership
 	if (!m_trapResort.Active() && BotConfig::Get().jumpLinks==1) ApplyLinkExecutor(actor); else m_link.Reset(); // C-036
 	UpdateUnstick(actor); // SPEC-004, wb_bot_unstick (default OFF)
 	// wb_bot_jump_sanity: on a navmesh path the mesh already proved the way (jumps come from baked links); the low
@@ -76,6 +95,7 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
         if(BotPaceEnabled() && m_intent.jump==BotJump::None){m_speedTravel=false;WBI(suitMode,NANOMODE_DEFENSE);m_suit.Apply(actor,NANOMODE_DEFENSE,m_blackboard,m_now);}
         else WBI(gait,BotGait::Run);
     }
+	TraceSquadMove(requestedWriter,requestedMove);
 	// SPEC-006a p. 4: native swim descent only during the swim-out under a hull (flag-gated through m_subSwim)
 	m_intent.swimDown = SubSwimDescending();
 	m_intent.swimUp = SubSwimAscending();

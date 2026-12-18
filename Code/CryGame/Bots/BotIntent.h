@@ -15,6 +15,10 @@ enum class BotCombatIntent { None, Aim, Fire };
 struct BotIntent
 {
 	bool move = false;
+	// Diagnostic context for the current squad decision only (reset with the intent).
+	const char* psAction = nullptr;
+	Vec3 psGoal = Vec3(0,0,0);
+	int psOwner = -1;
 	bool strafe = false; // Face aim independently of world-space movement.
 	Vec3 destination = Vec3(0,0,0), aim = Vec3(0,0,0);
 	BotGait gait = BotGait::Run;

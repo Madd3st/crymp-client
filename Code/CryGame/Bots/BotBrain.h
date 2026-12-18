@@ -163,6 +163,14 @@ private:
 	float m_escapeUntil=0;
 	BotBlackboard m_blackboard;
 	BotIntent m_intent;
+	struct MoveTraceState
+	{
+		const char* action = nullptr;
+		int target = 0, owner = -1, writer = 0;
+		bool move = false, replaced = false;
+		Vec3 goal = Vec3(0,0,0);
+	} m_lastMoveTrace;
+	void TraceSquadMove(int requestedWriter, bool requestedMove);
 	BotSuit m_suit;
 	BotJump m_testJump = BotJump::None;
 	int m_testGait = -1, m_testMode = -1;

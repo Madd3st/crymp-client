@@ -12,7 +12,7 @@ import sys
 EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
-EVENTS = ("PS ORDER team=", "PS HOLD ", "PS OWN ", "INTENT WHY ", "PATHQUERY ") + SIGNALS
+EVENTS = ("PS ORDER team=", "PS HOLD ", "PS OWN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
 
@@ -162,6 +162,10 @@ def parse(lines):
         elif tag == "PATHQUERY":
             event.update(result=f.get("result", UNKNOWN), goal=f.get("goal"), start=f.get("start"),
                          trigger=f.get("trigger"), target=f.get("ps"))
+        elif tag == "MOVE DECISION":
+            event.update(move=f["move"], requested=f["requested"], writer=int(f["writer"]),
+                         owner=int(f["owner"]), target=int(f["target"]),
+                         goal=position(f["goal"]), step=position(f["step"]))
         elif tag == "INTENT WHY":
             event.update(move=f.get("move", UNKNOWN), state=f.get("state", UNKNOWN))
         events[actor].append(event)
@@ -201,7 +205,9 @@ def evidence(rows, interval, events, ownership):
             intents.append(e)
     contest = [p["line"] for p in posts if p["reason"] == "capture"]
     counters = [o for target in sorted(goals) for o in ownership[target] if first.t <= o["t"] <= last.t]
-    stopped = [e for e in intents if e["move"].split("@")[0] == "0"]
+    decisions = [e for e in selected if e["tag"] == "MOVE DECISION"]
+    stopped = [e for e in selected if e["tag"] in ("INTENT WHY", "MOVE DECISION")
+               and e["move"].split("@")[0] == "0"]
     reasons = [dict(reason=e["reason"], line=e["line"]) for e in stopped if e["reason"] != UNKNOWN]
     xy_travel = sum(distance(a.pos, b.pos) for a, b in zip(samples, samples[1:]))
     return dict(life=first.life, start=first.t, end=last.t, longest=round(best, 3),
@@ -214,7 +220,7 @@ def evidence(rows, interval, events, ownership):
                 owner_at_hold_order=holds or UNKNOWN, ownership_counters=counters,
                 contested_lines=contest or UNKNOWN, posts=posts, signals=signals,
                 path_results=Counter(p["result"] for p in paths), paths=paths,
-                intents=intents, stop_command_lines=[e["line"] for e in stopped] or UNKNOWN,
+                decisions=decisions, intents=intents, stop_command_lines=[e["line"] for e in stopped] or UNKNOWN,
                 stop_cause=reasons or UNKNOWN)
 
 

@@ -23,6 +23,7 @@ from test_bot_shore_ladder_queue_caller import method  # noqa: E402
 
 PRE = r'''
 #include <cstdio>
+#include <string>
 #include <cmath>
 #include <vector>
 #include "CryGame/Bots/BotPsHold.h"
@@ -50,7 +51,7 @@ static int g_logs = 0;
 #define WB_LOG(...) (++g_logs)
 #define WBI(field, value) (m_intent.field = (value))
 #define WBI_MOVETO(d_, l_) (m_intent.move = true, m_intent.destination = (d_))
-struct Intent { bool move = false; Vec3 aim, destination; };
+struct Intent { bool move = false; Vec3 aim, destination, psGoal; const char* psAction=nullptr; };
 class BotBrain { public:
     int m_number = 1, m_psHoldTarget = 64; unsigned m_actorId = 7; float m_now = 10;
     bool m_psHoldCapture = false, m_psHoldHas = true, m_psHoldBack = false;
@@ -74,7 +75,8 @@ int main() {
       check(b.steers == 1 && b.m_intent.move && std::fabs(b.steerGoal.z - 103.f) < 0.01f, "under the upper position: Steer to it, no stand"); }
     // 2. at its height: hold and watch
     { BotBrain b; b.UpdatePSHold(a, point, 1, Vec3(17.5f, 0, 103));
-      check(b.steers == 0 && !b.m_intent.move, "on the position: stop and watch"); }
+      check(b.steers == 0 && !b.m_intent.move, "on the position: stop and watch");
+      check(b.m_intent.psAction && std::string(b.m_intent.psAction) == "post_arrived" && b.m_intent.psGoal.z == 103, "arrived diagnostic"); }
     // 3. two floors with a detour: from beside the building the route goes to the upper position
     { BotBrain b; b.UpdatePSHold(a, point, 1, Vec3(25.f, 4.f, 100));
       check(b.steers == 1 && b.m_intent.move && std::fabs(b.steerGoal.x - 17.5f) < 0.01f && std::fabs(b.steerGoal.z - 103.f) < 0.01f, "beside the building: route to the upper floor");
