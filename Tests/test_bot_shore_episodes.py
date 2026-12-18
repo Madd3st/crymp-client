@@ -66,14 +66,16 @@ class Episodes(unittest.TestCase):
                  "0.0 PS OWN team=1 target=344 owned=1",
                  "0.0 PS HOLD bot=7 target=344 pos=(1,2,3) reason=capture",
                  "0.0 PATHQUERY actor=7 result=partial",
-                 "0.0 UNSTICK failed actor=7."]
+                 "0.0 UNSTICK failed actor=7.",
+                 "0.0 SWIM DETOUR actor=7 found=1 pos=(1,2,3) leg=14.0 via=(15,2,3)"]
         result = analyze(parse(lines+[move(i) for i in range(62)]),
                          dict(window=[0, 61], circle10=[]))
         e = result["episodes"][0]
-        self.assertEqual(e["posts"][0]["arrival"]["line"], 7)
+        self.assertEqual(e["posts"][0]["arrival"]["line"], 8)
         self.assertEqual(e["contested_lines"], [4])
         self.assertEqual(e["path_results"], {"partial": 1})
         self.assertEqual(e["signals"][0]["line"], 6)
+        self.assertEqual(e["signals"][1]["via"], "(15,2,3)")
         self.assertEqual(e["owner_at_hold_order"][0]["line"], 1)
         self.assertEqual(e["ownership_counters"][0]["owned_seconds"], 1)
         self.assertEqual(e["stop_cause"], "unknown")

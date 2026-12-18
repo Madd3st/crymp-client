@@ -159,6 +159,9 @@ def parse(lines):
             orders[actor] = event
         elif tag == "PS HOLD":
             event.update(target=int(f["target"]), pos=position(f["pos"]) if f.get("pos", "none") != "none" else None)
+        elif tag == "SWIM DETOUR":
+            event.update(pos=f.get("pos"), leg=f.get("leg"), found=f.get("found"),
+                         via=f.get("via") if f.get("found") == "1" else None)
         elif tag == "PATHQUERY":
             event.update(result=f.get("result", UNKNOWN), goal=f.get("goal"), start=f.get("start"),
                          trigger=f.get("trigger"), target=f.get("ps"))

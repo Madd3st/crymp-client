@@ -331,9 +331,14 @@ bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQue
     // After returning to the origin, first try to clear the local loop.
     // Keep the short probes as fallback if no long segment passes the checks.
     for (int pass = extended ? 0 : 1; pass < 2; ++pass)
-    for (float forward : {4.f, 0.f, -4.f})
-    for (float sign : {1.f, -1.f})
+    for (int probe=0; probe<6; ++probe)
     {
+        // After a return, exhaust the preferred side before retrying the old one.
+        // On the first short leg retain the original forward-first ordering.
+        const int row = pass == 0 ? probe%3 : probe/2;
+        const int column = pass == 0 ? probe/3 : probe%2;
+        const float forward = 4.f*(1-row);
+        const float sign = column ? -1.f : 1.f;
         const float side = (reverse ? -sign : sign) * (pass == 0 ? 14.f : 6.f);
         const float q[3] = {a[0]+(forward*dx-side*dy)/length, a[1]+(forward*dy+side*dx)/length, a[2]};
         float b[3];

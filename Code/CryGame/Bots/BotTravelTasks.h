@@ -41,7 +41,11 @@ public:
             step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint,extended);
             if (step.found)
             {
-                const float length = std::hypot(swim.waypoint[0]-p[0],swim.waypoint[1]-p[1]);
+                // Probe flips this bit on retry. Remember the side actually selected
+                // by the mesh, which can differ from the requested preference.
+                const float dx=swim.waypoint[0]-p[0], dy=swim.waypoint[1]-p[1];
+                swim.reverse=(goal[0]-p[0])*dy-(goal[1]-p[1])*dx < 0.f;
+                const float length = std::hypot(dx,dy);
                 swim.BeginLeg(now,p[0],p[1],extended && length>10.f);
             }
         }

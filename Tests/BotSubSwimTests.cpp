@@ -251,6 +251,39 @@ int main(int argc, char** argv)
         watch.Probe(5,1,0);
         CHECK(!watch.returned);
     }
+    // 118654a7 #14: after reaching a 14 m leg the path led back to the hull.
+    // The forward diagonal on the old side must not outrank a clear retreat on the other.
+    for (float y : {1893.9f,1895.3f,1896.4f})
+    {
+        const float target[]={2135.32f,1482.51f,111.06f};
+        const float origin[]={2087.77f,y,98.1f};
+        const auto water=WaterQueryBounds(1.41f);
+        BotTravelTasks tasks;
+        int now=0;
+        float lastX=0;
+        for (int attempt=0;attempt<3;++attempt)
+        {
+            BotTravelTasks::Step leg;
+            for (int i=0;i<12 && !leg.attempted;++i)
+                leg=tasks.Swim(m,float(now++),origin,target,water);
+            CHECK(leg.attempted && leg.found && leg.point);
+            if (!leg.point) break;
+            const float dx=leg.point[0]-origin[0], dy=leg.point[1]-origin[1];
+            CHECK(m.RayClear(origin,leg.point,&water) && !m.SolidAbove(leg.point));
+            CHECK(m.Reachable(leg.point,target,2.6f,&water));
+            if (attempt) CHECK(std::hypot(dx,dy)>10.f);
+            if (attempt==2) CHECK(dx*lastX<0);
+            lastX=dx;
+            // Keep the samples continuous while the swimmer departs and returns.
+            for (int i=1;i<=16;++i)
+            {
+                const float f=float(i<=8?i:16-i)/8.f;
+                const float pos[]={origin[0]+f*dx,origin[1]+f*dy,origin[2]};
+                const auto step=tasks.Swim(m,float(now++),pos,target,water);
+                CHECK(!step.attempted);
+            }
+        }
+    }
     // 689419d7: 25 unsuccessful probes against the hull while heading to 344.
     // Both side preferences must have an escape, even when forward diagonals fail.
     {
