@@ -213,6 +213,72 @@ int main(int argc, char** argv)
         CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
         CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
     }
+    // Two archived exits. Getting to the first open-water step is not enough:
+    // a second exit from the same shallows must steer away from the previous start.
+    {
+        struct Replay {
+            unsigned bot; int id; float startTime, retryTime;
+            float start[3], nearStep[3], retry[3], afloat[3], order[3], destination[3];
+        };
+        const Replay cases[] = {
+            // f0bf219c #14: exit lines 52887 and 53821, then a path to the post.
+            {14,344,513.4f,521.64f,{2088.2f,1780.7f,99.5f},{2085.913f,1784.390f,97.063f},
+             {2086.7f,1779.9f,99.f},{2086.94f,1783.98f,97.54f},
+             {2135.32f,1482.51f,111.06f},{2121.46f,1476.77f,110.24f}},
+            // 4b90fef3 #8: same pattern on another stretch, heading to energy.
+            {8,64,331.4f,339.45f,{2013.2f,1636.9f,98.8f},{2016.782f,1638.987f,97.874f},
+             {2014.5f,1637.2f,98.5f},{2018.870f,1639.291f,98.141f},
+             {1960.98f,1387.64f,110.26f},{1960.98f,1387.64f,110.26f}}
+        };
+        for (const Replay& r : cases)
+        {
+            BotTravelTasks tasks;
+            const float t=r.startTime, retry=r.retryTime;
+            CHECK(tasks.Shore(m,t,r.id,r.start,99.4f,r.order).attempted);
+            CHECK(!tasks.ShoreCost(t,r.id,r.start));
+            auto noArrival=tasks;
+            CHECK(!tasks.Shore(m,t+1,r.id,r.nearStep,99.4f,r.order,true).point);
+            CHECK(!tasks.ShoreCost(t+1,r.id,r.nearStep));
+            auto expired=tasks;
+            CHECK(expired.Shore(m,retry+36,r.id,r.retry,99.4f,r.order).attempted);
+            CHECK(!expired.ShoreCost(retry+36,r.id,r.retry));
+            auto changed=tasks;
+            CHECK(changed.Shore(m,retry,r.id+1,r.retry,99.4f,r.order).attempted);
+            CHECK(!changed.ShoreCost(retry,r.id+1,r.retry));
+            CHECK(tasks.Shore(m,retry,r.id,r.retry,99.4f,r.order).attempted);
+            CHECK(!tasks.Shore(m,retry+1,r.id,r.afloat,99.4f,r.order,true).point);
+            NavCostContext cost;
+            cost.botSeed=r.bot*2654435761u;
+            cost.points=tasks.ShoreCost(retry+1,r.id,r.afloat);
+            cost.pointCount=cost.points ? 1 : 0;
+            const auto water=WaterQueryBounds(99.4f-r.afloat[2]);
+            std::vector<float> path;
+            std::vector<NavPathLink> links;
+            m.SetCostContext(&cost);
+            const bool found=m.FindPathLinks(r.afloat,r.destination,path,links,nullptr,&water);
+            m.SetCostContext(nullptr);
+            CHECK(found && !path.empty());
+            if (!path.empty())
+            {
+                const auto distance=[&](const float* p){return std::hypot(p[0]-r.start[0],p[1]-r.start[1]);};
+                CHECK(distance(path.data()) > distance(r.afloat));
+            }
+            CHECK(cost.points);
+            CHECK(!tasks.ShoreCost(retry+1,r.id+1,r.afloat));
+            CHECK(!tasks.ShoreCost(retry+1,r.id,r.destination));
+            CHECK(!tasks.ShoreCost(retry+31,r.id,r.afloat));
+            noArrival.Shore(m,retry,r.id,r.retry,99.4f,r.order);
+            CHECK(!noArrival.ShoreCost(retry,r.id,r.retry));
+            auto rewound=tasks;
+            rewound.Shore(m,t,r.id,r.start,99.4f,r.order);
+            CHECK(!rewound.ShoreCost(retry+1,r.id,r.afloat));
+            auto canceled=tasks;
+            canceled.CancelShore();
+            CHECK(!canceled.ShoreCost(retry+1,r.id,r.afloat));
+            tasks.Reset();
+            CHECK(!tasks.ShoreCost(retry+1,r.id,r.afloat));
+        }
+    }
     // 6cdab19c #14: first short leg succeeded, normal steering returned
     // to the same hull. A second probe must not repeat the same local leg.
     {

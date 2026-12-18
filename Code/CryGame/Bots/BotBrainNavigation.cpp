@@ -34,7 +34,7 @@ void BotBrain::TravelGait(float distance)
 	}
 }
 
-Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
+Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 {
 	const BotNav& nav = g_pGame->GetBotManager().Nav();
 	NavMeshCore* mesh = CurrentNavMesh(); // P0, wb_bot_navmesh: Detour corners instead of the sparse ray graph
@@ -110,6 +110,23 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 				cost.avoidLinks[1] = t < m_jumpAvoidUntil ? m_jumpAvoidRef : 0;
 				cost.avoidMult = kLadderAvoidCost;
 			}
+			// A PS exit that led back to the same shallows is local to this order.
+			// Preserve any ally costs and keep the borrowed storage alive for this query.
+			const NavCostPoint* shore = layered && squadTarget && BotConfig::Get().subExit==1
+				? m_travel.ShoreCost(m_now,squadTarget,a) : nullptr;
+			std::vector<NavCostPoint> combined;
+			if (shore)
+			{
+				if (cost.pointCount)
+				{
+					combined.reserve(cost.pointCount+1);
+					combined.assign(cost.points,cost.points+cost.pointCount);
+					combined.push_back(*shore);
+					cost.points=combined.data();
+				}
+				else cost.points=shore;
+				++cost.pointCount;
+			}
 			if (layered || avoid) mesh->SetCostContext(&cost);
 			const bool tracing=BotConfig::Get().pathTrace==1;
 			int nodes=0;
@@ -122,10 +139,10 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal)
 			if (!found && allowRetry && !retry && !std::strcmp(why,"search_exhausted"))
 				m_trafficRetry.Arm(m_now,mesh->TopologyVersion(),waterStart);
 			if (tracing)
-				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d",
+				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d shoreRetry=%d",
 					m_number,m_actorId,m_psTarget,feet.x,feet.y,feet.z,goal.x,goal.y,goal.z,
 					(goal-m_pathGoal).GetLengthSquared()>16.f?"goal":m_nextRepath<=0.f?"reset":m_path.empty()?"retry":"refresh",
-					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry));
+					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry),int(shore!=nullptr));
 			if (!found) m_pathLinks.clear();
 			m_meshPathActive = found;
 			m_path.clear();

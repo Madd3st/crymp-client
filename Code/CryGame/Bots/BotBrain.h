@@ -197,7 +197,7 @@ private:
 	float m_patrolUntil = 0, m_blockedSince = 0, m_chaseBlockedSince = 0, m_shotBlockedSince = 0;
 	// Path following on the shared BotNav graph.
 	Vec3 SteerCorners(NavMeshCore& mesh, const Vec3& feet); // wb_bot_corners v2
-	Vec3 Steer(const Vec3& feet, const Vec3& goal);
+	Vec3 Steer(const Vec3& feet, const Vec3& goal, int squadTarget = 0);
 	std::vector<Vec3> m_path;
 	bool m_meshPathActive = false; // m_path came from the Detour navmesh
 	size_t m_pathIndex = 0;

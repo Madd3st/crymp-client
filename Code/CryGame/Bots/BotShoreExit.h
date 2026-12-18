@@ -10,16 +10,36 @@ struct ShoreExit
     float next = 0, until = 0, last = -1;
     int target = 0;
     float waypoint[3] = {};
+    float origin[3] = {};
+    float watchUntil = 0, avoidUntil = 0;
+    NavCostPoint avoid;
+
+    void Cancel()
+    {
+        until = watchUntil = avoidUntil = 0; // keep the probe cooldown
+    }
+
+    const NavCostPoint* Cost(float now, int id, const float* p) const
+    {
+        if (id != target || now < last || now >= avoidUntil) return nullptr;
+        if (std::fabs(p[2]-avoid.p[2]) > 4.f || std::hypot(p[0]-avoid.p[0],p[1]-avoid.p[1]) > 20.f)
+            return nullptr;
+        return &avoid;
+    }
 
     bool Update(const NavMeshCore& mesh, float now, int id, const float* p, float surface, const float* goal, bool allowStart=true)
     {
-        if (target != id || now < last || now-last > 1.f) until = 0;
+        if (now < last) *this = {};
+        if (target != id) Cancel();
+        if (now-last > 1.f) until = 0;
         last = now;
         target = id;
         if (now < until)
         {
             const float dist = std::hypot(p[0]-waypoint[0],p[1]-waypoint[1]);
             if (dist > 1.f && dist <= 7.f && std::fabs(p[2]-surface) < 2.5f) return true;
+            // The local step really happened. Keep its origin across ordinary replans.
+            if (dist <= 1.f && std::fabs(p[2]-surface) < 2.5f) watchUntil = now + 30.f;
             until = 0;
         }
         // The first connected water polygon can still be in the shallows.
@@ -37,6 +57,16 @@ struct ShoreExit
             float w[3];
             if (!mesh.Project(q,w,0.4f,0.6f,0.6f,true) || mesh.SolidAbove(w) ||
                 !mesh.Reachable(w,goal,2.6f,&bounds)) continue;
+            // Another disconnected start next to the last one: discourage the return
+            // on this bot's next routes. A sole route through here remains usable.
+            if (now < watchUntil && std::hypot(p[0]-origin[0],p[1]-origin[1]) <= 3.f &&
+                std::fabs(p[2]-origin[2]) <= 2.f)
+            {
+                avoid = NavCostPoint{{origin[0],origin[1],origin[2]},7.f,8.f};
+                avoidUntil = now + 20.f;
+            }
+            watchUntil = 0;
+            origin[0]=p[0]; origin[1]=p[1]; origin[2]=p[2];
             waypoint[0]=w[0]; waypoint[1]=w[1]; waypoint[2]=w[2];
             until = now + 4.f;
             return true;

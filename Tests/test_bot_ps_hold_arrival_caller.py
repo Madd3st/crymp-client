@@ -59,7 +59,7 @@ class BotBrain { public:
     struct { float damagedUntil = -1; } m_blackboard; Intent m_intent; int steers = 0; Vec3 steerGoal;
     BotBrain() { m_psHoldTimer.Assign(10, 30); }
     void ResetPSHold(int) { m_psHoldTarget = 0; m_psHoldHas = false; m_psHoldTimer.Reset(); }
-    Vec3 Steer(const Vec3&, const Vec3& g) { ++steers; steerGoal = g; return g; }
+    Vec3 Steer(const Vec3&, const Vec3& g, int target) { if (target == m_psHoldTarget) ++steers; steerGoal = g; return g; }
     void TravelGait(float) {}
     bool UpdatePSHold(CPlayer&, const PsCapturePoint&, int, const Vec3&);
 };

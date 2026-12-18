@@ -21,7 +21,7 @@ public:
 
     void Reset() { *this = {}; }
     void CancelSwim() { swim = {}; }
-    void CancelShore() { shore.until = 0; } // retain the retry cooldown
+    void CancelShore() { shore.Cancel(); }
     void CancelApproach() { approach = {}; }
 
     // A hold can return before Approach runs. Invalidate the old capture leg
@@ -59,6 +59,8 @@ public:
         if (!shore.Update(mesh,now,id,p,surface,goal,!reachable)) return {};
         return {shore.waypoint, before != shore.until, true};
     }
+
+    const NavCostPoint* ShoreCost(float now, int id, const float* p) const { return shore.Cost(now,id,p); }
 
     const float* Approach(int id, float now, const float* p)
     {
