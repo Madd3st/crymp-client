@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/OfflineCheck"))
-from shore_episodes import Sample, analyze, circles, parse
+from shore_episodes import Sample, analyze, circles, parse, wave_orders
 
 
 def sample(t, x=0, life=0):
@@ -16,6 +16,40 @@ def move(t, hp=100):
 
 
 class Episodes(unittest.TestCase):
+    def test_wave_line_order_and_missing_evidence(self):
+        order = "PS ORDER team=1 bot=7 target=344 role=hold"
+        new = "PS ORDER team=1 bot=7 target=579 role=capture reason=respawn"
+        death = "#13 death observed EntityId=7 health=0"
+        wave = "PS REVIVE SEEN EntityId=7 health=100 source=wave"
+        move = ("MOVE DECISION actor=7 move=1 reason=capture requested=capture "
+                "writer=1 target=344 owner=0 goal=(1,2,3) step=(1,2,3)")
+        # The brain can run before the transition logger, even at the same timestamp.
+        def check(sequence):
+            _, events, _, numbers = parse(["1 " + order, "2 " + death] +
+                ["3 " + s for s in sequence])
+            return wave_orders(events, numbers, 3, 4)
+        query = "PATHQUERY actor=7 ps=344 result=ok"
+        result = check([move, wave, new, query])
+        self.assertEqual(result["waves"][0]["old_path_lines"], [])
+        self.assertEqual(check([wave, query, move, new])["waves"][0]["old_path_lines"], [4])
+        self.assertEqual(result["stale"], 1)
+        self.assertEqual(result["waves"][0]["decision_line"], 3)
+        self.assertEqual(result["waves"][0]["bot"], 13)
+        self.assertEqual(check([new, wave, move])["before_order"], 0)
+        self.assertEqual(check([wave, move, new.replace("579", "344")])["stale"], 0)
+        self.assertEqual(check([wave, move.replace("move=1", "move=0"), new])["stale"], 0)
+        self.assertEqual(check([wave, move, death, new])["unpaired"], 1)
+        self.assertEqual(check([wave, move, new.replace("bot=7", "bot=8")])["unpaired"], 1)
+        self.assertEqual(check([wave, move, new.replace("respawn", "start")])["unpaired"], 1)
+        self.assertEqual(check([wave, new])["no_decision"], 1)
+        self.assertEqual(check([wave, new])["assessable"], 0)
+        two = check([wave, new, death, wave, move, new])
+        self.assertEqual(two["total"], 2)
+        self.assertEqual(two["no_decision"], 1)
+        self.assertEqual(two["waves"][1]["old_target"], 579)
+        _, events, _, numbers = parse(["3 " + wave, "3 " + move, "3 " + new])
+        self.assertEqual(wave_orders(events, numbers, 3, 4)["unpaired"], 1)
+
     def test_six_hold_samples_must_not_split_one_episode(self):
         lines = []
         for i in range(281):
@@ -55,6 +89,25 @@ class Episodes(unittest.TestCase):
         self.assertEqual(e["stop_cause"], [{"reason": "post_arrived", "line": 3}])
         self.assertEqual(e["decisions"][0]["reason"], "override")
         self.assertEqual(e["decisions"][1]["owner"], 2)
+
+    def test_shore_exit_needs_physical_approach_then_same_target_retry(self):
+        def step(t, x, target=344):
+            return f"{t} SHORE EXIT actor=7 target={target} pos=({x},0,0) step=(5,0,0)"
+        def trace(t, x):
+            return move(t).replace("(1,2,3)", f"({x},0,0)")
+        lines = [step(0, 0), trace(0, 0), trace(1, 4.9), trace(2, 0),
+                 step(3, 0.1), trace(3, 0), trace(4, 4.9), step(5, 0, 211)]
+        lines.extend(trace(t, 0) for t in range(5, 65))
+        def returns():
+            return analyze(parse(lines), dict(window=[0, 64], circle10=[]))["episodes"][0]["shore_returns"]
+        found = returns()
+        self.assertEqual(len(found), 1)
+        self.assertEqual((found[0]["line"], found[0]["near_line"], found[0]["retry_line"]), (1, 3, 5))
+        lines[2] = trace(1, 1)
+        self.assertEqual(returns(), [])
+        lines[2] = trace(1, 4.9)
+        lines[4] = step(3, 4)
+        self.assertEqual(returns(), [])
 
     def test_merged_duration_is_not_peak(self):
         rows = [sample(i, i/4) for i in range(101)]

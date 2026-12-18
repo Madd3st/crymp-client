@@ -12,7 +12,7 @@ import sys
 EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
-EVENTS = ("PS ORDER team=", "PS HOLD ", "PS OWN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ") + SIGNALS
+EVENTS = ("death observed ", "PS REVIVE SEEN ", "PS ORDER team=", "PS HOLD ", "PS OWN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
 
@@ -131,7 +131,7 @@ def parse(lines):
             continue
         if tag == "MOVE" and f.get("kind") != "bot":
             continue
-        key = f.get("actor", f.get("bot"))
+        key = f.get("EntityId") if tag in ("death observed", "PS REVIVE SEEN") else f.get("actor", f.get("bot"))
         if key is None:
             if tag == "MOVE":
                 raise ValueError(f"missing actor on line {line}")
@@ -159,6 +159,8 @@ def parse(lines):
             orders[actor] = event
         elif tag == "PS HOLD":
             event.update(target=int(f["target"]), pos=position(f["pos"]) if f.get("pos", "none") != "none" else None)
+        elif tag == "SHORE EXIT" and all(k in f for k in ("target", "pos", "step")):
+            event.update(target=int(f["target"]), pos=position(f["pos"]), step=position(f["step"]))
         elif tag == "SWIM DETOUR":
             event.update(pos=f.get("pos"), leg=f.get("leg"), found=f.get("found"),
                          via=f.get("via") if f.get("found") == "1" else None)
@@ -173,6 +175,30 @@ def parse(lines):
             event.update(move=f.get("move", UNKNOWN), state=f.get("state", UNKNOWN))
         events[actor].append(event)
     return rows, events, ownership, numbers
+
+
+def shore_returns(samples, events):
+    """Same-life retries near the previous origin after getting near the waypoint in XY."""
+    result = []
+    prev = None
+    for e in events:
+        if e["tag"] == "PS ORDER team=" and prev and e["target"] != prev["target"]:
+            prev = None
+        if e["tag"] != "SHORE EXIT":
+            continue
+        if "step" not in e:
+            prev = None
+            continue
+        if prev and prev["target"] == e["target"] and distance(prev["pos"], e["pos"]) <= 3:
+            # ShoreExit gives the bot four seconds to reach the local step.
+            near = next((r for r in samples if prev["line"] < r.line < e["line"]
+                         and r.t <= prev["t"] + 4 and distance(r.pos, prev["step"]) <= 1), None)
+            if near:
+                result.append(dict(line=prev["line"], near_line=near.line, retry_line=e["line"],
+                                   target=e["target"], elapsed=round(e["t"]-prev["t"], 2),
+                                   retry_distance_xy=round(distance(prev["pos"], e["pos"]), 2)))
+        prev = e
+    return result
 
 
 def evidence(rows, interval, events, ownership):
@@ -222,9 +248,54 @@ def evidence(rows, interval, events, ownership):
                 orders=sorted(orders.values(), key=lambda o: o["line"]),
                 owner_at_hold_order=holds or UNKNOWN, ownership_counters=counters,
                 contested_lines=contest or UNKNOWN, posts=posts, signals=signals,
+                shore_returns=shore_returns(samples, selected),
                 path_results=Counter(p["result"] for p in paths), paths=paths,
                 decisions=decisions, intents=intents, stop_command_lines=[e["line"] for e in stopped] or UNKNOWN,
                 stop_cause=reasons or UNKNOWN)
+
+
+def wave_orders(events, numbers, low, high):
+    """Match by actor and life. The wave marker can follow a decision in the same frame."""
+    waves = []
+    for actor, stream in events.items():
+        previous = cycle = None
+        for e in stream:
+            tag = e["tag"]
+            if tag == "death observed":
+                cycle = dict(death_line=e["line"], old_target=previous and previous["target"], old_path_lines=[])
+                previous = None
+            elif tag == "PS ORDER team=":
+                previous = e
+                if cycle is not None:
+                    cycle.setdefault("order", e)
+            elif tag == "MOVE DECISION" and cycle is not None:
+                cycle.setdefault("decision", e)
+            elif tag == "PATHQUERY" and cycle is not None and "order" not in cycle:
+                if cycle["old_target"] and e.get("target") == str(cycle["old_target"]):
+                    cycle["old_path_lines"].append(e["line"])
+            elif tag == "PS REVIVE SEEN":
+                if cycle is None or "revive_line" in cycle:
+                    cycle = dict(death_line=None, old_target=None, old_path_lines=[])
+                cycle.update(actor=actor, bot=numbers.get(actor), t=e["t"], revive_line=e["line"])
+                if low <= e["t"] <= high:
+                    # Keep collecting this life's first order and decision until the next death.
+                    waves.append(cycle)
+
+    for w in waves:
+        order, move = w.pop("order", None), w.pop("decision", None)
+        paired = bool(w["death_line"] and order and order["reason"] == "respawn")
+        before = bool(paired and move and move["line"] < order["line"])
+        w.update(order_line=order and order["line"], new_target=order and order["target"],
+                 decision_line=move and move["line"], decision_target=move and move["target"],
+                 paired=paired, before_order=before,
+                 stale=before and move["move"] == "1" and move["target"] == w["old_target"] != order["target"])
+    return dict(total=len(waves), unpaired=sum(not w["paired"] for w in waves),
+                assessable=sum(w["paired"] and w["old_target"] is not None and w["decision_line"] is not None
+                               for w in waves),
+                no_previous=sum(w["old_target"] is None for w in waves),
+                no_decision=sum(not w["decision_line"] for w in waves),
+                before_order=sum(w["before_order"] for w in waves),
+                stale=sum(w["stale"] for w in waves), waves=sorted(waves, key=lambda w: w["revive_line"]))
 
 
 def analyze(data, window):
@@ -246,6 +317,7 @@ def analyze(data, window):
     matches = bool(peaks) and actual.keys() == expected.keys() and all(
         abs(actual[a]-duration) < .01 for a, duration in expected.items())
     return dict(window=[low, high], matches_reference=matches, expected=expected,
+                respawns=wave_orders(events, numbers, low, high),
                 peaks=peaks, flagged=len(actual), episodes=episodes)
 
 
@@ -271,7 +343,8 @@ def main():
         reports.append(item)
         for w in item["windows"]:
             print(path.name, w["window"], "reference match:", w["matches_reference"],
-                  "flagged:", w["flagged"], "episodes:", len(w["episodes"]), file=sys.stderr)
+                  "flagged:", w["flagged"], "episodes:", len(w["episodes"]),
+                  "respawns:", {k: v for k, v in w["respawns"].items() if k != "waves"}, file=sys.stderr)
     output = json.dumps(reports, indent=2)
     if args.output:
         args.output.write_text(output + "\n", encoding="utf-8")
