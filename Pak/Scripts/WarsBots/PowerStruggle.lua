@@ -25,6 +25,7 @@ function WarsBotsPS:Attach(rules)
     function rules:WarsBotsUnregister(id)
         if not self.botPlayers[id] then return; end
         self.botPlayers[id] = nil;
+        if self.reviveQueue then self:ResetReviveState(id, true); end
         local player = System.GetEntity(id);
         if player and player.actor and not player.actor:IsPlayer() then player.warsBot = nil; end
     end
@@ -36,12 +37,12 @@ function WarsBotsPS:Register(playerId, teamId)
     if not rules then return false; end
     local player = System.GetEntity(playerId);
     if not player or not player.actor or player.actor:IsPlayer() then return false; end
-    if type(rules.ResetScore) ~= "function" then return false; end
+    if type(rules.ResetScore) ~= "function" or type(rules.ResetReviveState) ~= "function" then return false; end
     rules:ResetScore(playerId);
 
     -- PP/CP/score/revive bookkeeping normally done by PowerStruggle.Server:OnClientConnect. Some of these live in the
     -- stock game scripts, not in our pak: call what exists and log what does not (a missing one must not abort).
-    for _, fn in ipairs({"ResetPP", "ResetCP", "ResetRevive"}) do
+    for _, fn in ipairs({"ResetPP", "ResetCP"}) do
         if type(rules[fn]) == "function" then rules[fn](rules, playerId);
         else Log("WarsBots PS Register: rules:%s missing", fn); end
     end
@@ -61,6 +62,8 @@ function WarsBotsPS:Register(playerId, teamId)
     end
     -- Publish only once all potentially failing setup calls have finished.
     if System.GetEntity(playerId) ~= player then return false; end
+    -- ResetRevive also notifies a client. There is no client for this pending bot.
+    rules:ResetReviveState(playerId);
     rules.botPlayers[playerId] = true;
     player.warsBot = true;
     return true;
