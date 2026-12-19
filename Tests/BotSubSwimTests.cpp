@@ -105,6 +105,52 @@ int main(int argc, char** argv)
         CHECK(retry.attempted && retry.found && retry.point);
         CHECK(!tasks.Approach(344,447.7f,origin,&m,goal).attempted);
     }
+    // Two backoffs in the pit, a short excursion, then failure near both
+    // starts. Crossing the first radius alone did not get either bot out.
+    {
+        struct Case { int id; float a[3], b[3], turn[3], c[3], goal[3], times[4]; };
+        const Case cases[] = {
+            // f0bf219c #15, lines 26070/26846/27728/28886.
+            {316,{1982.4f,1241.9f,104.1f},{1986.f,1246.8f,102.5f},{1985.411f,1259.549f,103.3f},
+             {1984.6f,1253.6f,102.7f},{2082.12f,1284.04f,124.46f},{243.82f,253.53f,263.27f,274.26f}},
+            // 16a0e002 #11, after the order already changed from 316 to 211.
+            {211,{1984.5f,1241.f,104.5f},{1987.4f,1247.1f,102.3f},{1985.514f,1259.903f,103.32f},
+             {1982.2f,1243.9f,103.4f},{2149.41f,1292.33f,123.78f},{90.88f,100.58f,104.48f,115.61f}}
+        };
+        for (const auto& r : cases)
+        {
+            const float* t = r.times;
+            BotTravelTasks tasks;
+            auto travel = [&](BotTravelTasks& state, int id, int leg, const float* p, const float* q) {
+                for (float time=t[leg]+.5f; time<t[leg+1]; time+=.5f)
+                {
+                    float v[3];
+                    const float u=(time-t[leg])/(t[leg+1]-t[leg]);
+                    for(int i=0;i<3;++i) v[i]=p[i]+u*(q[i]-p[i]);
+                    state.Approach(id,time,v);
+                }
+                state.Approach(id,t[leg+1],q);
+            };
+            tasks.Approach(r.id,t[0],r.a);
+            CHECK(!tasks.Failure(m,t[0],r.a,r.goal).attempted);
+            travel(tasks,r.id,0,r.a,r.b);
+            CHECK(!tasks.Failure(m,t[1],r.b,r.goal).attempted);
+            auto left=tasks;
+            travel(left,r.id,1,r.b,r.goal);
+            travel(left,r.id,2,r.goal,r.c);
+            CHECK(!left.Failure(m,t[3],r.c,r.goal).attempted);
+            travel(tasks,r.id,1,r.b,r.turn);
+            auto changed=tasks, onward=tasks;
+            travel(changed,r.id+1,2,r.turn,r.c);
+            CHECK(!changed.Failure(m,t[3],r.c,r.goal).attempted);
+            travel(onward,r.id,2,r.turn,r.turn);
+            CHECK(!onward.Failure(m,t[3],r.turn,r.goal).attempted);
+            travel(tasks,r.id,2,r.turn,r.c);
+            const auto retry=tasks.Failure(m,t[3],r.c,r.goal);
+            CHECK(retry.attempted && retry.found && retry.point);
+            CHECK(!tasks.Failure(m,t[3],r.c,r.goal).attempted);
+        }
+    }
     // 6daab592 #10: the first failure expires, but the last three fit in 45s.
     {
         OrderProgress retry;

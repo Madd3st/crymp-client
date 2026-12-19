@@ -28,10 +28,14 @@ struct OrderProgress
             localX = p[0];
             localY = p[1];
         }
-        if (failures && std::hypot(p[0]-x,p[1]-y)>16.f) failures = 0;
-        // A later failure can start its own window only while we stay nearby.
-        if (failures > 1 && std::hypot(p[0]-lastX,p[1]-lastY)>16.f)
-            lastFailure = first;
+        // A short backoff can leave the first radius but stay beside the
+        // latest failure. Forget the cluster only after leaving both.
+        if (failures)
+        {
+            const bool nearLast = failures > 1 && std::hypot(p[0]-lastX,p[1]-lastY) <= 16.f;
+            if (!nearLast && std::hypot(p[0]-x,p[1]-y) > 16.f) failures = 0;
+            if (!nearLast) lastFailure = first;
+        }
         if (failures && now-first > 45.f)
         {
             failures = now-lastFailure <= 45.f ? 1 : 0;
@@ -54,6 +58,9 @@ struct OrderProgress
     bool Failed(float now, const float* p, const float* corner=nullptr)
     {
         if (!order || tick != now || now < retryAt) return false;
+        // Count only failures back in the original neighbourhood. Do not
+        // chain unrelated stalls along a route that is still advancing.
+        if (failures && std::hypot(p[0]-x,p[1]-y) > 16.f) failures = 0;
         if (!failures) { first = now; x = p[0]; y = p[1]; }
         // Two separate backoffs below the same elevated corner indicate a
         // repeated climb failure even when recovery moved the bot downhill.
