@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title">
+<title id="title">WarsBots — server-side game AI. Shore, bot 14, recorded XY trajectory over 102 seconds.</title>
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#284151" stroke-width="1"/></pattern></defs>
+<rect width="1200" height="320" fill="#091923"/>
+<rect x="660" width="540" height="320" fill="url(#grid)"/>
+<path stroke="#375569" d="M660 0V320M690 154H1170M943 30V274" stroke-dasharray="4 6"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="54" y="61" fill="#6ce8c6" font-size="18" letter-spacing="3">CRYMP   /   MULTIPLAYER AI</text>
+<text x="48" y="162" fill="white" font-size="99" font-weight="bold" letter-spacing="-4">WarsBots</text>
+<text x="54" y="215" fill="#c6dae3" font-size="29">Server-side bots for Crysis (2007)</text>
+<text x="54" y="279" fill="#ffca70" font-size="19" letter-spacing="2">C++   /   RECAST &amp; DETOUR   /   PYTHON</text>
+<text x="691" y="30" fill="#bed5e0" font-size="15" letter-spacing="2">SHORE   /   BOT 14</text>
+<text x="691" y="298" fill="#bed5e0" font-size="16">XY TRACE    ·    102 s</text>
+<text x="1168" y="298" text-anchor="end" fill="#ffca70" font-size="16">308.5 m travelled</text>
+</g>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.35" points="926.9,263.4 921.9,254.2 917.5,246.1 913.3,237.9 909.0,229.2 905.4,219.9 904.5,211.1 904.5,203.1 905.1,192.8 905.8,183.7 906.8,174.5 907.9,165.3 910.2,155.3"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.37" points="910.2,155.3 914.4,146.3 919.8,137.1 924.3,130.0 929.6,122.0 935.6,112.9 940.9,104.9 946.3,96.8 951.6,88.8 957.3,80.4 963.1,71.7 968.2,64.1 971.4,58.4"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.39" points="971.4,58.4 969.8,49.3 973.0,44.3 982.2,56.3 984.6,56.5 992.4,84.3 988.6,99.8 980.5,117.6 971.4,130.1 963.1,135.4 954.4,141.6 947.3,153.3 940.2,165.5"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.41" points="940.2,165.5 925.0,170.4 912.5,170.8 902.8,169.6 893.5,166.9 890.1,162.3 892.2,154.9 896.3,147.5 902.0,139.6 908.6,131.3 914.7,123.9 920.8,116.6 927.0,109.1"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.43" points="927.0,109.1 933.6,101.3 940.1,93.5 946.3,86.1 952.4,78.8 959.6,70.2 965.5,63.2 969.7,57.5 971.3,53.1 970.8,48.0 972.8,44.2 980.1,52.3 983.6,52.1"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.45" points="983.6,52.1 988.7,69.1 991.2,88.0 986.7,98.0 979.8,112.7 977.7,118.3 983.3,107.4 985.4,107.9 979.5,124.1 979.4,124.1 975.6,127.5 973.4,130.5 973.8,131.0"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.46" points="973.8,131.0 971.9,133.7 968.0,137.3 963.5,139.7 958.3,141.0 952.4,142.7 947.9,144.4 944.3,146.4 941.3,148.0 939.9,147.7 937.7,148.5 935.0,144.9 931.9,138.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.48" points="931.9,138.8 930.7,131.5 933.1,123.6 937.7,114.5 942.7,105.9 947.9,97.3 952.4,90.2 957.8,81.6 962.8,73.7 968.4,64.9 969.2,55.5 967.9,46.0 975.8,57.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.50" points="975.8,57.8 978.7,61.1 976.1,55.5 974.6,47.8 981.4,46.5 988.5,60.5 995.9,88.0 991.3,106.8 984.4,121.1 978.8,130.1 971.8,135.1 959.9,139.2 946.4,146.1"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.52" points="946.4,146.1 938.7,158.6 931.5,170.8 930.0,170.1 933.2,166.7 938.2,161.4 937.2,161.4 932.6,173.3 925.4,187.6 920.4,199.8 916.2,209.9 914.1,211.7 912.6,206.4"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.54" points="912.6,206.4 911.4,198.5 910.5,189.4 909.8,181.2 909.3,172.3 908.9,162.2 910.7,153.6 914.6,145.2 920.1,136.0 925.3,127.9 930.7,119.7 936.8,110.5 941.5,103.5"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.56" points="941.5,103.5 947.4,94.7 952.7,86.9 958.0,79.0 963.4,71.0 969.3,62.4 972.1,56.6 971.1,49.7 973.0,44.3 981.5,48.0 987.4,51.7 995.1,79.4 992.6,97.2"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.58" points="992.6,97.2 984.5,113.7 975.7,127.6 966.5,130.7 952.9,135.5 941.1,143.0 934.2,153.0 926.6,163.0 922.1,171.6 920.4,180.6 920.2,190.0 919.9,195.5 918.5,192.7"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.60" points="918.5,192.7 916.3,186.4 913.3,176.8 911.3,169.0 909.3,160.7 910.0,152.5 913.6,144.4 918.9,135.4 924.4,126.9 929.5,119.4 936.0,110.0 940.8,103.0 946.2,95.1"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.62" points="946.2,95.1 952.3,86.3 957.7,78.5 964.0,69.4 968.7,62.7 971.2,55.9 969.9,49.3 970.3,49.7 974.0,65.7 978.8,74.2 978.4,68.5 983.2,69.4 988.6,84.0"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.64" points="988.6,84.0 982.9,100.1 976.9,113.6 970.7,124.7 967.4,126.4 966.0,124.1 964.9,122.2 963.9,120.3 962.9,118.5 961.5,116.8 961.6,115.3 959.8,113.7 958.5,110.6"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.66" points="958.5,110.6 958.1,106.2 956.3,102.1 952.7,98.0 950.8,93.6 950.7,90.1 948.8,86.8 946.7,82.3 947.1,77.3 950.1,69.3 954.1,60.5 958.7,54.3 966.6,49.2"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.67" points="966.6,49.2 970.2,52.6 972.0,54.5 971.4,48.9 971.8,44.3 979.0,47.2 983.9,45.2 989.6,62.4 994.3,80.0 991.6,97.4 983.3,114.7 975.2,129.1 967.5,134.0"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.69" points="967.5,134.0 966.7,131.0 966.5,127.5 964.8,124.7 964.3,122.7 962.5,120.3 961.5,119.4 959.4,117.7 958.9,116.6 959.2,113.5 958.0,109.8 955.0,106.4 952.8,102.4"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.71" points="952.8,102.4 951.3,97.0 948.9,93.7 946.9,88.8 947.3,83.1 949.7,75.8 953.1,67.9 958.4,60.9 965.1,54.9 971.6,57.0 971.6,52.6 971.0,46.4 979.4,47.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.73" points="979.4,47.8 984.3,47.7 991.7,71.5 991.2,90.6 983.6,108.3 975.8,124.6 968.5,131.8 964.2,133.7 958.5,137.8 951.8,143.6 951.7,137.1 953.3,132.5 954.4,129.5"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.75" points="954.4,129.5 955.6,126.6 956.8,123.6 958.5,120.4 960.0,116.8 962.3,111.7 963.8,108.2 965.2,103.8 963.9,99.8 960.9,96.3 958.2,92.3 960.9,92.5 966.5,95.6"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.77" points="966.5,95.6 973.2,100.0 973.7,104.5 969.7,112.9 971.9,108.0 972.9,105.4 970.1,113.0 970.6,114.1 975.6,106.3 974.1,110.0 973.3,112.5 978.2,106.0 974.4,116.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.79" points="974.4,116.8 974.8,119.1 979.8,107.7 979.9,112.8 983.2,113.3 986.2,111.2 992.1,115.7 995.6,111.7 990.4,122.1 982.7,134.1 976.3,139.1 968.9,143.5 960.1,150.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.81" points="960.1,150.8 965.1,144.1 968.3,139.9 967.6,137.6 965.8,136.0 964.1,134.4 961.9,132.3 960.1,130.5 958.7,129.2 958.4,128.8 957.2,128.1 955.7,127.3 954.4,125.8"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.83" points="954.4,125.8 953.0,124.1 949.9,122.0 945.3,118.8 943.0,115.5 942.5,110.6 942.9,106.1 944.8,99.0 948.3,91.5 953.6,82.9 958.8,75.3 964.2,67.7 969.1,60.3"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.85" points="969.1,60.3 971.5,54.4 971.0,49.4 971.4,44.0 979.2,47.4 985.9,50.2 993.5,76.2 995.4,98.5 987.6,114.4 978.8,128.6 971.9,134.8 968.2,136.7 965.5,137.5"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.86" points="965.5,137.5 962.1,138.5 958.4,139.6 955.3,139.7 951.3,139.7 948.3,139.7 945.1,140.1 942.4,140.6 941.1,140.6 941.5,139.1 941.7,135.8 938.8,135.6 934.3,136.7"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.88" points="934.3,136.7 928.5,138.3 924.7,138.3 926.0,133.5 929.2,127.4 933.7,119.8 938.7,111.8 943.8,103.6 949.6,94.5 954.7,86.5 960.4,77.5 965.0,70.2 969.4,62.7"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.90" points="969.4,62.7 969.0,53.3 969.8,49.5 973.3,58.5 972.4,53.1 972.2,46.2 976.1,45.6 983.1,46.6 988.5,54.1 993.5,71.7 993.0,87.8 988.4,99.1 981.0,115.0"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.92" points="981.0,115.0 974.1,126.6 966.2,129.2 951.4,134.0 943.3,142.3 935.4,154.1 925.6,167.3 919.5,177.2 917.0,186.6 916.3,196.2 916.0,203.0 915.4,200.3 914.1,193.4"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.94" points="914.1,193.4 912.7,186.0 911.3,177.4 910.0,168.6 908.7,158.8 910.7,149.3 914.7,141.2 919.4,133.6 924.6,125.7 930.7,116.8 936.3,108.8 941.9,100.8 947.4,92.9"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.96" points="947.4,92.9 953.6,84.0 959.4,75.8 965.4,67.2 970.1,60.7 972.5,56.1 971.5,50.3 976.1,67.5 978.9,71.4 980.6,67.6 988.7,76.8 984.8,93.9 979.0,106.7"/>
+<polyline fill="none" stroke="#60efd1" stroke-width="2.8" stroke-linejoin="round" opacity="0.98" points="979.0,106.7 971.3,123.1 964.5,128.3 957.5,133.4 951.0,143.8 944.7,157.1 938.2,175.4 931.6,200.8 929.5,225.1 934.3,238.1 940.1,247.5 947.4,257.0 951.3,264.0"/>
+<circle cx="926.9" cy="263.4" r="6" stroke="#091923" stroke-width="2" fill="white"/>
+<circle cx="951.3" cy="264.0" r="6" stroke="#091923" stroke-width="2" fill="#ffbd50"/>
+</svg>
