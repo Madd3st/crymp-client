@@ -25,6 +25,7 @@ Verifies:
      - Approaching a NavLinkLadder corner within 4 m sets m_cornerSlow=true on new code (false on old), while
        NavLinkStrength/NavLinkJump keep m_cornerSlow=false.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -138,6 +139,7 @@ struct CPlayer {
     void RestoreWarsBotLadderGraph() {}
     void SetWarsBotLadderExitTarget(const Vec3& t) { exitTarget = t; }
     void SetWarsBotActions(bool, bool move, int) { if (!move) ++stopActions; }
+    void SetWarsBotSwimDown(bool) {}   // SPEC-006a p. 4
 };
 
 struct NavQueryBounds { float side = 1.5f, up = 1.0f, down = 3.0f; };
@@ -191,6 +193,7 @@ struct BotCombat {
 
 struct BotIntent {
     bool move = false;
+    bool swimDown = false, swimUp = false;   // SPEC-006a p. 4
     Vec3 destination, aim;
     BotGait gait = BotGait::Run;
     BotJump jump = BotJump::None;
@@ -211,8 +214,10 @@ struct MockLoco {
 };
 
 struct MockTrap {
+    bool active = false;
+    bool Active() const { return active; }
     int resets = 0;
-    void Reset() { ++resets; }
+    void Reset() { active = false; ++resets; }
 };
 
 struct MockLink {
@@ -272,7 +277,7 @@ struct BotBrain {
     BotBlackboard m_blackboard;
     MockLoco m_locomotion;
     BotCombat m_combat;
-    MockTrap m_trap;
+    MockTrap m_trap; MockTrap m_trapResort;   // D-064: the TRAP4 series is reset with the watchdog
     std::string lastCancelReason;
     bool lastCancelBan = false;
     int cancelCount = 0;
@@ -349,6 +354,12 @@ int main(int argc, char** argv) {
         RegisterBot(65481, 2, b2, a2, Vec3(2117.25f, 1880.62f, 90.16f), shoreLadder);
         RegisterBot(65461, 6, b6, a6, Vec3(2114.50f, 1887.88f, 90.58f), shoreLadder);
 
+        // Shore 57f00bed, t=223.90: a failed grab immediately restarted the
+        // ladder in the same decision that requested a TRAP4 jump.
+        b2.m_trapResort.active = true;
+        check(!b2.ApplyLadderExecutor(a2) && !b2.m_ladder.Active() && b2.m_trapResort.Active(),
+              "TRAP4 owns recovery before a new ladder grab");
+        b2.m_trapResort.active = false;
         b2.m_now = 0.31f;
         check(b2.ApplyLadderExecutor(a2) && b2.m_ladder.Active(), "#2 starts Shore ship ladder at 0.31s");
 
@@ -502,7 +513,7 @@ int main(int argc, char** argv) {
 
 
 def build_and_run(repo: Path, rev: str, expect: str, out: Path) -> int:
-    brain = read_source(repo, rev, 'Code/CryGame/Bots/BotBrain.cpp')
+    brain = brain_source(lambda path: read_source(repo, rev, path))
     manager = read_source(repo, rev, 'Code/CryGame/Bots/BotManager.cpp')
     ladder_h = read_source(repo, rev, 'Code/CryGame/Bots/BotLadder.h')
     corners_h = read_source(repo, rev, 'Code/CryGame/Bots/BotCorners.h')

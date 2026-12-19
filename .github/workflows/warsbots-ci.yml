@@ -47,18 +47,25 @@ jobs:
           $vs = & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -latest -property installationPath
           & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
           New-Item -ItemType Directory -Force units | Out-Null
+          & ./Tools/Test-PSDamage.ps1
+          & python Tests/test_bot_shore_episodes.py
+          if ($LASTEXITCODE) { throw "Shore episode diagnostics failed" }
+          & python Tests/test_bot_ps_respawn_caller.py
+          if ($LASTEXITCODE) { throw "PS respawn caller failed" }
+          & python Tests/test_bot_brain_modules.py
+          if ($LASTEXITCODE) { throw "Brain module mapping failed" }
           # Engine-free tests (same list Codex builds by hand, plus new ones). Tests that need engine headers
           # (BotAimControl, BotProfile, ...) stay in Codex's full build.
           $tests = @('BotBoatDriver','BotModePlan','BotTeamPlan','BotUpgradeGate','BotWeaponGoal','BotDecisionCommit','BotAuditFixes','BotProbeRunner','BotSniperReach','BotPSCapture','BotPSBuy','BotDoorPath','BotFireLane','BotLootClaim','BotGameMode','BotAimInterp','BotNetCompat','BotGoalArbiter','BotLookPolicy','BotWeaponRank','BotPerception','BotAimModel','BotSuitPolicy','BotWaterPolicy','BotCaptureArea',
                      'BotWeaponHandling','BotVantage','BotTactics','BotTraits','BotConfig','BotMoveTrace','BotMoveTraceEligibility','BotRemovalPolicy','BotRoamFallback',
-                     'BotReplicaSmooth','BotJumpLink','BotLadder','BotNavMeshCore','BotNavMeshWater','BotCorners','BotDifficulty','BotThreatScan','BotLog','BotUnstick','BotVehicleTarget','BotTeamOrders','BotLadderBan')
+                     'BotReplicaSmooth','BotJumpLink','BotLadder','BotNavMeshCore','BotNavMeshWater','BotCorners','BotDifficulty','BotThreatScan','BotLog','BotUnstick','BotVehicleTarget','BotTeamOrders','BotLadderBan','BotSubSwim','BotPsHold','BotTrapWatchdog')
           $failed = @()
           foreach ($t in $tests) {
             $src = "Tests/${t}Tests.cpp"
             if (-not (Test-Path $src)) { "SKIP $t (no source)"; continue }
             $more = @()
             if ($t -eq 'BotPerception') { $more = @('/Dnear=') }
-            if ($t -in @('BotNavMeshCore','BotNavMeshWater')) {
+            if ($t -in @('BotNavMeshCore','BotNavMeshWater','BotSubSwim')) {
               # SPEC-004: same Detour build flag as the game (CMakeLists.txt, D-042)
               $more = @('/DDT_VIRTUAL_QUERYFILTER','/I','ThirdParty/recastnavigation/Detour/Include','Code/CryGame/Bots/BotNavMeshCore.cpp') +
                       @(Get-ChildItem ThirdParty/recastnavigation/Detour/Source/*.cpp | ForEach-Object { $_.FullName })
@@ -131,12 +138,24 @@ jobs:
           & python Tests/test_bot_ps_d059_caller.py *> units/BotPsD059Caller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotPsD059Caller-run.log; throw 'UNIT FAIL: D-059 actual TAC/contact caller' }
           'UNIT PASS D-059 actual TAC/contact caller'
+          & python Tests/test_bot_ps_hold_wiring.py *> units/BotPsHoldWiring-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotPsHoldWiring-run.log; throw 'UNIT FAIL: SPEC-005b hold wiring guard' }
+          'UNIT PASS SPEC-005b hold wiring guard'
+          & python Tests/test_bot_ps_hold_arrival_caller.py *> units/BotPsHoldArrivalCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotPsHoldArrivalCaller-run.log; throw 'UNIT FAIL: SPEC-005b actual hold arrival caller' }
+          'UNIT PASS SPEC-005b actual hold arrival caller'
+          & python Tests/test_bot_trap_resort_wiring.py *> units/BotTrapResortWiring-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotTrapResortWiring-run.log; throw 'UNIT FAIL: D-064 TRAP4 series wiring guard' }
+          'UNIT PASS D-064 TRAP4 series wiring guard'
           & python Tests/test_bot_sub_exit_wiring.py *> units/BotSubExitWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotSubExitWiring-run.log; throw 'UNIT FAIL: SPEC-006a sub exit wiring guard' }
           'UNIT PASS SPEC-006a sub exit wiring guard'
           & python Tests/test_bot_sub_exit_queue_caller.py *> units/BotSubExitQueueCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotSubExitQueueCaller-run.log; throw 'UNIT FAIL: SPEC-006a actual queue caller' }
           'UNIT PASS SPEC-006a actual queue caller'
+          & python Tests/test_bot_sub_swim_caller.py *> units/BotSubSwimCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotSubSwimCaller-run.log; throw 'UNIT FAIL: SPEC-006a actual swim-out caller' }
+          'UNIT PASS SPEC-006a actual swim-out caller'
           & python Tests/test_bot_lan_gate_caller.py *> units/BotLanGateCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotLanGateCaller-run.log; throw 'UNIT FAIL: actual LAN gate caller' }
           'UNIT PASS actual LAN gate caller'

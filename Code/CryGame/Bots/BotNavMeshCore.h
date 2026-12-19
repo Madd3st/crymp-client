@@ -86,6 +86,7 @@ public:
 	// direction from that edge into the mesh (Crysis frame). The mesh is eroded by the bake radius (0.3 m) while the
 	// player capsule is 0.4 m, so paths that hug an edge rub walls; callers push corners inward by the difference.
 	// False when p is off the mesh. dist = maxRadius and dir = 0 when no edge is in range.
+	bool SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out, bool extended = false) const;
 	// Straight walk a -> b stays on the mesh (Detour raycast along the surface from a's poly). Used before skipping a
 	// path corner: a corner reached "within 1.5 m" is only passed when the next one is in straight reach, otherwise
 	// the bot cuts the turn into the wall the corner was going around.
@@ -126,7 +127,7 @@ public:
 	// water ref (hole) or a non-water ref fails closed: it never falls back to the dry/seabed/stacked floor. The dry
 	// start (no bounds) and the goal keep the existing dry behavior.
 	bool FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr) const;
+		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr, int* nodes = nullptr) const;
 
 	// SPEC-004: true only when Detour was built with DT_VIRTUAL_QUERYFILTER (CMake/CI); otherwise the cost layer is inert.
 	static bool CostLayerAvailable();
@@ -138,6 +139,11 @@ public:
 	// SPEC-006a: starts of ladder links longer than 2 s (LoadLinkKinds). With the filter on, memory records ending within
 	// 3 m of one are ignored when read (SetTransitionMemory); the memory file itself is never rewritten.
 	bool NearSlowLadderStart(const float* p, float r = 3.f) const;
+	// SPEC-006a p. 4 (D-058): a non-water ground polygon above p within `side` m (XY) and up to `up` m higher - the point
+	// is under a deck/hull. Read from the baked mesh only, no level coordinates.
+	bool SolidAbove(const float* p, float side = 0.6f, float up = 15.f) const;
+	// Centre of the nearest open-water polygon (area kWaterArea with nothing solid above it) within `radius` m (XY).
+	bool NearestOpenWater(const float* p, float radius, float* out) const;
 	void SetLadderMemoryFilter(bool on) { m_ladderMemoryFilter = on; }
 	bool LadderMemoryFilter() const { return m_ladderMemoryFilter; }
 	int SlowLadders() const { return int(m_slowLadderStarts.size() / 3); }

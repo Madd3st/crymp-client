@@ -6,6 +6,7 @@ Codex review of 96a09959 so a later edit cannot silently undo them.
   3. Detour penalties decay per query by the memory clock, and the clock is saved without new records;
   4. allies are the same non-zero team only (Instant Action has none).
 """
+from brain_sources import local_brain
 from pathlib import Path
 import re
 import sys
@@ -42,7 +43,18 @@ def main():
     check('ApplyPathSignature' not in sensor, 'sensor: no legacy restart rule (alternating replans give no progress)')
     check(re.search(r'm_sig\s*=\s*sig;\s*m_best\s*=\s*rem;\s*\}', sensor) is not None, 'sensor: new path = new baseline, same clock')
 
-    brain = (BOTS / 'BotBrain.cpp').read_text(encoding='utf-8-sig')
+    brain = local_brain(BOTS / 'BotBrain.cpp')
+    start = code(body(brain, 'bool BotBrain::Start('))
+    life = code(body(brain, 'void BotBrain::ResetLife('))
+    check('m_unstickSteps.ResetClock()' in start and 'b.until >= 0.f' in start and
+          'm_unstickSteps.Reset()' in life and 'ResetClock' not in life and
+          not re.search(r'm_now\s*=(?!=)', life), 'finite bans expire on clock restart only')
+    for field in ('m_unstickLast', 'm_unstickMuteUntil', 'm_unstickNextTrodden', 'm_unstickNextAlly',
+                  'm_nextDoorUse', 'm_nextVehicle', 'm_vehicleExitAt', 'm_nextGlance',
+                  'm_glanceUntil', 'm_nextLookDiagnostic', 'm_badItems'):
+        check(field in start, 'local clock resets ' + field)
+    check('m_ladderAvoidUntil' not in start and 'm_jumpAvoidUntil' not in start,
+          'engine clock avoidance survives brain restart')
     upd = code(body(brain, 'void BotBrain::UpdateUnstick('))
     check('linkJump' not in upd, 'steps: Strength never sets linkJump (JumpSpace stays on)')
     check(re.search(r'UnstickJumpInput\(needJump,needJump && m_locomotion\.CanJump\(actor,forward,false\),\s*needJump && m_locomotion\.CanJump\(actor,forward,true\)', upd) is not None, 'steps: each jump step gets its own real probe')
@@ -64,7 +76,7 @@ def main():
     allies = body(mgr, 'int BotManager::UnstickAllies(')
     check('if (myTeam <= 0) return 0;' in allies and 'UnstickAlly(myTeam' in allies, 'allies: same non-zero team, none in IA')
     check(re.search(r'GetEntityId\(\)\s*==\s*me', allies) is not None and 'bot->GetActor()' in allies, 'allies: own actor skipped, owned actors only')
-    check(re.search(r'queryStart = std::chrono::steady_clock::now\(\);\s*found = mesh->FindPathLinks\(.*?\);\s*PathQueryTimed\(', brain, re.S) is not None,
+    check(re.search(r'queryStart = std::chrono::steady_clock::now\(\);\s*found = mesh->FindPathLinks\(.*?\);\s*const float queryMs=std::chrono::duration<float, std::milli>\(std::chrono::steady_clock::now\(\) - queryStart\).count\(\);\s*PathQueryTimed\(queryMs,', brain, re.S) is not None,
           'D-042: every FindPathLinks of the brain is timed')
     check(brain.count('mesh->FindPathLinks(') == 1, 'D-042: no untimed FindPathLinks in the brain')
     timed = code(body(nav, 'void PathQueryTimed('))

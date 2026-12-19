@@ -1228,6 +1228,14 @@ if(WARSBOTS_EXPERIMENTAL_SPAWNER)
         Code/CryGame/Bots/BotBlackboard.cpp
         Code/CryGame/Bots/BotWaterPolicy.cpp
         Code/CryGame/Bots/BotBrain.cpp
+        Code/CryGame/Bots/BotBrainNavigation.cpp
+        Code/CryGame/Bots/BotBrainPowerStruggle.cpp
+        Code/CryGame/Bots/BotBrainEquipment.cpp
+        Code/CryGame/Bots/BotBrainRoam.cpp
+        Code/CryGame/Bots/BotBrainCombat.cpp
+        Code/CryGame/Bots/BotBrainRecovery.cpp
+        Code/CryGame/Bots/BotBrainTraversal.cpp
+        Code/CryGame/Bots/BotBrainControl.cpp
         Code/CryGame/Bots/BotCombat.cpp
         Code/CryGame/Bots/BotLocomotion.cpp
         Code/CryGame/Bots/BotLog.cpp

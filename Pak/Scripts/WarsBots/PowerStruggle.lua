@@ -6,6 +6,29 @@ function WarsBotsPS:Attach(rules)
     if rules.warsBotsPSAttached then return; end
     self.rules = rules;
     rules.botPlayers = rules.botPlayers or {};
+    -- Only match participants use PvP scaling. Keep native NPC and world damage.
+    local original = rules.GetDamageTable;
+    if original then
+        local function registered(entity)
+            return entity.warsBot == true and rules.botPlayers[entity.id] == true;
+        end
+        rules.GetDamageTable = function(self, source, target)
+            if self == rules and self.DamagePlayerToPlayer and source and source.actor and target and target.actor then
+                local s, t = registered(source), registered(target);
+                if (s and (t or target.actor:IsPlayer())) or (t and source.actor:IsPlayer()) then
+                    return self.DamagePlayerToPlayer;
+                end
+            end
+            return original(self, source, target);
+        end
+    end
+    function rules:WarsBotsUnregister(id)
+        if not self.botPlayers[id] then return; end
+        self.botPlayers[id] = nil;
+        if self.reviveQueue then self:ResetReviveState(id, true); end
+        local player = System.GetEntity(id);
+        if player and player.actor and not player.actor:IsPlayer() then player.warsBot = nil; end
+    end
     rules.warsBotsPSAttached = true;
 end
 
@@ -13,13 +36,13 @@ function WarsBotsPS:Register(playerId, teamId)
     local rules = self.rules;
     if not rules then return false; end
     local player = System.GetEntity(playerId);
-    if not player or not player.actor then return false; end
-    rules.botPlayers[playerId] = true;
-    player.warsBot = true;
+    if not player or not player.actor or player.actor:IsPlayer() then return false; end
+    if type(rules.ResetScore) ~= "function" or type(rules.ResetReviveState) ~= "function" then return false; end
+    rules:ResetScore(playerId);
 
     -- PP/CP/score/revive bookkeeping normally done by PowerStruggle.Server:OnClientConnect. Some of these live in the
     -- stock game scripts, not in our pak: call what exists and log what does not (a missing one must not abort).
-    for _, fn in ipairs({"ResetScore", "ResetPP", "ResetCP", "ResetRevive"}) do
+    for _, fn in ipairs({"ResetPP", "ResetCP"}) do
         if type(rules[fn]) == "function" then rules[fn](rules, playerId);
         else Log("WarsBots PS Register: rules:%s missing", fn); end
     end
@@ -37,6 +60,12 @@ function WarsBotsPS:Register(playerId, teamId)
         player.spawnGroupId = group;
         rules:SetPlayerSpawnGroup(playerId, group);
     end
+    -- Publish only once all potentially failing setup calls have finished.
+    if System.GetEntity(playerId) ~= player then return false; end
+    -- ResetRevive also notifies a client. There is no client for this pending bot.
+    rules:ResetReviveState(playerId);
+    rules.botPlayers[playerId] = true;
+    player.warsBot = true;
     return true;
 end
 

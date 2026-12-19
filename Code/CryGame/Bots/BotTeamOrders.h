@@ -39,6 +39,7 @@ struct TeamBot
 	int skill = 1;            // BotSkill: 0 beginner .. 3 elite
 	bool respawned = false;   // event: came back to life since the last plan
 	bool alive = true;        // false: dead, waiting for the respawn. It stays a member of the plan (audit 14.11 p. 2)
+	bool insidePrototype = false;  // physically in the native area of this bot's previous prototype capture order
 };
 
 struct TeamOrder
@@ -50,7 +51,15 @@ struct TeamOrder
 	int pair = 0;             // 1.. for attacking pairs, 0 for defenders and spawn holders
 	const char* reason = "start";
 	float since = 0.f;        // time this task was given (the 20 s quiet-change rule)
+	bool reserve = false;    // rally at team spawn when only the prototype is free
 };
+
+inline bool ReserveTravel(const TeamOrder& o, float dx, float dy, float dz)
+{
+    // Do not funnel the entire reserve onto the same spawn transform.
+    return o.reserve && o.kind == PsKind::Spawn && o.hold &&
+        (dx*dx + dy*dy > 12.f*12.f || dz > 3.f || dz < -3.f);
+}
 
 // Events of one plan, highest priority first (SPEC-005 p. 5). The caller passes the strongest one seen since the
 // last plan; respawn is per bot (TeamBot::respawned). Roster = a bot joined or left the team; a death is not a roster
@@ -205,6 +214,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 	}
 
 	const int n = int(bots.size());
+	const TeamTarget* mandatory = nullptr;
 	std::vector<const TeamTarget*> guard;
 	if (!cfg.d059)
 	{
@@ -226,7 +236,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		bool neutralLeft = false;
 		for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == 0) neutralLeft = true;
 		if (!pool.empty() && n >= cfg.prototypeFrom && !cfg.teamHasTac)
-			for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { guard.push_back(&t); break; }
+			for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { mandatory = &t; guard.push_back(&t); break; }
 		const int protoGuards = int(guard.size());
 		if (!pool.empty() && n >= cfg.defendFrom && !neutralLeft)
 		{
@@ -296,11 +306,40 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 			for (const TeamBot& b : pairs[p])
 			{
 				TeamOrder o = order(b, t, !attack, attack ? int(p) + 1 : 0);
-				if (reserve && !t) o.reason = "reserve";
+				if (reserve && !t) { o.reserve = true; o.reason = "reserve"; }
 				else if (!t) o.reason = "unreachable";
 				desired.push_back(o);
 			}
 		}
+	}
+
+	// The first desired slot is the mandatory prototype guard. If it belongs to a dead
+	// bot, leave the pair layout intact and substitute just one live bot before stability.
+	if (mandatory)
+	{
+		auto priority = [&](const TeamBot& b)
+		{
+			const TeamOrder* p = FindPrev(prev, b.id);
+			if (!b.alive) return 4;
+			if (!p || p->target != mandatory->id) return 3;
+			if (!p->hold) return 2;
+			return b.respawned ? 1 : 0;
+		};
+		const auto chosen = std::min_element(bots.begin(), bots.end(), [&](const TeamBot& a, const TeamBot& b)
+		{
+			const int pa = priority(a), pb = priority(b);
+			if (pa != pb) return pa < pb;
+			// A returning guard may still have a frozen, older order. Keep the replacement.
+			if (pa == 0) return FindPrev(prev, a.id)->since > FindPrev(prev, b.id)->since;
+			// A capture order can still be hundreds of metres away. Prefer the
+			// attacker who is already there, preserving the old tie order otherwise.
+			if (pa == 2) return a.insidePrototype && !b.insidePrototype;
+			if (pa != 3) return false;
+			return a.skill != b.skill ? a.skill < b.skill : a.id < b.id;
+		});
+		if (chosen->alive && chosen->id != desired.front().bot)
+			for (TeamOrder& o : desired)
+				if (o.bot == chosen->id) { std::swap(o.bot, desired.front().bot); break; }
 	}
 
 	// Stability: an event or a respawn changes a task at once; otherwise at most once per `quietChange` seconds, and only
@@ -314,6 +353,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 		return false;
 	};
 	std::vector<TeamOrder> out;
+	std::vector<int> freshPairs;   // attacking pairs given a new task by a captured/lost event (retargeted below)
 	for (TeamOrder o : desired)
 	{
 		const TeamOrder* p = FindPrev(prev, o.bot);
@@ -330,21 +370,55 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 			TeamOrder keep = o; keep.since = p->since; keep.reason = p->reason; out.push_back(keep); continue;
 		}
 		const bool valid = p && stillValid(*p);
-		if (p && valid && !freed && !respawned && event == TeamEvent::None && now - p->since < cfg.quietChange)
+		// Codex 15.11 (package adb16bb8, NK 364 / US 288 event replans): a point captured/lost replans at once only the
+		// bots whose own task it ended (capture of a now own point, hold of a now lost one = invalid). A bot whose task
+		// is still valid waits for the 20 s rule, as with no event. Unreachable and Roster still replan everybody.
+		const bool pointEvent = event == TeamEvent::Captured || event == TeamEvent::Lost;
+		const bool eventNow = event != TeamEvent::None && !(pointEvent && valid);
+		const bool guardChange = mandatory && ((o.hold && o.target == mandatory->id) ||
+			(p && p->hold && p->target == mandatory->id));
+		if (p && valid && !guardChange && !freed && !respawned && !eventNow && now - p->since < cfg.quietChange)
 		{
 			out.push_back(*p); continue;   // a quiet change waits for the 20 s rule
 		}
 		o.since = now;
 		if (o.kind == PsKind::Spawn && !o.hold) o.reason = freed ? "quiet" : "roam";               // D-059 roam
-		else if (o.kind == PsKind::Spawn && o.reason && o.reason[0] == 'r') o.reason = "reserve";   // sole-prototype reserve
+		else if (o.kind == PsKind::Spawn && o.reserve) o.reason = "reserve";   // sole-prototype reserve
 		else if (o.kind == PsKind::Spawn || (o.reason && o.reason[0] == 'u')) o.reason = "unreachable";
 		else if (!p) o.reason = "start";
 		else if (respawned) o.reason = "respawn";
 		else if (freed) o.reason = "quiet";
 		else if (!valid) o.reason = event != TeamEvent::None ? TeamEventName(event) : "invalid";
-		else if (event != TeamEvent::None) o.reason = TeamEventName(event);
+		else if (eventNow) o.reason = TeamEventName(event);
 		else o.reason = "rebalance";
 		out.push_back(o);
+		if (pointEvent && p && !valid && !o.hold && o.kind != PsKind::Spawn && o.pair > 0) freshPairs.push_back(o.pair);
+	}
+	// The bots that kept their task under the 20 s rule still hold their old targets, while the desired plan shifted the
+	// pairs along the free targets. A pair freed by the event therefore takes the first free target nobody else attacks
+	// (so it does not double a kept pair while another target stays empty); with none left it keeps the desired one.
+	for (size_t f = 0; f < freshPairs.size(); ++f)
+	{
+		const int pair = freshPairs[f];
+		bool seenBefore = false;
+		for (size_t g = 0; g < f; ++g) seenBefore |= freshPairs[g] == pair;
+		if (seenBefore) continue;
+		// members: the bots of this pair given their task by this plan (a kept bot may carry an old, equal pair number)
+		auto member = [&](const TeamOrder& x) { return x.pair == pair && x.since == now && !x.hold && x.kind != PsKind::Spawn; };
+		auto taken = [&](int id)
+		{
+			for (const TeamOrder& x : out) if (!member(x) && !x.hold && x.kind != PsKind::Spawn && x.target == id) return true;
+			return false;
+		};
+		int cur = 0;
+		for (const TeamOrder& x : out) if (member(x)) cur = x.target;
+		if (!cur || !taken(cur)) continue;
+		for (const TeamTarget& t : freeT)
+		{
+			if (taken(t.id)) continue;
+			for (TeamOrder& x : out) if (member(x)) { x.target = t.id; x.kind = t.kind; }
+			break;
+		}
 	}
 	return out;
 }

@@ -5,7 +5,7 @@
 - Для теста на одном компьютере нужны sv_bind 127.0.0.1, sv_lanonly 1 и wb_probe_local_test 1. Команда wb_add создаёт ботов после загрузки карты. Для 15 участников сначала поставить wb_maxbots 15.
 - Для командных приказов Shore включают wb_ps_capture и wb_bot_ps_squads. wb_bot_ps_hold задаёт ограничения защиты, wb_bot_ps_reach_dest проверяет достижимость назначения.
 - wb_bot_unstick управляет восстановлением по прогрессу маршрута и дополнительной ценой пути. wb_trap_recovery включает отдельный контроль застревания. wb_move_trace 1 пишет серверные выборки движения.
-- Только в [#69](https://github.com/Madd3st/crymp-client/pull/69) добавлены `wb_path_trace` и `wb_bot_traffic_retry`, оба 0. Первый пишет диагностику Steer, второй при включённом unstick один раз снимает штраф за проходы после исчерпания узлов для близких старта и цели.
+- Только в [#69](https://github.com/Madd3st/crymp-client/pull/69) добавлены `wb_path_trace` и `wb_bot_traffic_retry`, оба 0. Первый записывает запросы Steer и смену команд движения отряда перед передачей в BotLocomotion. Второй при включённом unstick один раз снимает штраф за проходы после исчерпания узлов для близких старта и цели.
 
 ## Доступ, сеть и состав
 
@@ -20,7 +20,7 @@
 
 | Значение | Переменные |
 | --- | --- |
-| 0 | `wb_ps_capture`, `wb_ps_buy`, `wb_ps_doors`, `wb_ps_vehicles`, `wb_ps_events`, `wb_bot_ps_squads`, `wb_bot_ps_hold`, `wb_bot_ps_reach_dest` |
+| 0 | `wb_ps_capture`, `wb_ps_buy`, `wb_ps_doors`, `wb_ps_vehicles`, `wb_ps_events`, `wb_bot_ps_squads`, `wb_bot_ps_reach_dest` |
 
 ## Движение и восстановление
 
@@ -37,6 +37,12 @@
 | 1 | `wb_log` |
 | 4 | `wb_move_trace_hz`, `wb_move_trace_server_hz` |
 | 20 | `wb_demo_hz` |
+
+## Защита точки в Power Struggle
+
+| Переменная | По умолчанию | Поведение при включении |
+| --- | --- | --- |
+| `wb_bot_ps_hold` | OFF | При приказе удержания защитник меняет посты и входит в оспариваемую зону. |
 
 ## Восприятие, цели и поведение
 

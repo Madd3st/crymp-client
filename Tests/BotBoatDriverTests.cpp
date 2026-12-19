@@ -47,6 +47,14 @@ int main()
         WaterRoute r = b.Build(g, {10, 10}, {50, 50});
         assert(r.ok && r.points.size() >= 2);
         assert(BoatDist(r.points.front(), {10, 10}) < 3.f);
+        // Open water gives a straight diagonal. Every sample must survive vector growth.
+        assert(r.points.size() > 2);
+        for (size_t i = 1; i < r.points.size(); ++i)
+        {
+            assert(r.points[i].x > r.points[i-1].x);
+            assert(std::fabs(r.points[i].x-r.points[i].y) < .001f);
+        }
+        assert(BoatDist(r.points.back(),g.Centre(25,25)) < .001f);
     }
     {
         DepthGrid g; g.originX = 0; g.originY = 0; g.cell = 2.f; g.nx = 30; g.ny = 30;

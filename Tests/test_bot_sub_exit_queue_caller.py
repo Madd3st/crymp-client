@@ -10,6 +10,7 @@ test_bot_shore_ladder_queue_caller.py, and checks the state paths:
   4. cold OFF never queues; the 25 s timeout cancels and cools down.
 Engine boundaries are mocked; this is not a game test.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -41,6 +42,15 @@ int main() {
     Reg(6, 6, q, aq, Vec3(2111.0f, 1880.6f, 90.2f), ladder);           // 5.1 m from the base, inside the 7 m queue area
     climber.m_now = q.m_now = 1.0f;
     check(climber.ApplyLadderExecutor(ac) && climber.m_ladder.Active(), "#2 starts the ladder");
+
+    // 1c363dd8 #10: four no_grab attempts at the same 29 cm offset.
+    ac.e.p = climber.m_blackboard.position = Vec3(2115.84f,1880.71f,90.12f);
+    climber.UpdateLadder(ac,0.1f);
+    check(climber.m_intent.arrive == .5f, "allow normal alignment first");
+    climber.m_now += 2.1f;
+    climber.UpdateLadder(ac,0.1f);
+    check(climber.m_intent.move && climber.m_intent.arrive < .28f,
+          "failed alignment must allow the last step to the base");
 
     // 1. queue entry with a running UNSTICK chain: walking to the 2.5 m slot
     q.m_unstickSteps.step = 2; q.m_unstickStuck = true; q.m_intent.jump = BotJump::Strength; q.m_intent.unstickStrength = true;
@@ -86,6 +96,18 @@ int main() {
 
     // 4a. timeout: 25 s in the queue -> cancel + replan + 10 s cooldown
     q.m_now = 4.7f; q.ApplyLadderExecutor(aq);
+    // 87de1336 #14: a single front tick after 21s must not restart the wait.
+    const float since = q.m_subQueueSince;
+    q.m_now = since + 21.f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    climber.m_running = false;
+    q.m_now += 0.13f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    check(!q.LadderQueued(), "front immediately releases queue ownership");
+    climber.m_running = true;
+    q.m_now += 0.13f; q.m_intent.move = true;
+    q.ApplyLadderExecutor(aq);
+    check(q.LadderQueued() && q.m_subQueueSince == since, "brief front keeps wait budget");
     q.m_now = q.m_subQueueSince + 25.1f; q.m_intent = BotIntent(); q.m_intent.move = true;
     check(!q.ApplyLadderExecutor(aq) && q.m_subQueueRef == 0 && q.m_subQueueCooldown > q.m_now, "timeout cancels and cools down");
     // 4b. cold OFF never queues
@@ -103,7 +125,7 @@ int main() {
 
 def build(repo: Path, out: Path) -> int:
     rd = lambda p: (repo / p).read_text(encoding='utf-8-sig')
-    brain, manager = rd('Code/CryGame/Bots/BotBrain.cpp'), rd('Code/CryGame/Bots/BotManager.cpp')
+    brain, manager = brain_source(rd), rd('Code/CryGame/Bots/BotManager.cpp')
     m = base.method
     t = base.CPP_TEMPLATE
     t = t[:t.index('static void RegisterBot(')]   # the base fixture without its own scenarios

@@ -18,11 +18,13 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotLadderBan.h"
 #include "CryGame/Bots/BotUnstick.h"
+#include "CryGame/Bots/BotTravelTasks.h"
 #include <string>
 #include "CryGame/Bots/BotCorners.h"
 #include "CryGame/Bots/BotDecisionCommit.h"
 #include "CryGame/Bots/BotPSCapture.h"
 #include "CryGame/Bots/BotPSBuy.h"
+#include "CryGame/Bots/BotPsHold.h"
 struct IConsoleCmdArgs;
 class CPlayer;
 class CGameRules;
@@ -56,6 +58,15 @@ public:
 	// ON->OFF or an interruption must not hide the bot from spread or count it ahead).
 	bool LadderQueued() const;
 	void CancelLadderQueue(const char* why);
+	Vec3 SubSwimStep(const Vec3& feet);   // SPEC-006a p. 4
+	void TickSubSwim(CPlayer& actor, const Vec3& feet);   // every decision tick: flag OFF / left water / timeout -> cancel
+	bool SubSwimRescue(CPlayer& actor, float decisionTime, const Vec3& feet);   // own dispatch before every task
+	void CancelSubSwim(CPlayer& actor, const char* why, const Vec3& feet);      // the single cancel (native bit cleared)
+	bool SubSwimDescending() const;
+	bool SubSwimAscending() const;   // Codex #41 re-review: controlled ascent with open sky
+	BotTravelTasks m_travel;
+	bool m_subSwimClear=false; float m_subSwimProbeAt=0;
+	bool m_subSwim=false, m_subSwimDown=false, m_subSwimUp=false; float m_subSwimSince=0, m_subSwimCooldown=0; Vec3 m_subSwimTarget=Vec3(0,0,0);
 	bool UnstickAtSlowLadder(const NavMeshCore* mesh) const; // SPEC-006a
     // Read-only diagnostic snapshot, consumed after this instance's decision tick.
     unsigned DecisionSerial()const{return m_decisionSerial;}
@@ -85,6 +96,8 @@ private:
     void UpdateRoam(BotInstance& bot,CPlayer& actor,float decisionTime);
 	bool UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-048 #3
 	bool UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet); // SPEC-005
+	bool UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,const Vec3& feet); // SPEC-005b
+	void ResetPSHold(int team);
 	bool UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-067d: doors before capture
 	bool UpdatePSInteract(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-052: vehicles only
 	bool PSTryBuy(BotInstance& bot,CPlayer& actor); // DS-049 #3; C-139: true when the primary was bought
@@ -127,7 +140,11 @@ private:
 	float m_prevTargetYaw = 0, m_prevTargetPitch = 0;
 	Vec3 AimModelPoint(CPlayer& actor, const Vec3& observed, float distance, float dt);
     bool RecoverTrap(CPlayer& actor);
+    bool RunTrapResort(CPlayer& actor, const Vec3& p);
     BotTrapWatchdog m_trap;
+    TrapLastResort m_trapResort;     // D-064: jumps and navmesh steps before the TRAP4 self-kill
+    Vec3 m_trapStepGoal=Vec3(0,0,0); // fixed endpoint validated at step start
+    bool m_trapResortJump=false;     // a series jump requested, not yet started (grounded, defense, cooldown)
     Vec3 m_trapDirection=Vec3(0,1,0);
     float m_trapStepUntil=0;
     bool m_trapJumpAttempted=false;
@@ -146,6 +163,14 @@ private:
 	float m_escapeUntil=0;
 	BotBlackboard m_blackboard;
 	BotIntent m_intent;
+	struct MoveTraceState
+	{
+		const char* action = nullptr;
+		int target = 0, owner = -1, writer = 0;
+		bool move = false, replaced = false;
+		Vec3 goal = Vec3(0,0,0);
+	} m_lastMoveTrace;
+	void TraceSquadMove(int requestedWriter, bool requestedMove);
 	BotSuit m_suit;
 	BotJump m_testJump = BotJump::None;
 	int m_testGait = -1, m_testMode = -1;
@@ -172,7 +197,7 @@ private:
 	float m_patrolUntil = 0, m_blockedSince = 0, m_chaseBlockedSince = 0, m_shotBlockedSince = 0;
 	// Path following on the shared BotNav graph.
 	Vec3 SteerCorners(NavMeshCore& mesh, const Vec3& feet); // wb_bot_corners v2
-	Vec3 Steer(const Vec3& feet, const Vec3& goal);
+	Vec3 Steer(const Vec3& feet, const Vec3& goal, int squadTarget = 0);
 	std::vector<Vec3> m_path;
 	bool m_meshPathActive = false; // m_path came from the Detour navmesh
 	size_t m_pathIndex = 0;
@@ -213,6 +238,7 @@ private:
 	float PickupRange() const;
 	const NavPathLink* LinkAtCorner(size_t corner) const
 	{ for (const NavPathLink& l : m_pathLinks) if (size_t(l.corner)==corner) return &l; return nullptr; }
+	TrafficRetry m_trafficRetry;
 	Vec3 m_pathGoal = Vec3(0,0,0);
 	float m_nextRepath = 0, m_minRepath = 0;
 	// Movement abilities and weapon upgrades.
@@ -223,6 +249,7 @@ private:
 	float m_withdrawUntil=0, m_nextWithdraw=0, m_nextWithdrawPick=0;
 	Vec3 m_withdrawCover=Vec3(0,0,0);
 	bool m_withdrawCoverValid=false;
+	int m_psHoldTarget=0; HoldTimer m_psHoldTimer; HoldHistory m_psHoldHistory; Vec3 m_psHoldPos{0,0,0}; bool m_psHoldHas=false, m_psHoldCapture=false, m_psHoldBack=false; float m_psHoldDir[2]={1,0}; // SPEC-005b
 	int m_psOrderKind=-1; bool m_psFight=false; float m_psSeenMark=0;   // SPEC-005 commander task (UpdatePSSquad)
 	BotPSCapture m_psCapture; std::vector<PsCapturePoint> m_psPoints; float m_nextPsCapture=0; int m_psTarget=0; bool m_psBought=false; int m_psBuys=0; float m_nextAliveBuy=0, m_lifeStartedAt=0; float m_nextDoorUse=0, m_nextVehicle=0, m_vehicleExitAt=0; std::unordered_map<EntityId,float> m_doorUsed;
 	float m_nextTravelJump = 0, m_nextDodge = 0, m_lastHitSeen = 0, m_nextUpgradeSearch = 0;

@@ -3,6 +3,7 @@ Checks the real sources: with the flag OFF CancelLadder bans on the first failur
 LadderBanBook (BotLadderBanTests) decides bot/level scope, the bot's path query raises the cost of its avoided link,
 level bans are lifted (NavMeshCore::UnbanLink) and the book is cleared at level end.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import re
 import sys
@@ -34,7 +35,7 @@ def body(src, head):
 
 
 def main():
-    brain = code('Code/CryGame/Bots/BotBrain.cpp')
+    brain = brain_source(code)
     cancel = body(brain, 'void BotBrain::CancelLadder(')
     check('if (BotConfig::Get().ladderBan!=1) mesh->BanLink(m_ladderNow.ref);' in cancel, 'flag OFF: ban on the first failure as before')
     check('SharedLinkFailure(*mesh,m_ladderNow.ref)' in cancel, 'flag ON: the shared book decides (only-exit check)')
@@ -96,7 +97,7 @@ def main():
     check('UnbanLink(ref);' in keep and 'm_topology = topology;' in keep, 'a refused ban leaves the mesh and topology as they were')
 
     cap = code('Code/CryGame/Bots/BotPSCapture.cpp')
-    tick = body(cap, 'void Tick(Commander& c, CGameRules& rules, float now)')
+    tick = body(cap, 'bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)')
     check('if (c.cacheBuilt && c.topology != mesh->TopologyVersion())' in tick and 'c.cacheBuilt = false;' in tick
           and 'c.topology = mesh->TopologyVersion();' in tick, 'commander cache rebuilds after a ban/unban (same mesh)')
     check(tick.index('c.topology != mesh->TopologyVersion()') < tick.index('BuildCache(c, *mesh, points, rules);'), 'invalidation before the build')

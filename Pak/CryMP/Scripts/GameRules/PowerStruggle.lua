@@ -852,7 +852,8 @@ end
 
 
 ----------------------------------------------------------------------------------------------------
-function PowerStruggle:ResetRevive(playerId, remove)
+-- Server bookkeeping is also needed before a bot is published as a participant.
+function PowerStruggle:ResetReviveState(playerId, remove)
 	if (remove) then
 		self.reviveQueue[playerId]=nil;
 	else		
@@ -873,7 +874,10 @@ function PowerStruggle:ResetRevive(playerId, remove)
 		revive.ammo={};
 		revive.ammo_price=0;
 	end
-	
+end
+
+function PowerStruggle:ResetRevive(playerId, remove)
+	self:ResetReviveState(playerId, remove);
 	local player = System.GetEntity(playerId);
 	-- WarsBots C-117: a channel-0 bot has no client; ClReviveCycle to channel 0 raised "RMI No such server channel 0"
 	if(player and player.actor) then

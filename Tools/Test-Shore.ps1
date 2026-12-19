@@ -1,0 +1,38 @@
+# Engine-free subset. Keep compiler outputs out of the sources.
+param([string]$ReplayTrace, [string]$MeshDir='Tools/RecastBake/meshes')
+$ErrorActionPreference = 'Stop'
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    if (!(Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+        $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (!$vs) { throw 'MSVC x64 required' }
+        & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+    }
+    New-Item -ItemType Directory -Force units | Out-Null
+    $detour = @('/DDT_VIRTUAL_QUERYFILTER','/IThirdParty/recastnavigation/Detour/Include','Code/CryGame/Bots/BotNavMeshCore.cpp') + @(Get-ChildItem ThirdParty/recastnavigation/Detour/Source/*.cpp | ForEach-Object FullName)
+    if ($ReplayTrace) {
+        & cl.exe /nologo /std:c++17 /O2 /EHsc /I Code @detour Tools/OfflineCheck/PathReplay.cpp /Fo:units/ /Fe:units/PathReplay.exe
+        if ($LASTEXITCODE) { throw 'compile PathReplay' }
+        & python Tools/OfflineCheck/path_replay.py $ReplayTrace $MeshDir units/PathReplay.exe
+        if ($LASTEXITCODE) { throw 'path replay' }
+        return
+    }
+    & ./Tools/Test-PSDamage.ps1
+    foreach ($t in 'BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
+        $extra = @()
+        $inputs = @()
+        if ($t -in 'BotNavMeshCore','BotSubSwim') {
+            $extra = $detour
+            $m = 'Tools/RecastBake/meshes'
+            if ($t -eq 'BotNavMeshCore') { $inputs = @("$m/Steelmill.navmesh","$m/Steelmill.navmesh","$m/Steelmill.links.txt","$m/Shore.navmesh","$m/Shore.links.txt") }
+        }
+        & cl.exe /nologo /std:c++17 /EHsc /I . /I Code "Tests/${t}Tests.cpp" @extra /Fo:units/ "/Fe:units/$t.exe"
+        if ($LASTEXITCODE) { throw "compile $t" }
+        & "units/$t.exe" @inputs
+        if ($LASTEXITCODE) { throw "run $t" }
+    }
+    foreach ($test in 'brain_modules','shore_episodes','ps_respawn_caller','stale_visible_caller','trap_resort_wiring','unstick_wiring','ps_hold_wiring','ps_hold_arrival_caller','sub_swim_caller','sub_exit_wiring','ladder_caller','shore_ladder_queue_caller','sub_exit_queue_caller') {
+        & python "Tests/test_bot_$test.py"
+        if ($LASTEXITCODE) { throw $test }
+    }
+} finally { Pop-Location }

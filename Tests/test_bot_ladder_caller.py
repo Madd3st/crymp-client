@@ -10,6 +10,7 @@ Usage:
 Exit 0 only when the new revision passes and the old revision reproduces the intended RED controls. Generated files
 are written only to --out.
 """
+from brain_sources import brain_source
 from pathlib import Path
 import argparse
 import subprocess
@@ -120,6 +121,7 @@ struct CPlayer : CActor {
  void RequestGrabOnLadder(ELadderActionType){++grabs; st.isOnLadder=true;}
  void RequestLeaveLadder(ELadderActionType r){++leaves; lastLeave=r; st.isOnLadder=false; st.isExitingLadder=false;}
  void SetWarsBotActions(bool,bool,int){}
+ void SetWarsBotSwimDown(bool) {}   // SPEC-006a p. 4
  float GetStanceMaxSpeed(int)const{return 2.5f;}
  float CalculatePseudoSpeed(bool)const{return 1.0f;} // native value separately extracted by exit-retry caller
  void* GetLinkedEntity(){return nullptr;}
@@ -198,7 +200,7 @@ struct MockBrain {
  std::vector<Vec3> m_path; std::vector<NavPathLink> m_pathLinks; size_t m_pathIndex=0, m_cornerFor=size_t(-1);
  float m_nextRepath=0,m_minRepath=0,m_now=0,m_number=1; bool m_meshPathActive=true,m_verbose=false,m_running=true;
  BotIntent m_intent; BotBlackboard m_blackboard; MockLoco m_locomotion; BotCombat m_combat; MockLink m_link;
- Trap m_trap; float m_trapStepUntil=0; NavMeshCore mesh; NavPathLink cornerLink;
+ Trap m_trap; Trap m_trapResort; float m_trapStepUntil=0; NavMeshCore mesh; NavPathLink cornerLink;
  int cancelRunningSeen=-1; bool lastCancelBan=false; int cancels=0;
  NavMeshCore* CurrentNavMesh(){return &mesh;}
  const NavPathLink* LinkAtCorner(size_t c){return c==0?&cornerLink:nullptr;}
@@ -363,7 +365,7 @@ def build_harness(repo: Path, rev: str, out: Path) -> Path:
         r = subprocess.run(['git', '-C', str(repo), 'show', f'{rev}:{path}'], capture_output=True, check=True)
         return r.stdout.decode('utf-8-sig', errors='replace')
 
-    brain = show('Code/CryGame/Bots/BotBrain.cpp')
+    brain = brain_source(show)
     loco = show('Code/CryGame/Bots/BotLocomotion.cpp')
     move = show('Code/CryGame/Actors/Player/PlayerMovement.cpp')
     manager = show('Code/CryGame/Bots/BotManager.cpp')

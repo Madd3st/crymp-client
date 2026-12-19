@@ -217,6 +217,8 @@ public:
 	int backoffsBeforeWait = 2;
 
 	void Reset() { m_step = UnstickStep::None; m_backoffs = 0; m_lastExitByStrength = false; }
+	// A new local time origin invalidates finite deadlines, not permanent uphill decisions.
+	void ResetClock() { Reset(); m_banned.clear(); }
 	UnstickStep Step() const { return m_step; }
 	UnstickEvent Event() const { return m_event; }
 	bool LastExitByStrength() const { return m_lastExitByStrength; }
@@ -305,6 +307,9 @@ inline float ClimbCostMultiplier(float ax, float ay, float az, float bx, float b
 	const float dz = bz - az;
 	if (dz <= 0.f) return 1.f;
 	const float h = std::sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+	// 0.78 < tan(38 degrees). Skip atan2 well below the threshold,
+	// keeping the original formula for all borderline and custom slopes.
+	if (fromDeg >= 38.f && dz <= 0.78f * h) return 1.f;
 	const float deg = std::atan2(dz, h) * 57.29578f;
 	if (deg <= fromDeg) return 1.f;
 	const float m = 1.f + (atMul - 1.f) * (deg - fromDeg) / (atDeg - fromDeg);
@@ -436,6 +441,35 @@ private:
 inline bool UnstickAlly(int myTeam, int otherTeam) { return myTeam > 0 && otherTeam == myTeam; }
 
 // ---------- 6. spread ----------
+// Consume one scheduled retry after node exhaustion. Only the traffic surcharge
+// is optional. Reuse no path, and never retry synchronously on the server tick.
+struct TrafficRetry {
+    float until = 0.f;
+    unsigned topology = 0;
+    bool water = false;
+
+    bool refreshOnly = false;
+    // Preserve a successful retry's costs for one nearby scheduled refresh.
+    // Restoring traffic immediately can exhaust the same search every 5 s.
+    void Succeeded(float now) {
+        if (refreshOnly) return;
+        until = now + 6.f;
+        refreshOnly = true;
+    }
+    void Arm(float now, unsigned version, bool wet) {
+        refreshOnly = false;
+        until = now + 6.f; // covers the normal 2 s retry or a 5 s graph fallback
+        topology = version;
+        water = wet;
+    }
+    bool Consume(float now, unsigned version, bool wet, float goalDeltaSq, float startDeltaSq, bool refresh = false) {
+        const bool ok = (!refreshOnly || refresh) && until > 0.f && now < until && now >= until - 6.f &&
+            version == topology && water == wet && goalDeltaSq <= 16.f && startDeltaSq <= 144.f;
+        until = 0.f;
+        return ok;
+    }
+};
+
 // Trodden transitions: every pass adds a little temporary cost that decays within minutes (no file).
 class TroddenMap {
 public:
@@ -451,7 +485,15 @@ public:
 private:
 	struct E { float v = 0.f, at = 0.f; };
 	float Value(const E& e, float now) const { return now <= e.at ? e.v : e.v * std::pow(0.5f, (now - e.at) / halfLife); }
-	std::unordered_map<uint64_t, E> m_items;
+	// Detour references pack tile and polygon indices. Mix both in one
+	// integer multiply instead of hashing eight individual bytes on MSVC.
+	struct PolyHash {
+		size_t operator()(uint64_t id) const noexcept {
+			const uint64_t mixed = id * 0x9E3779B97F4A7C15ull;
+			return size_t(mixed ^ (mixed >> 32));
+		}
+	};
+	std::unordered_map<uint64_t, E, PolyHash> m_items;
 };
 
 // Fixed per-bot noise on a polygon's cost, in [1-amp, 1+amp]. Same bot + same polygon -> same value every query (the

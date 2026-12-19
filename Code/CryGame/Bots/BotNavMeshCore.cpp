@@ -4,9 +4,12 @@
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "DetourCommon.h"
+#include "DetourNode.h"
 #include "DetourAlloc.h"
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
@@ -314,6 +317,39 @@ unsigned long long NavMeshCore::StartRef(const float* start, float* snapped, con
 	return ref;
 }
 
+// Local surface detour. Reject dry decks, blocked rays and covered endpoints.
+bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQueryBounds& bounds, bool reverse, float* out, bool extended) const
+{
+    float a[3];
+    if (!StartRef(start, a, &bounds) || SolidAbove(start)) return false;
+    const float dx = goal[0]-a[0], dy = goal[1]-a[1];
+    const float length = std::hypot(dx, dy);
+    if (length < 12.f) return false;
+    const NavQueryBounds surface{0.4f, 0.6f, 0.6f};
+    // Facing a hull, reversing the side alone still points both probes
+    // into the obstacle. Try lateral and retreating legs after both diagonals.
+    // After returning to the origin, first try to clear the local loop.
+    // Keep the short probes as fallback if no long segment passes the checks.
+    for (int pass = extended ? 0 : 1; pass < 2; ++pass)
+    for (int probe=0; probe<6; ++probe)
+    {
+        // After a return, exhaust the preferred side before retrying the old one.
+        // On the first short leg retain the original forward-first ordering.
+        const int row = pass == 0 ? probe%3 : probe/2;
+        const int column = pass == 0 ? probe/3 : probe%2;
+        const float forward = 4.f*(1-row);
+        const float sign = column ? -1.f : 1.f;
+        const float side = (reverse ? -sign : sign) * (pass == 0 ? 14.f : 6.f);
+        const float q[3] = {a[0]+(forward*dx-side*dy)/length, a[1]+(forward*dy+side*dx)/length, a[2]};
+        float b[3];
+        if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
+        if (std::hypot(b[0]-start[0], b[1]-start[1]) <= 4.f || !Reachable(b, goal, 2.6f, &surface)) continue;
+        out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+        return true;
+    }
+    return false;
+}
+
 bool NavMeshCore::RayClear(const float* a, const float* b, const NavQueryBounds* startBounds) const
 {
 	float snapped[3];
@@ -430,6 +466,59 @@ int NavMeshCore::LoadLinkKinds(const char* text)
 	return set;
 }
 
+namespace {
+// Ground polygons whose bounds touch the box (Crysis frame) - every flag, because a deck can be a banned/unknown link area.
+int QueryBox(const dtNavMeshQuery* q, const float* centreCrysis, float side, float halfUp, dtPolyRef* out, int max)
+{
+	float c[3]; ToRecast(centreCrysis, c);
+	const float ext[3] = {side, halfUp, side};
+	dtQueryFilter all; all.setIncludeFlags(0xffff); all.setExcludeFlags(0);
+	int n = 0;
+	if (dtStatusFailed(q->queryPolygons(c, ext, &all, out, &n, max))) return 0;
+	return n;
+}
+}
+
+bool NavMeshCore::SolidAbove(const float* p, float side, float up) const
+{
+	if (!m_query || !m_mesh) return false;
+	const float mid[3] = {p[0], p[1], p[2] + up * 0.5f};
+	dtPolyRef polys[128];
+	const int n = QueryBox(m_query, mid, side, up * 0.5f, polys, 128);
+	for (int i = 0; i < n; ++i)
+	{
+		const dtMeshTile* tile = nullptr; const dtPoly* poly = nullptr;
+		if (dtStatusFailed(m_mesh->getTileAndPolyByRef(polys[i], &tile, &poly)) || !poly) continue;
+		if (poly->getType() != DT_POLYTYPE_GROUND || poly->getArea() == kWaterArea) continue;
+		float top = -1e9f;
+		for (int k = 0; k < poly->vertCount; ++k) top = std::max(top, tile->verts[poly->verts[k] * 3 + 1]);   // Recast y = Crysis z
+		if (top > p[2] + 0.5f) return true;
+	}
+	return false;
+}
+
+bool NavMeshCore::NearestOpenWater(const float* p, float radius, float* out) const
+{
+	if (!m_query || !m_mesh) return false;
+	std::vector<dtPolyRef> polys(4096);
+	const int n = QueryBox(m_query, p, radius, 20.f, polys.data(), int(polys.size()));
+	float best = radius * radius + 1.f; bool found = false;
+	for (int i = 0; i < n; ++i)
+	{
+		const dtMeshTile* tile = nullptr; const dtPoly* poly = nullptr;
+		if (dtStatusFailed(m_mesh->getTileAndPolyByRef(polys[i], &tile, &poly)) || !poly) continue;
+		if (poly->getType() != DT_POLYTYPE_GROUND || poly->getArea() != kWaterArea || !poly->vertCount) continue;
+		float r[3] = {0, 0, 0};
+		for (int k = 0; k < poly->vertCount; ++k) for (int a = 0; a < 3; ++a) r[a] += tile->verts[poly->verts[k] * 3 + a];
+		for (int a = 0; a < 3; ++a) r[a] /= float(poly->vertCount);
+		float c[3]; ToCrysis(r, c);
+		const float d2 = (c[0] - p[0]) * (c[0] - p[0]) + (c[1] - p[1]) * (c[1] - p[1]);
+		if (d2 >= best || SolidAbove(c, 0.6f, 15.f)) continue;
+		best = d2; out[0] = c[0]; out[1] = c[1]; out[2] = c[2]; found = true;
+	}
+	return found;
+}
+
 bool NavMeshCore::NearSlowLadderStart(const float* p, float r) const
 {
 	for (size_t i = 0; i + 2 < m_slowLadderStarts.size(); i += 3)
@@ -489,8 +578,9 @@ bool NavMeshCore::BanLinkKeepingExits(unsigned long long ref, const float* start
 }
 
 bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-	const char** reason, const NavQueryBounds* startBounds) const
+	const char** reason, const NavQueryBounds* startBounds, int* nodes) const
 {
+	if (nodes) *nodes=0;
 	xyz.clear(); links.clear();
 	auto fail = [&](const char* why) { if (reason) *reason = why; return false; };
 	if (!m_query) return fail("navmesh_not_loaded");
@@ -507,6 +597,8 @@ bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vect
 	float rs[3], rg[3]; ToRecast(s, rs); ToRecast(g, rg);
 	dtPolyRef polys[256]; int npolys = 0;
 	const dtStatus pathStatus=m_query->findPath(a, b, rs, rg, m_filter, polys, &npolys, 256);
+	// Same-poly queries can return before Detour clears the previous pool.
+	if (nodes && a!=b) *nodes=m_query->getNodePool()->getNodeCount();
 	if (dtStatusFailed(pathStatus) || npolys == 0) return fail("findpath_failed");
 	if (dtStatusDetail(pathStatus, DT_OUT_OF_NODES)) return fail("search_exhausted");
 	float end[3]; dtVcopy(end, rg);

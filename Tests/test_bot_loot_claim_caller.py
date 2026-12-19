@@ -7,6 +7,7 @@ Wiring checked in the real text (the methods are too engine-bound to execute her
   UpdateDead releases on the transition to DEAD, Stop releases before its running check, ResetLife releases,
   BotManager::EndLevel clears the shared registry, ReleaseClaims does not depend on wb_bot_tactics.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -156,7 +157,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', type=Path, default=root / 'units/loot-claim-caller')
     args = ap.parse_args()
-    brain = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+    brain = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
     manager = (root / 'Code/CryGame/Bots/BotManager.cpp').read_text(encoding='utf-8-sig')
     out = args.out.resolve()
     out.relative_to(root)

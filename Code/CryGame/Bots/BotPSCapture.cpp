@@ -18,9 +18,9 @@
 #include "CryGame/Actors/Actor.h"
 #include "CryGame/Game.h"
 #include "CryGame/GameRules.h"
+#include "CryCommon/CryAction/ILevelSystem.h"
 #include "CryCommon/CryAction/IActorSystem.h"
 #include "CryCommon/CryAction/IItemSystem.h"
-#include "CryCommon/CryAction/ILevelSystem.h"
 #include "CryCommon/CryEntitySystem/IEntityProxy.h"
 #include "CryCommon/CryEntitySystem/IEntitySystem.h"
 #include "CryCommon/CryScriptSystem/IScriptSystem.h"
@@ -32,6 +32,7 @@
 #include <set>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -253,6 +254,7 @@ const std::vector<PsCapturePoint>& BasePoints()
 		point.areaId = areaEntityId;
 		point.areaLocalId = localAreaId;
 		point.hasDestination = validDestination;
+		point.validAreaGoal = validDestination;
 		point.value = index > 0 ? index : 1;
 		point.captureSeconds = int(captureTime);
 		point.power = isEnergy;
@@ -312,6 +314,7 @@ struct TeamRuntime
 	std::map<int, int> lost, recaptured;
 	std::map<int, float> lastEnemy;      // D-059: last time an enemy was within 40 m of the team's point (capture counts)
 	bool tac = false;                    // D-059: a living team member has had a TACGun (native inventory, sticky for the level)
+	std::map<unsigned, Vec3> holdPos;    // SPEC-005b p. 3: defender positions
 };
 
 struct Commander
@@ -319,6 +322,10 @@ struct Commander
 	std::string level; NavMeshCore* mesh = nullptr; bool cacheBuilt = false; int cacheTries = 0; float nextCacheTry = 0.f;
 	unsigned topology = 0;   // mesh TopologyVersion the cache was built on (Codex 15.11 #52)
 	bool baseFound[3] = {false, false, false};
+	Vec3 basePos[3];                                   // SPEC-005b: the team base (approach fallback)
+	std::vector<PsCapturePoint> points;                // last snapshot (SPEC-005b approach/contested)
+	std::map<int, int> contested;                      // target -> occupied team bits, no actor positions
+	float nextHoldScan = 0.f;
 	std::map<int, float> fromBase[3];                  // target -> path length from the team base (absent: no path)
 	std::map<std::pair<int, int>, float> between;      // (from target, to target) -> path length (absent: no path)
 	std::map<int, int> owner;                          // last seen owner per target
@@ -343,7 +350,7 @@ void BuildCache(Commander& c, NavMeshCore& mesh, const std::vector<PsCapturePoin
 		if (capturable || team < 1 || team > 2 || c.baseFound[team]) continue;   // the team's own non-capturable base
 		const Vec3 p = e->GetWorldPos(); const float q[3] = {p.x, p.y, p.z}; float snapped[3];
 		if (!mesh.Project(q, snapped, 8.f, 3.f, 10.f)) { WB_LOG(0, "[WarsBots] PS ORDER cache team=%d base=%u pos=(%.1f,%.1f,%.1f) off_mesh.", team, unsigned(e->GetId()), p.x, p.y, p.z); continue; }
-		base[team] = Vec3(snapped[0], snapped[1], snapped[2]); c.baseFound[team] = true; ++found;
+		base[team] = Vec3(snapped[0], snapped[1], snapped[2]); c.baseFound[team] = true; c.basePos[team] = base[team]; ++found;
 		WB_LOG(0, "[WarsBots] PS ORDER cache team=%d base=%u pos=(%.1f,%.1f,%.1f) snapped=(%.1f,%.1f,%.1f).", team, unsigned(e->GetId()), p.x, p.y, p.z, snapped[0], snapped[1], snapped[2]);
 	}
 	int paths = 0, ok = 0;
@@ -370,6 +377,35 @@ void BuildCache(Commander& c, NavMeshCore& mesh, const std::vector<PsCapturePoin
 	WB_LOG(0, "[WarsBots] PS ORDER cache targets=%d bases=%d paths=%d found=%d ms=%.1f.", int(points.size()), found, paths, ok, ms);
 	// Base teams are set by the rules at match start; retry a few times if one base was not found yet.
 	c.cacheBuilt = found == 2 || ++c.cacheTries >= 6;
+}
+
+// SPEC-005b (wb_bot_ps_hold 1), 2 Hz: which owned points have a living enemy inside their native capture area (p. 7,
+// the native capture needs presence). TAC per team comes from D059Scan (D-059, PS ORDER tac).
+void HoldScan(Commander& c, CGameRules& rules, float now)
+{
+	c.nextHoldScan = now + 0.5f;
+	c.contested.clear();
+	IActorSystem* actors = g_pGame->GetIGameFramework()->GetIActorSystem();
+	if (!actors) return;
+	struct Live { unsigned id; int team; Vec3 p; };
+	std::vector<Live> live;
+	IActorIteratorPtr it = actors->CreateActorIterator();
+	while (IActor* a = it->Next())
+	{
+		if (!a || a->GetHealth() <= 0 || !a->GetEntity()) continue;
+		const int team = rules.GetTeam(a->GetEntityId());
+		if (team < 1 || team > 2) continue;
+		live.push_back(Live{unsigned(a->GetEntityId()), team, a->GetEntity()->GetWorldPos()});
+	}
+	for (const PsCapturePoint& p : c.points)
+	{
+		if (!p.areaId) continue;
+		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
+		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
+		if (!proxy) continue;
+		for (const Live& l : live)
+			if (proxy->IsPointWithin(l.p)) c.contested[p.id] |= 1 << (l.team - 1);
+	}
 }
 
 // D-059 (wb_bot_ps_hold 1), 4 Hz: an enemy (bot or player, alive, team 1/2) within 40 m of a team's point, and the
@@ -410,7 +446,27 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)
 	return cfg;
 }
 
-void Tick(Commander& c, CGameRules& rules, float now)
+// At handover use the same native area as capture. Only query an allied
+// attacker's own assigned objective, without keeping any actor coordinates.
+bool InsideCapturedPrototype(CActor& actor, int team, const TeamOrder* previous,
+                             const std::vector<PsCapturePoint>& points)
+{
+	if (!previous || previous->hold || previous->kind != PsKind::Prototype || !actor.GetEntity()) return false;
+	for (const PsCapturePoint& p : points)
+	{
+		if (p.id != previous->target || p.ownerTeam != team || !p.areaId) continue;
+		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
+		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
+		if (!proxy) return false;
+		const bool inside = proxy->IsPointWithin(actor.GetEntity()->GetWorldPos());
+		WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
+			unsigned(actor.GetEntityId()), p.id, int(inside));
+		return inside;
+	}
+	return false;
+}
+
+bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 {
 	ILevel* level = g_pGame->GetIGameFramework()->GetILevelSystem()->GetCurrentLevel();
 	const char* name = level && level->GetLevelInfo() ? level->GetLevelInfo()->GetName() : "";
@@ -419,12 +475,13 @@ void Tick(Commander& c, CGameRules& rules, float now)
 	{
 		c = Commander(); c.level = name ? name : ""; c.mesh = mesh;   // new level, navmesh or a restarted clock
 	}
-	if (c.lastTick > 0.f && now - c.lastTick < 0.25f) return;   // every bot calls this; work at 4 Hz
+	if (!mesh || !mesh->Ready()) return false;
+	// A living caller with a frozen slot needs the wave's plan before its first decision.
+	if (!respawnTeam && c.lastTick > 0.f && now - c.lastTick < 0.25f) return true;
 	const float dt = c.lastTick > 0.f ? std::min(now - c.lastTick, 1.f) : 0.f;
 	c.lastTick = now;
 	std::vector<PsCapturePoint> points;
 	PSCaptureSnapshot(points, rules, nullptr);
-	if (!mesh || !mesh->Ready()) return;
 	if (c.cacheBuilt && c.topology != mesh->TopologyVersion())
 	{   // Codex 15.11 #52: a link ban/unban on the same mesh changed reachability; the old fromBase/between are stale
 		WB_LOG(0, "[WarsBots] PS ORDER cache topology %u -> %u, rebuild.", c.topology, mesh->TopologyVersion());
@@ -438,6 +495,9 @@ void Tick(Commander& c, CGameRules& rules, float now)
 		c.between.clear();
 		BuildCache(c, *mesh, points, rules);
 	}
+
+	c.points = points;
+	if (BotConfig::Get().psHold == 1 && now >= c.nextHoldScan) HoldScan(c, rules, now);
 
 	// ownership events and PS OWN bookkeeping
 	for (const PsCapturePoint& p : points)
@@ -471,7 +531,7 @@ void Tick(Commander& c, CGameRules& rules, float now)
 	for (int team = 1; team <= 2; ++team)
 	{
 		TeamRuntime& tr = c.teams[team];
-		if (now < tr.nextCheck && tr.pending == TeamEvent::None) continue;
+		if (team != respawnTeam && now < tr.nextCheck && tr.pending == TeamEvent::None) continue;
 		tr.nextCheck = now + 0.5f;
 		// targets with cache reachability: from the base, or from one of the team's own points
 		std::vector<TeamTarget> targets;
@@ -508,14 +568,19 @@ void Tick(Commander& c, CGameRules& rules, float now)
 			const auto was = tr.alive.find(id);
 			const bool respawned = isAlive && was != tr.alive.end() && !was->second;
 			tr.alive[id] = isAlive;
+			if (!isAlive || respawned) tr.holdPos.erase(id); // keep the order slot, release the physical position
 			// audit 14.11 p. 2: the roster is the team's members, alive or dead. A death is no Roster event and the dead
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);
-			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive; bots.push_back(b);
+			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
+			if (psHold && isAlive && !respawned && !tr.tac)
+				b.insidePrototype = InsideCapturedPrototype(*a, team, TeamOrdersDetail::FindPrev(tr.orders, id), points);
+			bots.push_back(b);
 		});
 		bool anyRespawn = false; for (const TeamBot& b : bots) anyRespawn |= b.respawned;
 		if (roster != tr.roster && !tr.roster.empty()) tr.pending = StrongerEvent(tr.pending, TeamEvent::Roster);
 		tr.roster = roster;
+		for (auto h = tr.holdPos.begin(); h != tr.holdPos.end();) h = roster.count(h->first) ? std::next(h) : tr.holdPos.erase(h);
 		if (now < tr.nextPlan && tr.pending == TeamEvent::None && !anyRespawn) continue;
 		tr.nextPlan = now + 5.f;
 		std::vector<TeamOrder> next = PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));
@@ -528,17 +593,86 @@ void Tick(Commander& c, CGameRules& rules, float now)
 		tr.orders.swap(next);
 		tr.pending = TeamEvent::None;
 	}
+	return true;
 }
 
 } // namespace
+
+void PSOrderDeath(unsigned actor, int team)
+{
+	if (team < 1 || team > 2) return;
+	TeamRuntime& tr = Cmd().teams[team];
+	auto it = tr.alive.find(actor);
+	if (it == tr.alive.end()) return;
+	it->second = false;
+	tr.holdPos.erase(actor);
+}
 
 const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules)
 {
 	if (team < 1 || team > 2 || !gEnv || !gEnv->pTimer || !g_pGame) return nullptr;
 	Commander& c = Cmd();
-	Tick(c, rules, gEnv->pTimer->GetCurrTime());
-	for (const TeamOrder& o : c.teams[team].orders) if (o.bot == actor) return &o;
+	const TeamRuntime& tr = c.teams[team];
+	const auto was = tr.alive.find(actor);
+	const bool returning = was != tr.alive.end() && !was->second;
+	if (!Tick(c, rules, gEnv->pTimer->GetCurrTime(), returning ? team : 0)) return nullptr;
+	const auto current = tr.alive.find(actor);
+	if (current == tr.alive.end() || !current->second || !tr.roster.count(actor)) return nullptr;
+	for (const TeamOrder& o : tr.orders) if (o.bot == actor) return &o;
 	return nullptr;
+}
+
+bool PSReserveBase(int team, float* out)
+{
+    const Commander& c = Cmd();
+    if (team < 1 || team > 2 || !c.baseFound[team]) return false;
+    const Vec3& p = c.basePos[team];
+    out[0]=p.x; out[1]=p.y; out[2]=p.z;
+    return true;
+}
+
+bool PSBothTeamsInside(int target)
+{
+    const auto& occupied = Cmd().contested;
+    auto it = occupied.find(target);
+    return it != occupied.end() && it->second == 3;
+}
+
+bool PSHoldInfo(int team, int target, PsHoldInfo& out)
+{
+	out = PsHoldInfo();
+	if (team < 1 || team > 2) return false;
+	Commander& c = Cmd();
+	const PsCapturePoint* self = nullptr;
+	for (const PsCapturePoint& p : c.points) if (p.id == target) { self = &p; break; }
+	if (!self) return false;
+	const int enemy = 3 - team;
+	float best = 1e9f;
+	for (const PsCapturePoint& p : c.points)   // nearest enemy point by cached path
+	{
+		if (p.id == target || p.ownerTeam != enemy || !p.hasDestination) continue;
+		auto w = c.between.find(std::make_pair(target, p.id));
+		if (w != c.between.end() && w->second < best) { best = w->second; out.approach = true; out.ax = p.x; out.ay = p.y; out.az = p.z; }
+	}
+	if (!out.approach && c.baseFound[enemy]) { out.approach = true; out.ax = c.basePos[enemy].x; out.ay = c.basePos[enemy].y; out.az = c.basePos[enemy].z; }
+	auto k = c.contested.find(target);
+	out.contested = k != c.contested.end() && (k->second & (1 << (enemy - 1))) != 0;
+	return true;
+}
+
+void PSHoldClaim(int team, unsigned bot, const float* pos)
+{
+	if (team < 1 || team > 2) return;
+	std::map<unsigned, Vec3>& m = Cmd().teams[team].holdPos;
+	if (pos) m[bot] = Vec3(pos[0], pos[1], pos[2]); else m.erase(bot);
+}
+
+void PSHoldOthers(int team, unsigned bot, std::vector<float>& xyz)
+{
+	xyz.clear();
+	if (team < 1 || team > 2) return;
+	for (const auto& h : Cmd().teams[team].holdPos)
+		if (h.first != bot) { xyz.push_back(h.second.x); xyz.push_back(h.second.y); xyz.push_back(h.second.z); }
 }
 
 } // namespace WarsBots

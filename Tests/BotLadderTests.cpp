@@ -16,6 +16,15 @@ int main()
 	const LVec a{ 0, 0, 10 }, b{ 1, 0, 20 };
 	const LVec bottom{ 0.2f, 0.1f, 10.4f }, top{ 0.2f, 0.1f, 20.3f }, orientation{ 0, 1, 0 };
 
+	{
+		BotLadder L; L.Start(0,a,b);
+		L.Update(At(0,-.28f,.09f,10));
+		assert(L.Update(At(2.1f,-.28f,.09f,10,false)).arrive==.5f);
+		assert(L.Update(At(2.2f,.28f,.09f,10)).arrive==.5f);
+		assert(L.Update(At(2.3f,-.28f,.09f,10)).arrive<.28f);
+		assert(L.Update(At(3.2f,-.28f,.09f,10)).fail==LadderFail::NoGrab);
+	}
+
 	// 1. Native frame validation: a short/wrong ladder is rejected; the real UP edge is accepted.
 	{
 		BotLadder L; L.Start(0, a, b);
@@ -29,6 +38,24 @@ int main()
 		LadderOutput o = L.Update(At(0, 0, 3, 10)); assert(o.phase == LadderPhase::Approach && o.moveTo.z == 10.f);
 		o = L.Update(At(0.2f, 0, 0.5f, 10)); assert(o.phase == LadderPhase::Grab && !o.grab);
 		o = L.Update(At(3.4f, 0, 0.5f, 10)); assert(o.fail == LadderFail::NoGrab && !L.Active());
+	}
+	// From just beyond a base the old aim points backwards. Reorient once,
+	// with no forced attachment or synthetic success. Rotate the test frame too.
+	for (const LVec& dest : {b, LVec{0, -1, 20}})
+	{
+		BotLadder L; L.Start(0, a, dest);
+		const LVec feet{0.35f*dest.x, 0.35f*dest.y, 10};
+		L.Update(At(0,feet.x,feet.y,feet.z));
+		assert(L.GrabLook(feet,.9f).x==0 && L.GrabLook(feet,.9f).y==0);
+		const LVec aim=L.GrabLook(feet,1.1f);
+		assert((aim.x-feet.x)*dest.x+(aim.y-feet.y)*dest.y>1.f);
+		assert(!L.Update(At(1.1f,feet.x,feet.y,feet.z)).grab);
+		assert(L.Update(At(3.2f,feet.x,feet.y,feet.z)).fail==LadderFail::NoGrab);
+	}
+	{
+		BotLadder L; L.Start(0,a,{0,0,20});
+		L.Update(At(0,.35f,0,10));
+		assert(L.GrabLook({.35f,0,10},2).x==0);
 	}
 	// 3. Grab -> Climb; the bot keeps forward into the ladder, no sideways steer, no exit request.
 	{
