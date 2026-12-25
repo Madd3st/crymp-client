@@ -50,6 +50,8 @@ jobs:
           & ./Tools/Test-PSDamage.ps1
           & python Tests/test_bot_shore_episodes.py
           if ($LASTEXITCODE) { throw "Shore episode diagnostics failed" }
+          & python Tests/test_bot_order_report.py
+          if ($LASTEXITCODE) { throw "Order report failed" }
           & python Tests/test_bot_ps_respawn_caller.py
           if ($LASTEXITCODE) { throw "PS respawn caller failed" }
           & python Tests/test_bot_brain_modules.py
@@ -58,7 +60,7 @@ jobs:
           # (BotAimControl, BotProfile, ...) stay in Codex's full build.
           $tests = @('BotBoatDriver','BotModePlan','BotTeamPlan','BotUpgradeGate','BotWeaponGoal','BotDecisionCommit','BotAuditFixes','BotProbeRunner','BotSniperReach','BotPSCapture','BotPSBuy','BotDoorPath','BotFireLane','BotLootClaim','BotGameMode','BotAimInterp','BotNetCompat','BotGoalArbiter','BotLookPolicy','BotWeaponRank','BotPerception','BotAimModel','BotSuitPolicy','BotWaterPolicy','BotCaptureArea',
                      'BotWeaponHandling','BotVantage','BotTactics','BotTraits','BotConfig','BotMoveTrace','BotMoveTraceEligibility','BotRemovalPolicy','BotRoamFallback',
-                     'BotReplicaSmooth','BotJumpLink','BotLadder','BotNavMeshCore','BotNavMeshWater','BotCorners','BotDifficulty','BotThreatScan','BotLog','BotUnstick','BotVehicleTarget','BotTeamOrders','BotLadderBan','BotSubSwim','BotPsHold','BotTrapWatchdog')
+                     'BotReplicaSmooth','BotJumpLink','BotLadder','BotNavMeshCore','BotNavMeshWater','BotCorners','BotDifficulty','BotThreatScan','BotLog','BotUnstick','BotVehicleTarget','BotTeamOrders','BotStickyOrders','BotLadderBan','BotSubSwim','BotPsHold','BotTrapWatchdog')
           $failed = @()
           foreach ($t in $tests) {
             $src = "Tests/${t}Tests.cpp"

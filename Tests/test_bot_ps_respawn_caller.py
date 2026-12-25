@@ -9,6 +9,7 @@ commander = src[src.index('TeamPlanConfig PlanConfig('):src.index('bool PSReserv
 
 mock = r"""
 #include "CryGame/Bots/BotTeamOrders.h"
+#include "CryGame/Bots/BotStickyOrders.h"
 #include "CryGame/Bots/BotPSCapture.h"
 #include <cstdio>
 #include <map>
@@ -17,7 +18,8 @@ mock = r"""
 #define WB_LOG(...) ((void)0)
 namespace WarsBots {
 namespace {
-struct Vec3 { unsigned id; };
+struct Vec3 { unsigned id = 0; Vec3(unsigned i = 0) : id(i) {} Vec3(float, float, float) {}
+    Vec3 operator-(const Vec3&) const { return {}; } float GetLength() const { return 0; } };
 using EntityId = unsigned;
 unsigned insideMask = 0;
 bool handover = false;
@@ -66,7 +68,8 @@ struct Clock {
     float now = 296.20f;
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
-struct BotConfig { int psHold = 1; static BotConfig Get() { return {}; } };
+int sticky = 0;
+struct BotConfig { int psHold = 1, psSticky = sticky; static BotConfig Get() { return {}; } };
 int snapshots;
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;
@@ -171,7 +174,7 @@ int run() {
     return 0;
 }
 }
-int main() { return WarsBots::run(); }
+int main() { if (int bad = WarsBots::run()) return bad; WarsBots::sticky = 1; WarsBots::handover = false; return WarsBots::run(); }
 """
 
 out = ROOT / 'units'

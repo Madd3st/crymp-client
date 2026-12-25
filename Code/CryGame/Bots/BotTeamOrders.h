@@ -52,6 +52,7 @@ struct TeamOrder
 	const char* reason = "start";
 	float since = 0.f;        // time this task was given (the 20 s quiet-change rule)
 	bool reserve = false;    // rally at team spawn when only the prototype is free
+	float begun = 0.f;       // wb_bot_ps_sticky: first given to this pair; a respawn renews `since`, not this
 };
 
 inline bool ReserveTravel(const TeamOrder& o, float dx, float dy, float dz)
@@ -101,6 +102,7 @@ struct TeamPlanConfig
 	bool d059 = false;         // wb_bot_ps_hold 1: D-059 defender budget; false = stage 1 (D-054) exactly as before
 	int maxDefenders = 2;      // D-059 (owner 09.11): no neutral point left -> at most 2 defenders per team (prototype apart)
 	float releaseAfter = 45.f; // D-059: a point with no enemy within 40 m for 45 s loses its defender, who attacks
+	float giveUp = 240.f;      // wb_bot_ps_sticky: a pair that has not taken its target by then may try another free one
 	bool teamHasTac = false;   // D-059: the team has had a TACGun (native inventory, sticky for the level; engine side)
 };
 
@@ -148,6 +150,53 @@ inline std::vector<TeamTarget> FreeTargets(const std::vector<TeamTarget>& target
 	return out;
 }
 
+// Own reachable points in the order they deserve a defender.
+inline std::vector<TeamTarget> OwnedTargets(const std::vector<TeamTarget>& targets, int team)
+{
+	using TeamOrdersDetail::DefenceRank;
+	std::vector<TeamTarget> owned;
+	for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == team && t.reachable) owned.push_back(t);
+	std::sort(owned.begin(), owned.end(), [](const TeamTarget& a, const TeamTarget& b)
+	{
+		const int ra = DefenceRank(a.kind), rb = DefenceRank(b.kind);
+		if (ra != rb) return ra < rb;
+		if (a.kind == PsKind::Energy && a.path != b.path) return a.path > b.path; // far from the base = near the enemy
+		if (a.path != b.path) return a.path < b.path;
+		return a.id < b.id;
+	});
+	return owned;
+}
+
+// Points that get a defender under D-059; `mandatory` is the taken prototype. The pointers point into `owned`.
+inline std::vector<const TeamTarget*> D059Guards(const std::vector<TeamTarget>& targets, const std::vector<TeamTarget>& owned,
+	int n, bool noFree, const TeamPlanConfig& cfg, const TeamTarget*& mandatory)
+{
+	std::vector<const TeamTarget*> guard;
+	// D-059 (owner 09.11, wb_bot_ps_hold 1): while any neutral point is on the map (reachable or not - Codex: the
+	// unreachable 344 still counts), a taken point keeps no defender (capture and go on); with no neutral point left
+	// at most `maxDefenders` per team, only on points an enemy came within 40 m of in the last `releaseAfter` s.
+	// Exception: the taken prototype keeps one defender from `prototypeFrom` bots until the team has TAC, outside
+	// the limit. With free targets one pair attacks; everybody else attacks or roams (below), never an extra hold.
+	bool neutralLeft = false;
+	for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == 0) neutralLeft = true;
+	if (n >= cfg.prototypeFrom && !cfg.teamHasTac)
+		for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { mandatory = &t; guard.push_back(&t); break; }
+	const int protoGuards = int(guard.size());
+	if (n >= cfg.defendFrom && !neutralLeft)
+	{
+		const int cap = noFree ? cfg.maxDefenders : std::max(0, std::min(cfg.maxDefenders, n - 2 - protoGuards));
+		int count = 0;
+		for (const TeamTarget& t : owned)
+		{
+			if (count >= cap) break;
+			if (protoGuards && t.id == guard[0]->id) continue;
+			if (t.quiet >= cfg.releaseAfter) continue;   // no enemy near for 45 s: no defender, the bot attacks
+			guard.push_back(&t); ++count;
+		}
+	}
+	return guard;
+}
+
 // Pairs from bots sorted by skill (count first, then skill): first with last; with an odd count the middle bot joins
 // the pair with the lowest skill sum. Skill never changes a pair size. Input order does not matter.
 inline std::vector<std::vector<TeamBot>> MakePairs(std::vector<TeamBot> bots)
@@ -187,16 +236,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 	// Codex #35 BLOCK: the prototype is the only free target - one pair there, the extra pairs hold the spawn as a reserve
 	// (reason=reserve; own points keep their single D-054 defender), never a second pair on the prototype (D-057).
 	const bool reserveOnly = !freeT.empty() && freeT[extra].kind == PsKind::Prototype;
-	std::vector<TeamTarget> owned;
-	for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == team && t.reachable) owned.push_back(t);
-	std::sort(owned.begin(), owned.end(), [](const TeamTarget& a, const TeamTarget& b)
-	{
-		const int ra = DefenceRank(a.kind), rb = DefenceRank(b.kind);
-		if (ra != rb) return ra < rb;
-		if (a.kind == PsKind::Energy && a.path != b.path) return a.path > b.path; // far from the base = near the enemy
-		if (a.path != b.path) return a.path < b.path;
-		return a.id < b.id;
-	});
+	const std::vector<TeamTarget> owned = OwnedTargets(targets, team);
 
 	std::vector<TeamBot> pool(bots);
 	auto take = [&pool](size_t i) { TeamBot b = pool[i]; pool.erase(pool.begin() + std::ptrdiff_t(i)); return b; };
@@ -228,28 +268,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 	}
 	else
 	{
-		// D-059 (owner 09.11, wb_bot_ps_hold 1): while any neutral point is on the map (reachable or not - Codex: the
-		// unreachable 344 still counts), a taken point keeps no defender (capture and go on); with no neutral point left
-		// at most `maxDefenders` per team, only on points an enemy came within 40 m of in the last `releaseAfter` s.
-		// Exception: the taken prototype keeps one defender from `prototypeFrom` bots until the team has TAC, outside
-		// the limit. With free targets one pair attacks; everybody else attacks or roams (below), never an extra hold.
-		bool neutralLeft = false;
-		for (const TeamTarget& t : targets) if (t.kind != PsKind::Spawn && t.owner == 0) neutralLeft = true;
-		if (!pool.empty() && n >= cfg.prototypeFrom && !cfg.teamHasTac)
-			for (const TeamTarget& t : owned) if (t.kind == PsKind::Prototype) { mandatory = &t; guard.push_back(&t); break; }
-		const int protoGuards = int(guard.size());
-		if (!pool.empty() && n >= cfg.defendFrom && !neutralLeft)
-		{
-			const int cap = freeT.empty() ? cfg.maxDefenders : std::max(0, std::min(cfg.maxDefenders, n - 2 - protoGuards));
-			int count = 0;
-			for (const TeamTarget& t : owned)
-			{
-				if (count >= cap) break;
-				if (protoGuards && t.id == guard[0]->id) continue;
-				if (t.quiet >= cfg.releaseAfter) continue;   // no enemy near for 45 s: no defender, the bot attacks
-				guard.push_back(&t); ++count;
-			}
-		}
+		guard = D059Guards(targets, owned, n, freeT.empty(), cfg, mandatory);
 	}
 	auto released = [&](int id)
 	{

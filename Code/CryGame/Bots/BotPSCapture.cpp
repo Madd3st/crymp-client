@@ -13,6 +13,7 @@
 #include "CryGame/Bots/BotLog.h"
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotTeamOrders.h"
+#include "CryGame/Bots/BotStickyOrders.h"
 #include "CryGame/Bots/BotManager.h"
 #include "CryGame/Bots/BotInstance.h"
 #include "CryGame/Actors/Actor.h"
@@ -466,6 +467,31 @@ bool InsideCapturedPrototype(CActor& actor, int team, const TeamOrder* previous,
 	return false;
 }
 
+// wb_bot_ps_sticky: how far a bot is from a target. No path query: straight to the nearest known place (own base or any
+// point), then the cached walk from there. Unknown bot or no cached walk: huge, the planner falls back to TeamTarget::path.
+float TravelCost(const Commander& c, int team, const std::vector<PsCapturePoint>& points, const std::map<unsigned, Vec3>& where,
+	unsigned bot, int target)
+{
+	const auto pos = where.find(bot);
+	if (pos == where.end()) return 1e9f;
+	float best = 1e9f, nearest = 1e9f;
+	auto from = [&](const Vec3& anchor, float walk)
+	{
+		const float d = (anchor - pos->second).GetLength();
+		if (d < nearest) { nearest = d; best = d + walk; }
+	};
+	const auto base = c.fromBase[team].find(target);
+	if (c.baseFound[team] && base != c.fromBase[team].end()) from(c.basePos[team], base->second);
+	for (const PsCapturePoint& p : points)
+	{
+		if (!p.hasDestination) continue;
+		const auto walk = c.between.find(std::make_pair(p.id, target));
+		if (p.id == target) from(Vec3(p.x, p.y, p.z), 0.f);
+		else if (walk != c.between.end()) from(Vec3(p.x, p.y, p.z), walk->second);
+	}
+	return best;
+}
+
 bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 {
 	ILevel* level = g_pGame->GetIGameFramework()->GetILevelSystem()->GetCurrentLevel();
@@ -558,7 +584,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			targets.push_back(t);
 		}
 		// the team's bots: AI running, alive or waiting for the respawn; respawn and roster events
-		std::vector<TeamBot> bots; std::set<unsigned> roster;
+		std::vector<TeamBot> bots; std::set<unsigned> roster; std::map<unsigned, Vec3> where;
 		g_pGame->GetBotManager().ForEachBot([&](const BotInstance& inst)
 		{
 			CActor* a = inst.GetActor();
@@ -575,6 +601,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
 			if (psHold && isAlive && !respawned && !tr.tac)
 				b.insidePrototype = InsideCapturedPrototype(*a, team, TeamOrdersDetail::FindPrev(tr.orders, id), points);
+			if (isAlive) where[id] = a->GetEntity()->GetWorldPos();
 			bots.push_back(b);
 		});
 		bool anyRespawn = false; for (const TeamBot& b : bots) anyRespawn |= b.respawned;
@@ -583,7 +610,10 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		for (auto h = tr.holdPos.begin(); h != tr.holdPos.end();) h = roster.count(h->first) ? std::next(h) : tr.holdPos.erase(h);
 		if (now < tr.nextPlan && tr.pending == TeamEvent::None && !anyRespawn) continue;
 		tr.nextPlan = now + 5.f;
-		std::vector<TeamOrder> next = PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));
+		std::vector<TeamOrder> next = psHold && BotConfig::Get().psSticky == 1
+			? PlanStickyOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold),
+				[&](unsigned bot, int target) { return TravelCost(c, team, points, where, bot, target); })
+			: PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));
 		for (const TeamOrder& o : next)
 		{
 			if (o.since != now) continue;   // unchanged task: no line

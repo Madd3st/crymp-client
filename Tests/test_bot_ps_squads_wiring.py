@@ -49,6 +49,8 @@ check('PS ORDER cache with time', re.search(r'PS ORDER cache targets=%d .* ms=%\
 check('PS OWN fields', re.search(r'PS OWN team=%d target=%d kind=%s owned=%\.0f lost=%d recaptured=%d', cap))
 check('PS FIGHT over (combat-over definition)', 'PS FIGHT over' in sq and 'CombatOver(' in sq)
 check('owner 08.11: no energy gate for the prototype', 'TeamEnergy' not in cap and 'prototypeFrom = 4' in orders)
+check('sticky orders: default OFF, bound, only together with ps_hold', 'int psSticky=0;' in cfg_h and '{"wb_bot_ps_sticky",&BotConfig::psSticky,' in cfg_c
+      and 'psHold && BotConfig::Get().psSticky == 1' in cap)
 check('path cache built once, not per plan', cap.count('BuildCache(c, *mesh, points, rules);') == 1)
 
 # D-059 (owner 09.11): defenders only when no neutral point is left, at most 2, released after 45 s without an enemy
