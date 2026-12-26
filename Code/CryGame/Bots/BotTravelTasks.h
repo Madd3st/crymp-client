@@ -87,5 +87,6 @@ public:
         return {approach.via,true,found};
     }
     int Order() const { return approach.order; }
+    const NavCostPoint* ReturnCost(int id, float now) const { return approach.ReturnCost(id,now); }
 };
 }

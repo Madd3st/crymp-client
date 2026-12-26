@@ -1,6 +1,7 @@
 #include "PortIncludes.h"
 #include "CryGame/Bots/BotLog.h"
 #include "CryGame/Bots/BotCombat.h"
+#include "CryGame/Bots/BotPsHold.h"
 #include "CryGame/Bots/BotAuditFixes.h"
 #include "CryGame/Bots/BotWeapons.h"
 #include "CryGame/Bots/BotFireControl.h"
@@ -220,7 +221,7 @@ bool BotCombat::Observe(CActor& actor, IActor& target, float now, bool verbose)
 	return m_visible;
 }
 
-IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
+IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contested)
 {
 	auto* actors = g_pGame->GetIGameFramework()->GetIActorSystem();
 	IActor* old = actors->GetActor(m_target);
@@ -242,7 +243,8 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
 		}
 		m_dmgLastHp=hp;
 	}
-	const bool remembered=oldValid && now-m_lastSeen<=3.0f && (m_lastPosition-origin).GetLengthSquared()<sight2;
+	const float lastDistance2=(m_lastPosition-origin).GetLengthSquared();
+	const bool remembered=oldValid && lastDistance2<sight2 && SearchLastContact(contested,now-m_lastSeen,lastDistance2);
 	// Same scan cadence/range and LOS rules at every skill. Hidden targets only use cached memory.
 	if (remembered && now<m_nextScan) return old;
 	m_nextScan=now+0.6f;

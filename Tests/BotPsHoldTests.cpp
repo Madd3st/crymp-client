@@ -19,6 +19,13 @@ int main()
     CHECK(CaptureAdvance(true, 9.171f, -.268f, .036f));
     CHECK(!CaptureAdvance(true, .147f, -.98f, .033f));
     CHECK(!CaptureAdvance(false, -8.764f, 4.161f, .032f));
+    // Shore #11 returned to capture after ~3 s even though the last contact was still across the room.
+    CHECK(SearchLastContact(true,3.1f,8.6f*8.6f));
+    CHECK(!SearchLastContact(false,3.1f,8.6f*8.6f));
+    CHECK(!SearchLastContact(true,3.1f,1.f));
+    CHECK(!SearchLastContact(true,3.1f,30.f*30.f));
+    CHECK(!SearchLastContact(true,5.1f,64.f));
+    CHECK(SearchLastContact(false,2.f,64.f));
 	const HoldConfig cfg;
 	const HoldApproach east = MakeApproach(0, 0, 200, 0);   // enemy to +x
 	CHECK(east.valid && std::fabs(east.x - 1.f) < 1e-5f);

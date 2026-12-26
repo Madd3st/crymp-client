@@ -256,7 +256,8 @@ void BotBrain::Update(BotInstance& bot, float dt)
     const int& qaWeapon=BotConfig::Get().qaSocomOnly;
     const bool socomQA=qaWeapon==1 && bot.CanRunLocalIA();
     if(UpdateWeaponSeek(actor,decisionTime,socomQA))return;
-	IActor* enemy = m_combat.FindEnemy(actor, m_now, m_verbose);
+	const bool contested = m_psTarget && BotConfig::Get().psHold==1 && PSBothTeamsInside(m_psTarget);
+	IActor* enemy = m_combat.FindEnemy(actor, m_now, m_verbose, contested);
 	// DS-044 #1 (wb_bot_first_primary): a spawn pistol is not a plan. Go to a rifle before roam/fight unless an enemy
 	// is within 10 m; the candidate is scored by navmesh walk length, not straight distance (UpdateUpgrade pathCost).
 	{

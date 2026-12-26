@@ -259,6 +259,32 @@ int main(int argc, char** argv)
         CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
         CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
     }
+    // 62c2b032 #12, t=671.27: after the lateral leg the next path crossed the failed slope again.
+    {
+        const float pit[]={2111.6f,1389.3f,111.f}, goal[]={2082.12f,1284.04f,124.46f};
+        const float via[]={2131.2f,1377.6f,107.9f}, reached[]={2131.30f,1379.06f,107.65f};
+        OrderProgress order;
+        order.Travel(316,671.27f,pit);
+        order.BeginRetry(671.27f);
+        order.StartDetour(pit,via);
+        for(float t=672;t<676;t+=1.f) CHECK(order.Travel(316,t,pit));
+        CHECK(!order.ReturnCost(316,675.f));
+        CHECK(!order.Travel(316,675.56f,reached));
+        NavCostContext cost;
+        cost.botSeed=12u*2654435761u;
+        cost.points=order.ReturnCost(316,675.56f);
+        CHECK(cost.points);
+        cost.pointCount=cost.points ? 1 : 0;
+        m.SetCostContext(&cost);
+        std::vector<float> path;
+        CHECK(m.FindPath(reached,goal,path));
+        m.SetCostContext(nullptr);
+        CHECK(!path.empty() && std::hypot(path[0]-pit[0],path[1]-pit[1])>16.f);
+        CHECK(!order.ReturnCost(211,675.56f));
+        CHECK(!order.ReturnCost(316,692.f));
+        order.Travel(316,678.f,reached);
+        CHECK(!order.ReturnCost(316,678.f));
+    }
     // a8bb3853 #14: movement control ended at 376.18. Momentum took the bot
     // inside 1 m at 376.51, then it returned to the same disconnected patch.
     {

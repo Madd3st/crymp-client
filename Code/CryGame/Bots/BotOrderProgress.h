@@ -16,6 +16,14 @@ struct OrderProgress
     bool right = false;
     bool uphill = false;
     float lastCorner[3] = {};
+    NavCostPoint failedApproach;
+    bool reachedVia = false;
+
+    // On the return leg prefer another corridor. Never forbid the only path.
+    const NavCostPoint* ReturnCost(int id, float now) const
+    {
+        return reachedVia && id == order && now == tick && now < retryAt ? &failedApproach : nullptr;
+    }
 
     bool Travel(int id, float now, const float* p)
     {
@@ -45,7 +53,7 @@ struct OrderProgress
         }
         if (until <= 0) return false;
         const float remaining=std::hypot(p[0]-via[0],p[1]-via[1]);
-        if (remaining < 2.f) until = 0;
+        if (remaining < 2.f) { until = 0; reachedVia = true; }
         else if (now >= until)
         {
             // One grace period for net progress, still inside the 20s retry cooldown.
@@ -86,6 +94,7 @@ struct OrderProgress
 
     bool BeginRetry(float now)
     {
+        reachedVia = false;
         failures = 0;
         localSince = -1;
         retryAt = now + 20.f;
@@ -95,6 +104,8 @@ struct OrderProgress
 
     void StartDetour(const float* p, const float* v)
     {
+        reachedVia = false;
+        failedApproach = NavCostPoint{{p[0],p[1],p[2]},16.f,8.f};
         via[0]=v[0]; via[1]=v[1]; via[2]=v[2];
         initialDistance=std::hypot(p[0]-via[0],p[1]-via[1]);
         until=tick+12.f;

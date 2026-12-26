@@ -114,18 +114,16 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 			// Preserve any ally costs and keep the borrowed storage alive for this query.
 			const NavCostPoint* shore = layered && squadTarget && BotConfig::Get().subExit==1
 				? m_travel.ShoreCost(m_now,squadTarget,a) : nullptr;
+			const NavCostPoint* slope = layered && squadTarget ? m_travel.ReturnCost(squadTarget,m_now) : nullptr;
 			std::vector<NavCostPoint> combined;
-			if (shore)
+			if (shore || slope)
 			{
-				if (cost.pointCount)
-				{
-					combined.reserve(cost.pointCount+1);
-					combined.assign(cost.points,cost.points+cost.pointCount);
-					combined.push_back(*shore);
-					cost.points=combined.data();
-				}
-				else cost.points=shore;
-				++cost.pointCount;
+				combined.reserve(cost.pointCount+2);
+				if (cost.pointCount) combined.assign(cost.points,cost.points+cost.pointCount);
+				if (shore) combined.push_back(*shore);
+				if (slope) combined.push_back(*slope);
+				cost.points=combined.data();
+				cost.pointCount=int(combined.size());
 			}
 			if (layered || avoid) mesh->SetCostContext(&cost);
 			const bool tracing=BotConfig::Get().pathTrace==1;
@@ -139,10 +137,10 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 			if (!found && allowRetry && !retry && !std::strcmp(why,"search_exhausted"))
 				m_trafficRetry.Arm(m_now,mesh->TopologyVersion(),waterStart);
 			if (tracing)
-				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d shoreRetry=%d",
+				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d shoreRetry=%d slopeRetry=%d",
 					m_number,m_actorId,m_psTarget,feet.x,feet.y,feet.z,goal.x,goal.y,goal.z,
 					(goal-m_pathGoal).GetLengthSquared()>16.f?"goal":m_nextRepath<=0.f?"reset":m_path.empty()?"retry":"refresh",
-					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry),int(shore!=nullptr));
+					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry),int(shore!=nullptr),int(slope!=nullptr));
 			if (!found) m_pathLinks.clear();
 			m_meshPathActive = found;
 			m_path.clear();

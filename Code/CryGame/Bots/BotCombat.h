@@ -20,7 +20,7 @@ public:
 	float LastBurstRequest() const { return m_lastBurstRequest; }
 	float SelectedAt() const { return m_selectedAt; }
 	int VisibleEnemies() const { return m_visibleEnemies; }
-	IActor* FindEnemy(CActor& actor, float now, bool verbose = false);
+	IActor* FindEnemy(CActor& actor, float now, bool verbose = false, bool contested = false);
 	static Vec3 AimPoint(IActor& target);
 	static bool CanSee(CActor& actor, IActor& target);
 	bool Attack(CActor& actor, IActor& target, float now, bool verbose);

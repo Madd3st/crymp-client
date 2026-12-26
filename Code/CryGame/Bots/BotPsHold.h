@@ -229,4 +229,10 @@ struct HoldTimer
 	}
 };
 
+// Allow a short sweep to the last observed position during a contest.
+// Stop on arrival or at the existing five-second end-of-combat boundary.
+inline bool SearchLastContact(bool contested, float age, float distanceSquared)
+{
+    return age <= 3.f || (contested && age < 5.f && distanceSquared > 4.f && distanceSquared <= 400.f);
+}
 } // namespace WarsBots
