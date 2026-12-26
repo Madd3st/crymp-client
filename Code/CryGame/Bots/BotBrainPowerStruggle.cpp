@@ -139,23 +139,54 @@ bool BotBrain::DriveRide(CPlayer& actor)
         return false;
     }
     auto* seat=v->GetSeatForPassenger(actor.GetEntityId());
-    if (!seat || !seat->IsDriver()) { m_ride={}; return false; }
+    if (!seat || seat->IsDriver()==bool(m_ride.driver)) { m_ride={}; return false; }
     const Vec3 pos=v->GetEntity()->GetWorldPos();
-    const float left=RideDistance({pos.x,pos.y,pos.z},m_ride.plan.end);
+    const float left=m_ride.Remaining({pos.x,pos.y,pos.z});
     if (!m_ride.boarded)
     {
         m_ride.Board(m_now,left);
-        WB_LOG(1,"[WarsBots] RIDE driving actor=%u vehicle=%u boat=%d remaining=%.1f",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left);
+        WB_LOG(1,"[WarsBots] RIDE %s actor=%u vehicle=%u boat=%d remaining=%.1f driver=%u bent=%d",m_ride.driver?"passenger":"driving",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left,m_ride.driver,int(m_ride.plan.bent));
     }
     CGameRules* rules=g_pGame->GetGameRules();
     const auto* order=rules ? PSTeamOrder(actor.GetEntityId(),rules->GetTeam(actor.GetEntityId()),*rules) : nullptr;
     const bool valid=BotConfig::Get().psVehicles==1 && order && !order->hold && order->target==m_ride.target && !v->IsDestroyed();
-    m_ride.Observe(m_now,left,valid);
     const float speed=v->GetStatus().vel.GetLength();
+    if (m_ride.driver)
+    {
+        // Only the driver issues movement requests. Passengers follow the actual
+        // driver's state, even if a different player takes over this vehicle.
+        bool continuing=false;
+        g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+            const auto& ride=b.Brain().m_ride;
+            if (b.GetActor() && b.GetActor()->GetEntityId()==m_ride.driver && b.GetActor()->GetHealth()>0 &&
+                ride.vehicle==m_ride.vehicle && !ride.stopping && !ride.driver && b.GetActor()->GetLinkedVehicle()==v)
+                continuing=true;
+        });
+        if (!valid || !continuing) m_ride.stopping=true;
+        if (m_ride.CanExit(m_now,speed))
+        {
+            m_ride.arrived=valid && left<=8.f;
+            m_ride.nextExit=m_now+1.f;
+            m_ride.exitRequested |= seat->Exit(false,false);
+        }
+        return true;
+    }
+    if (valid && m_now-m_ride.since<2.5f)
+    {
+        bool waiting=false;
+        g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+            const auto& ride=b.Brain().m_ride;
+            if (ride.driver==actor.GetEntityId() && ride.vehicle==m_ride.vehicle && !ride.boarded &&
+                b.GetActor() && b.GetActor()->GetHealth()>0) waiting=true;
+        });
+        if (waiting) { DriveTo(*v,m_ride.plan.end,0.f); return true; }
+    }
+    m_ride.Observe(m_now,left,valid);
     if (!m_ride.stopping)
     {
-        const float desired=left<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
-        RidePoint aim=m_ride.plan.end;
+        const bool turning=m_ride.plan.bent && !m_ride.passedTurn;
+        RidePoint aim=turning ? m_ride.plan.turn : m_ride.plan.end;
+        const float desired=RideDistance({pos.x,pos.y,pos.z},aim)<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
         Vec3 heading(aim[0]-pos.x,aim[1]-pos.y,0.f);
         heading.NormalizeSafe(FORWARD_DIRECTION);
         const Vec3 side(-heading.y,heading.x,0.f);
@@ -176,7 +207,8 @@ bool BotBrain::DriveRide(CPlayer& actor)
             blocked=true;
             auto* mesh=CurrentNavMesh();
             const float from[]={pos.x,pos.y,pos.z};
-            for (float shift : {5.f,-5.f})
+            const float preferred=m_now<m_ride.keepSideUntil && m_ride.side<0 ? -5.f : 5.f;
+            for (float shift : {preferred,-preferred})
             {
                 const Vec3 delta=heading*9.f+side*shift;
                 const float q[]={pos.x+delta.x,pos.y+delta.y,pos.z};
@@ -184,10 +216,12 @@ bool BotBrain::DriveRide(CPlayer& actor)
                 if (!mesh || !mesh->Project(q,via.data(),0.8f,2.f,2.f) ||
                     !mesh->RayClear(from,via.data()) || !clear(delta)) continue;
                 if (gEnv->p3DEngine && via[2]<gEnv->p3DEngine->GetWaterLevel()+0.25f) continue;
+                m_ride.side=shift>0.f ? 1 : -1;
+                m_ride.keepSideUntil=m_now+2.f;
                 aim=via; blocked=false; break;
             }
         }
-        if (DriveTo(*v,aim,blocked ? 0.f : aim!=m_ride.plan.end ? 4.f : desired) || m_now-m_ride.since<3.f) return true;
+        if (DriveTo(*v,aim,blocked ? 0.f : (m_now<m_ride.keepSideUntil ? 4.f : desired)) || m_now-m_ride.since<3.f) return true;
         m_ride.stopping=true;
     }
     DriveTo(*v,m_ride.plan.end,0.f);
@@ -210,6 +244,30 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     const EntityId id=actor.GetEntityId();
     auto* vehicles=g_pGame->GetIGameFramework()->GetIVehicleSystem();
     if (!vehicles) return false;
+    // A nearby teammate on the same assignment can share an existing ride.
+    if (!m_ride.vehicle && m_now>=m_nextVehicle)
+    {
+        g_pGame->GetBotManager().ForEachBot([&](const BotInstance& other){
+            const auto& brain=other.Brain();
+            const auto& ride=brain.m_ride;
+            if (m_ride.vehicle || !ride.CanShare(point.id,brain.m_now)) return;
+            CActor* driver=other.GetActor();
+            if (!driver || driver->GetHealth()<=0 || driver->GetEntityId()==id ||
+                rules.GetTeam(driver->GetEntityId())!=rules.GetTeam(id)) return;
+            IVehicle* car=vehicles->GetVehicle(ride.vehicle);
+            if (!car || car->IsDestroyed() || car->GetStatus().vel.GetLength()>1.f ||
+                (car->GetEntity()->GetWorldPos()-pos).GetLength()>12.f ||
+                (ride.plan.boat && !m_blackboard.swimming)) return;
+            for (unsigned i=2;i<=car->GetSeatCount();++i)
+            {
+                auto* s=car->GetSeatById(i);
+                if (!s || s->IsDriver() || s->IsLocked() || s->GetPassenger()) continue;
+                m_ride.Begin(ride.vehicle,point.id,ride.plan,m_now);
+                m_ride.driver=driver->GetEntityId();
+                break;
+            }
+        });
+    }
     if (!m_ride.vehicle)
     {
         if (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f) return false;
@@ -253,7 +311,24 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     }
     IVehicle* v=vehicles->GetVehicle(m_ride.vehicle);
     auto* seat=v ? v->GetSeatById(1) : nullptr;
-    if (seat && seat->IsDriver() && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
+    if (m_ride.driver && v)
+    {
+        const bool driving=seat && seat->GetPassenger()==m_ride.driver;
+        seat=nullptr;
+        if (v->GetStatus().vel.GetLength()<1.f)
+            for (unsigned i=2;i<=v->GetSeatCount();++i)
+            {
+                auto* s=v->GetSeatById(i);
+                if (s && !s->IsDriver() && !s->IsLocked() && !s->GetPassenger()) { seat=s; break; }
+            }
+        if (seat && !driving && (v->GetEntity()->GetWorldPos()-pos).GetLength()<4.5f &&
+            m_now-m_ride.since<3.f && m_ride.target==point.id)
+        {
+            WBI(move,false); ExecuteIntent(actor,dt); return true;
+        }
+        if (!driving && m_now-m_ride.since>=3.f) seat=nullptr;
+    }
+    if (seat && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
         m_ride.target==point.id && m_ride.Approach(m_now,RideDistance(feet,m_ride.plan.board)))
     {
         const Vec3 p=v->GetEntity()->GetWorldPos();
