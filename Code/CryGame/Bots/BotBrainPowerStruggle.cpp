@@ -256,7 +256,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 rules.GetTeam(driver->GetEntityId())!=rules.GetTeam(id)) return;
             IVehicle* car=vehicles->GetVehicle(ride.vehicle);
             if (!car || car->IsDestroyed() || car->GetStatus().vel.GetLength()>1.f ||
-                !ride.CanMeet((driver->GetEntity()->GetWorldPos()-pos).GetLength(),
+                !ride.CanMeet((driver->GetEntity()->GetWorldPos()-car->GetEntity()->GetWorldPos()).GetLength(),
                     (car->GetEntity()->GetWorldPos()-pos).GetLength(),brain.m_now) ||
                 (ride.plan.boat && !m_blackboard.swimming)) return;
             for (unsigned i=2;i<=car->GetSeatCount();++i)

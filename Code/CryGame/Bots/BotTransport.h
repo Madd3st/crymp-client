@@ -116,11 +116,11 @@ struct RideState
         }
         return RideDistance(pos,plan.end);
     }
-    bool CanMeet(float toDriver,float toSeat,float now) const
+    bool CanMeet(float driverToSeat,float toSeat,float now) const
     {
         if (toSeat<=12.f) return true;
-        // Walk together from the same spawn. The driver's approach is not a wait at the wheel.
-        return !boarded && toDriver<=6.f && toSeat<=36.f && now-since<2.5f;
+        // Estimate arrival skew at 5 m/s within the driver's 2.5 s wait budget.
+        return !boarded && toSeat<=36.f && toSeat<=driverToSeat+12.5f && now-since<2.5f;
     }
     bool CanShare(int order,float now) const
     {

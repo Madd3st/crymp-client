@@ -43,11 +43,14 @@ int main(int argc, char** argv)
         CHECK(!ride.Approach(22.f,4.f));
         CHECK(!PlanRide(m,car,car,energy,false,99.5f,deep,-1.f,-1.f).saving);
         // Shore at 63.07: bots #3 and #15 were 1.75 m apart, both ~20 m from the car.
-        CHECK(ride.CanMeet(1.75f,20.f,1.f));
-        CHECK(!ride.CanMeet(15.f,20.f,1.f));
-        CHECK(!ride.CanMeet(1.75f,20.f,5.f));
+        CHECK(ride.CanMeet(20.f,20.f,1.f));
+        CHECK(ride.CanMeet(31.f,30.f,1.f));
+        CHECK(ride.CanMeet(18.f,30.5f,1.f));
+        CHECK(!ride.CanMeet(18.f,31.f,1.f));
+        CHECK(!ride.CanMeet(40.f,37.f,1.f));
+        CHECK(!ride.CanMeet(20.f,20.f,5.f));
         ride.Board(2.f,100.f);
-        CHECK(!ride.CanMeet(1.75f,20.f,2.f));
+        CHECK(!ride.CanMeet(20.f,20.f,2.f));
         CHECK(ride.CanShare(344,3.f) && !ride.CanShare(211,3.f));
         CHECK(!ride.CanShare(344,5.f));
         auto passenger=ride;
