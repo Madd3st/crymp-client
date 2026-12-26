@@ -2,7 +2,7 @@
 // every captured point shifted everybody: 45 % of 5137 capture orders in 29 Shore runs were cancelled by "rebalance" after
 // a median walk of 150 m, 28 % arrived. Here an order ends only for a reason of its own:
 //   taken / lost / unreachable target, prototype guard duty, two pairs on one point while another is open,
-//   or cfg.giveUp seconds without taking it. The owner rules (D-057, D-059, sole-prototype reserve) are unchanged.
+//   or cfg.giveUp seconds without taking it and nobody in the capture area. The owner rules (D-057, D-059, sole-prototype reserve) are unchanged.
 // Pure logic, no engine types. Tests/BotStickyOrdersTests.cpp.
 #pragma once
 #include "CryGame/Bots/BotTeamOrders.h"
@@ -66,7 +66,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 			if (!b.alive) return 9;
 			if (!p || p->target != g->id) return 4;
 			if (p->hold) return b.respawned ? 1 : 0;
-			return b.insidePrototype ? 2 : 3;
+			return b.insideCapture ? 2 : 3;
 		};
 		size_t best = pool.size();
 		for (size_t i = 0; i < pool.size(); ++i)
@@ -166,7 +166,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	}
 
 	// 4. At most one deliberate move per plan, of a whole living pair that has had its task for quietChange seconds.
-	struct Squad { int pair, target; float since, begun; std::vector<TeamBot> live; };
+	struct Squad { int pair, target; float since, begun; std::vector<TeamBot> live; bool inside = false; };
 	std::vector<Squad> squads;
 	for (const TeamOrder& o : out)
 	{
@@ -179,6 +179,12 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 		if (!s) { squads.push_back(Squad{o.pair, o.target, o.since, o.begun, {}}); s = &squads.back(); }
 		s->since = std::max(s->since, o.since); s->begun = std::min(s->begun, o.begun);
 		s->live.push_back(*bot);
+		// The timer measures order age, not capture progress. A contested area can take longer.
+		if (bot->insideCapture && !bot->respawned)
+		{
+			const TeamOrder* p = FindPrev(prev, o.bot);
+			if (p && p->target == o.target) s->inside = true;
+		}
 	}
 	const Squad* mover = nullptr; const TeamTarget* open = nullptr; const char* why = nullptr; float bestWalk = 0;
 	auto offer = [&](const Squad& s, const TeamTarget& t, const char* reason)
@@ -198,7 +204,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 				bool doubled = false;
 				for (const Squad& x : squads) doubled |= x.pair != s.pair && x.target == s.target;
 				if (doubled) offer(s, t, "spread");
-				else if (now - s.begun >= cfg.giveUp) offer(s, t, "stalled");
+				else if (!s.inside && now - s.begun >= cfg.giveUp) offer(s, t, "stalled");
 			}
 		}
 	if (mover)

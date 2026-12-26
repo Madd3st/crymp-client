@@ -39,7 +39,7 @@ struct TeamBot
 	int skill = 1;            // BotSkill: 0 beginner .. 3 elite
 	bool respawned = false;   // event: came back to life since the last plan
 	bool alive = true;        // false: dead, waiting for the respawn. It stays a member of the plan (audit 14.11 p. 2)
-	bool insidePrototype = false;  // physically in the native area of this bot's previous prototype capture order
+	bool insideCapture = false;  // in the native area of this bot's previous capture order
 };
 
 struct TeamOrder
@@ -352,7 +352,7 @@ inline std::vector<TeamOrder> PlanTeamOrders(const std::vector<TeamTarget>& targ
 			if (pa == 0) return FindPrev(prev, a.id)->since > FindPrev(prev, b.id)->since;
 			// A capture order can still be hundreds of metres away. Prefer the
 			// attacker who is already there, preserving the old tie order otherwise.
-			if (pa == 2) return a.insidePrototype && !b.insidePrototype;
+			if (pa == 2) return a.insideCapture && !b.insideCapture;
 			if (pa != 3) return false;
 			return a.skill != b.skill ? a.skill < b.skill : a.id < b.id;
 		});

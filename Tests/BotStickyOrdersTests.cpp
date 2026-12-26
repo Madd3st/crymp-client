@@ -174,11 +174,11 @@ int main()
 	{
 		At(t, 344).owner = 1;
 		unsigned in = 0; for (const TeamOrder& o : first) if (o.target == 344) in = o.bot;
-		auto b = bots; for (TeamBot& x : b) x.insidePrototype = x.id == in;
+		auto b = bots; for (TeamBot& x : b) x.insideCapture = x.id == in;
 		Orders a = PlanStickyOrders(t, b, 1, 30, TeamEvent::Captured, first, cfg, none);
 		CHECK(On(a, 344, true) == 1 && Of(a, in)->hold);
 		for (const TeamOrder& o : first) if (o.target != 344) CHECK(Same(&o, Of(a, o.bot)));
-		for (TeamBot& x : b) { x.insidePrototype = false; if (x.id == in) x.alive = false; }
+		for (TeamBot& x : b) { x.insideCapture = false; if (x.id == in) x.alive = false; }
 		a = PlanStickyOrders(t, b, 1, 40, TeamEvent::None, a, cfg, none);
 		unsigned sub = 0; for (const TeamOrder& o : a) if (o.hold && o.bot != in) sub = o.bot;
 		CHECK(sub && !std::strcmp(Of(a, sub)->reason, "guard"));

@@ -23,6 +23,7 @@ struct Vec3 { unsigned id = 0; Vec3(unsigned i = 0) : id(i) {} Vec3(float, float
 using EntityId = unsigned;
 unsigned insideMask = 0;
 bool handover = false;
+bool contest = false;
 unsigned areaId = 330;
 struct IEntityAreaProxy { bool IsPointWithin(Vec3 p) const { return (insideMask & (1u << p.id)) != 0; } } proxy;
 enum { ENTITY_PROXY_AREA };
@@ -76,8 +77,12 @@ void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     PsCapturePoint p; p.id = 579; p.hasDestination = true;
     out.push_back(p);
     if (handover) {
-        p.id = 344; p.areaId = areaId; p.ownerTeam = 1; p.kind = int(PsKind::Prototype);
+        p.id = 344; p.areaId = areaId; p.ownerTeam = contest ? 2 : 1; p.kind = int(PsKind::Prototype);
         out.push_back(p);
+        if (contest) {
+            p.id = 689; p.areaId = 0; p.ownerTeam = 0; p.kind = int(PsKind::Bunker);
+            out.push_back(p);
+        }
     }
 }
 """
@@ -85,6 +90,7 @@ stubs = r"""
 void BuildCache(Commander& c, NavMeshCore&, const std::vector<PsCapturePoint>&, CGameRules&) {
     c.cacheBuilt = true;
     c.fromBase[1][579] = 100.f;
+    if (contest) c.fromBase[1][344] = c.fromBase[1][689] = 150.f;
 }
 void HoldScan(Commander&, CGameRules&, float) {}
 void D059Scan(Commander&, CGameRules&, const std::vector<PsCapturePoint>&, float) {}
@@ -170,6 +176,43 @@ int run() {
         CHECK(guard && guard->hold && guard->target == 344);
         auto partner = PSTeamOrder(3-expected, 1, rules);
         CHECK(c.dead ? !partner : partner && !partner->hold && partner->target != 344);
+    }
+    // Shore: #4 entered 344 at 273.10, then the 240 s timeout pulled the pair off at 274.60.
+    if (sticky) {
+        contest = true;
+        struct Contest { unsigned mask; bool stay, missing = false, dead = false; };
+        const Contest scenarios[] = {
+            {second, true}, {first, true}, {0, false}, {bystander, false},
+            {second, false, true}, {second, false, false, true}
+        };
+        for (const auto& c : scenarios) {
+            seed(295.f);
+            insideMask = c.mask;
+            areaId = c.missing ? 999 : 330;
+            actors[1].health = c.dead ? 0 : 100;
+            tr.nextCheck = tr.nextPlan = 0;
+            tr.roster.insert(5);
+            tr.alive[1] = tr.alive[2] = tr.alive[5] = true;
+            tr.orders.push_back(tr.orders.back());
+            tr.orders.back().bot = 5;
+            for (auto& o : tr.orders) {
+                o.pair = o.target == 344 ? 1 : 2;
+                if (o.pair == 1) { o.kind = PsKind::Prototype; o.since = o.begun = 32.f; }
+                else o.begun = o.since;
+            }
+            auto o = PSTeamOrder(1, 1, rules);
+            CHECK(o && o->target == (c.stay ? 344 : 689));
+            CHECK(c.stay ? o->since == 32.f : std::string(o->reason) == "stalled");
+            auto partner = PSTeamOrder(2, 1, rules);
+            CHECK(c.dead ? !partner : partner && partner->target == o->target);
+            if (c.stay) {
+                insideMask = 0;
+                timer.now += 6.f;
+                o = PSTeamOrder(1, 1, rules);
+                CHECK(o && o->target == 689 && std::string(o->reason) == "stalled");
+                timer.now -= 6.f;
+            }
+        }
     }
     return 0;
 }

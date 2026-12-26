@@ -447,21 +447,23 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)
 	return cfg;
 }
 
-// At handover use the same native area as capture. Only query an allied
-// attacker's own assigned objective, without keeping any actor coordinates.
-bool InsideCapturedPrototype(CActor& actor, int team, const TeamOrder* previous,
-                             const std::vector<PsCapturePoint>& points)
+// Use the same native area as capture, both for guard handover and the sticky order timeout.
+bool InsideOrderedArea(const Vec3& pos, int team, const TeamOrder* previous,
+                       const std::vector<PsCapturePoint>& points, bool sticky, bool teamHasTac)
 {
-	if (!previous || previous->hold || previous->kind != PsKind::Prototype || !actor.GetEntity()) return false;
+	if (!previous || previous->hold || previous->kind == PsKind::Spawn) return false;
 	for (const PsCapturePoint& p : points)
 	{
-		if (p.id != previous->target || p.ownerTeam != team || !p.areaId) continue;
+		if (p.id != previous->target || !p.areaId) continue;
+		const bool handover = p.ownerTeam == team;
+		if (handover ? (teamHasTac || previous->kind != PsKind::Prototype) : !sticky) return false;
 		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
 		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
 		if (!proxy) return false;
-		const bool inside = proxy->IsPointWithin(actor.GetEntity()->GetWorldPos());
-		WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
-			unsigned(actor.GetEntityId()), p.id, int(inside));
+		const bool inside = proxy->IsPointWithin(pos);
+		if (handover)
+			WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
+				previous->bot, p.id, int(inside));
 		return inside;
 	}
 	return false;
@@ -599,9 +601,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);
 			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
-			if (psHold && isAlive && !respawned && !tr.tac)
-				b.insidePrototype = InsideCapturedPrototype(*a, team, TeamOrdersDetail::FindPrev(tr.orders, id), points);
-			if (isAlive) where[id] = a->GetEntity()->GetWorldPos();
+			if (isAlive && a->GetEntity()) where[id] = a->GetEntity()->GetWorldPos();
 			bots.push_back(b);
 		});
 		bool anyRespawn = false; for (const TeamBot& b : bots) anyRespawn |= b.respawned;
@@ -610,7 +610,18 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		for (auto h = tr.holdPos.begin(); h != tr.holdPos.end();) h = roster.count(h->first) ? std::next(h) : tr.holdPos.erase(h);
 		if (now < tr.nextPlan && tr.pending == TeamEvent::None && !anyRespawn) continue;
 		tr.nextPlan = now + 5.f;
-		std::vector<TeamOrder> next = psHold && BotConfig::Get().psSticky == 1
+		const bool sticky = psHold && BotConfig::Get().psSticky == 1;
+		if (psHold && (sticky || !tr.tac))
+		{
+			for (TeamBot& b : bots)
+			{
+				const auto pos = where.find(b.id);
+				if (pos == where.end() || b.respawned) continue;
+				b.insideCapture = InsideOrderedArea(pos->second, team, TeamOrdersDetail::FindPrev(tr.orders, b.id),
+					points, sticky, tr.tac);
+			}
+		}
+		std::vector<TeamOrder> next = sticky
 			? PlanStickyOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold),
 				[&](unsigned bot, int target) { return TravelCost(c, team, points, where, bot, target); })
 			: PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));
