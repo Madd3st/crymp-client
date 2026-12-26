@@ -190,11 +190,13 @@ def shore_returns(samples, events):
             prev = None
             continue
         if prev and prev["target"] == e["target"] and distance(prev["pos"], e["pos"]) <= 3:
-            # ShoreExit gives the bot four seconds to reach the local step.
+            # Steering ends at 4 s. The trace can still show arrival during the
+            # rest of the 6 s probe cooldown. Keep those observations distinct.
             near = next((r for r in samples if prev["line"] < r.line < e["line"]
-                         and r.t <= prev["t"] + 4 and distance(r.pos, prev["step"]) <= 1), None)
+                         and r.t < prev["t"] + 6 and distance(r.pos, prev["step"]) <= 1), None)
             if near:
                 result.append(dict(line=prev["line"], near_line=near.line, retry_line=e["line"],
+                                   after_steering=near.t >= prev["t"] + 4,
                                    target=e["target"], elapsed=round(e["t"]-prev["t"], 2),
                                    retry_distance_xy=round(distance(prev["pos"], e["pos"]), 2)))
         prev = e

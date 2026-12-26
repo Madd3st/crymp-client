@@ -259,6 +259,40 @@ int main(int argc, char** argv)
         CHECK(!exit.Update(m,610.f,211,foot,90.f,bunker));
         CHECK(!exit.Update(m,620.f,211,foot,99.4f,foot));
     }
+    // a8bb3853 #14: movement control ended at 376.18. Momentum took the bot
+    // inside 1 m at 376.51, then it returned to the same disconnected patch.
+    {
+        const float goal[]={2135.32f,1482.51f,111.06f};
+        const float start[]={2088.5f,1780.8f,99.7f}, retry[]={2087.1f,1780.6f,98.9f};
+        const float samples[][4]={
+            {373.02f,2087.986f,1780.989f,99.174f},
+            {373.52f,2087.781f,1781.318f,98.851f},
+            {374.03f,2087.597f,1781.619f,98.558f},
+            {374.77f,2087.490f,1781.987f,98.268f},
+            {375.51f,2087.019f,1783.004f,97.713f},
+            {376.03f,2086.681f,1783.702f,97.511f}
+        };
+        const float before[]={2086.535f,1784.058f,97.423f}, near[]={2086.405f,1784.477f,97.396f};
+        BotTravelTasks tasks;
+        CHECK(tasks.Shore(m,372.18f,344,start,99.4f,goal).attempted);
+        for (const auto& row : samples) CHECK(tasks.Shore(m,row[0],344,row+1,99.4f,goal,true).point);
+        CHECK(!tasks.Shore(m,376.27f,344,before,99.4f,goal,true).point);
+        auto missed=tasks, interrupted=tasks, canceled=tasks, expired=tasks;
+        CHECK(!tasks.Shore(m,376.51f,344,near,99.4f,goal,true).point);
+        CHECK(!tasks.ShoreCost(376.51f,344,near));
+        CHECK(tasks.Shore(m,380.36f,344,retry,99.4f,goal).attempted);
+        CHECK(tasks.ShoreCost(380.36f,344,retry));
+        canceled.CancelShore();
+        canceled.Shore(m,376.51f,344,near,99.4f,goal,true);
+        interrupted.Shore(m,377.51f,344,near,99.4f,goal,true);
+        expired.Shore(m,377.21f,344,before,99.4f,goal,true);
+        expired.Shore(m,378.10f,344,before,99.4f,goal,true);
+        CHECK(!expired.Shore(m,378.22f,344,near,99.4f,goal,true).point);
+        for (auto* control : {&missed,&interrupted,&canceled,&expired}) {
+            CHECK(control->Shore(m,380.36f,344,retry,99.4f,goal).attempted);
+            CHECK(!control->ShoreCost(380.36f,344,retry));
+        }
+    }
     // Two archived exits. Getting to the first open-water step is not enough:
     // a second exit from the same shallows must steer away from the previous start.
     {

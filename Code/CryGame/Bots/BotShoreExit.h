@@ -31,13 +31,15 @@ struct ShoreExit
     {
         if (now < last) *this = {};
         if (target != id) Cancel();
-        if (now-last > 1.f) until = 0;
+        if (now-last > 1.f || now >= next) until = 0;
         last = now;
         target = id;
-        if (now < until)
+        if (until > 0)
         {
             const float dist = std::hypot(p[0]-waypoint[0],p[1]-waypoint[1]);
-            if (dist > 1.f && dist <= 7.f && std::fabs(p[2]-surface) < 2.5f) return true;
+            // Steering ends at four seconds. Until the next probe is allowed,
+            // keep observing the actual swim without issuing another move.
+            if (dist > 1.f && dist <= 7.f && std::fabs(p[2]-surface) < 2.5f) return now < until;
             // The local step really happened. Keep its origin across ordinary replans.
             if (dist <= 1.f && std::fabs(p[2]-surface) < 2.5f) watchUntil = now + 30.f;
             until = 0;

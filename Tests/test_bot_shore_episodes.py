@@ -109,6 +109,17 @@ class Episodes(unittest.TestCase):
         lines[4] = step(3, 4)
         self.assertEqual(returns(), [])
 
+    def test_shore_return_observed_after_control_ends(self):
+        lines = ["0 SHORE EXIT actor=7 target=344 pos=(0,0,0) step=(5,0,0)"]
+        lines.extend(move(t).replace("(1,2,3)", "(0,0,0)") for t in range(9))
+        lines.append("8.2 SHORE EXIT actor=7 target=344 pos=(1,0,0) step=(5,0,0)")
+        lines.extend(move(t).replace("(1,2,3)", "(0,0,0)") for t in range(9, 65))
+        for t in (5, 6):
+            lines[t+1] = move(t).replace("(1,2,3)", "(5,0,0)")
+            found = analyze(parse(lines), dict(window=[0, 64], circle10=[]))["episodes"][0]["shore_returns"]
+            self.assertEqual([x["after_steering"] for x in found], [True] if t == 5 else [])
+            lines[t+1] = move(t).replace("(1,2,3)", "(0,0,0)")
+
     def test_merged_duration_is_not_peak(self):
         rows = [sample(i, i/4) for i in range(101)]
         self.assertEqual(circles(rows), ([(0, 100, 80)], 80))
