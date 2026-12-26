@@ -256,7 +256,8 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 rules.GetTeam(driver->GetEntityId())!=rules.GetTeam(id)) return;
             IVehicle* car=vehicles->GetVehicle(ride.vehicle);
             if (!car || car->IsDestroyed() || car->GetStatus().vel.GetLength()>1.f ||
-                (car->GetEntity()->GetWorldPos()-pos).GetLength()>12.f ||
+                !ride.CanMeet((driver->GetEntity()->GetWorldPos()-pos).GetLength(),
+                    (car->GetEntity()->GetWorldPos()-pos).GetLength(),brain.m_now) ||
                 (ride.plan.boat && !m_blackboard.swimming)) return;
             for (unsigned i=2;i<=car->GetSeatCount();++i)
             {
@@ -264,6 +265,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 if (!s || s->IsDriver() || s->IsLocked() || s->GetPassenger()) continue;
                 m_ride.Begin(ride.vehicle,point.id,ride.plan,m_now);
                 m_ride.driver=driver->GetEntityId();
+                WB_LOG(1,"[WarsBots] RIDE rendezvous actor=%u driver=%u vehicle=%u target=%d",id,m_ride.driver,m_ride.vehicle,point.id);
                 break;
             }
         });
@@ -321,12 +323,20 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 auto* s=v->GetSeatById(i);
                 if (s && !s->IsDriver() && !s->IsLocked() && !s->GetPassenger()) { seat=s; break; }
             }
+        bool approaching=false;
+        if (!driving && seat)
+            g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+                if (b.GetActor() && b.GetActor()->GetEntityId()==m_ride.driver && b.GetActor()->GetHealth()>0 &&
+                    b.Brain().m_ride.vehicle==m_ride.vehicle && !b.Brain().m_ride.boarded &&
+                    b.Brain().m_ride.target==point.id) approaching=true;
+            });
+        if (!driving && (!approaching || m_now-m_ride.since>=20.f)) seat=nullptr;
         if (seat && !driving && (v->GetEntity()->GetWorldPos()-pos).GetLength()<4.5f &&
-            m_now-m_ride.since<3.f && m_ride.target==point.id)
+            m_ride.target==point.id)
         {
             WBI(move,false); ExecuteIntent(actor,dt); return true;
         }
-        if (!driving && m_now-m_ride.since>=3.f) seat=nullptr;
+
     }
     if (seat && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
         m_ride.target==point.id && m_ride.Approach(m_now,RideDistance(feet,m_ride.plan.board)))

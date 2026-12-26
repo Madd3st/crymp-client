@@ -116,6 +116,12 @@ struct RideState
         }
         return RideDistance(pos,plan.end);
     }
+    bool CanMeet(float toDriver,float toSeat,float now) const
+    {
+        if (toSeat<=12.f) return true;
+        // Walk together from the same spawn. The driver's approach is not a wait at the wheel.
+        return !boarded && toDriver<=6.f && toSeat<=36.f && now-since<2.5f;
+    }
     bool CanShare(int order,float now) const
     {
         return vehicle && !driver && target==order && !stopping && (!boarded || now-since<2.5f);
