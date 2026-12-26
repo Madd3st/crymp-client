@@ -20,9 +20,15 @@ struct RidePlan
     bool boat = false;
     RidePoint turn{};
     bool bent=false;
+    RidePoint second{};
+    bool extended=false;
+    float Tail() const
+    {
+        return extended ? RideDistance(turn,second)+RideDistance(second,end) : RideDistance(turn,end);
+    }
     float Length() const
     {
-        return bent ? RideDistance(board,turn)+RideDistance(turn,end) : RideDistance(board,end);
+        return bent ? RideDistance(board,turn)+Tail() : RideDistance(board,end);
     }
 };
 
@@ -51,7 +57,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return best;
     const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
     // Evaluate the complete journey, including the distance already driven to a bend.
-    auto scan=[&](RidePoint start,float bearing,float prefix)
+    auto scan=[&](RidePoint start,float bearing,float prefix,const RidePoint* first=nullptr)
     {
         const float dx=std::cos(bearing), dy=std::sin(bearing);
         RidePoint last=start;
@@ -71,9 +77,12 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
             }
             if (!wide) break;
             last=p;
-            const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f);
+            const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f);
             if (saving>3.f && saving>best.saving && mesh.Reachable(p.data(),goal.data()))
-                best={base,p,saving,boat,start,prefix>0.f};
+            {
+                best={base,p,saving,boat,first ? *first : start,prefix>0.f};
+                if (first) { best.second=start; best.extended=true; }
+            }
         }
         return last;
     };
@@ -91,6 +100,14 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
             scan(snapped,bearing+delta,RideDistance(base,snapped));
     }
+    // Extend only the winning strip, limiting the additional fan to five scans.
+    if (best.bent && RideDistance(best.turn,best.end)>30.f && RideDistance(best.end,goal)>35.f)
+    {
+        const auto initial=best;
+        const float bearing=std::atan2(initial.end[1]-initial.turn[1],initial.end[0]-initial.turn[0]);
+        for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
+            scan(initial.end,bearing+delta,initial.Length(),&initial.turn);
+    }
     return best;
 }
 
@@ -103,7 +120,28 @@ struct RideState
         return now-boardProgress<5.f && now-since<20.f;
     }
     unsigned vehicle=0, driver=0;
-    bool passedTurn=false;
+    bool passedTurn=false, passedSecond=false;
+    RidePoint bypass{};
+    float bypassUntil=0, reverseUntil=0;
+    bool reversed=false;
+    bool Reverse(float now,float speed,bool clear)
+    {
+        if (stopping || driver || plan.boat || !clear) { reverseUntil=0; return false; }
+        if (!reversed && speed<0.7f && now-progressAt>2.5f && bestDistance>10.f)
+        {
+            reversed=true;
+            reverseUntil=now+1.4f;
+            bypassUntil=0;
+            side=side>0 ? -1 : 1;
+            keepSideUntil=reverseUntil+2.f;
+        }
+        return now<reverseUntil;
+    }
+    RidePoint Aim() const
+    {
+        if (plan.bent && !passedTurn) return plan.turn;
+        return plan.extended && !passedSecond ? plan.second : plan.end;
+    }
     int side=0;
     float keepSideUntil=0;
     float Remaining(const RidePoint& pos)
@@ -111,8 +149,14 @@ struct RideState
         if (plan.bent && !passedTurn)
         {
             const float toTurn=RideDistance(pos,plan.turn);
-            if (toTurn>7.f) return toTurn+RideDistance(plan.turn,plan.end);
+            if (toTurn>7.f) return toTurn+plan.Tail();
             passedTurn=true;
+        }
+        if (plan.extended && !passedSecond)
+        {
+            const float d=RideDistance(pos,plan.second);
+            if (d>7.f) return d+RideDistance(plan.second,plan.end);
+            passedSecond=true;
         }
         return RideDistance(pos,plan.end);
     }
@@ -142,7 +186,7 @@ struct RideState
     void Observe(float now, float remaining, bool valid)
     {
         if (stopping) return;
-        if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; }
+        if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; reversed=false; reverseUntil=0; }
         arrived=valid && remaining<=6.f;
         stopping=arrived || !valid || now-progressAt>6.f || now-since>50.f;
     }

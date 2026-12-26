@@ -145,7 +145,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
     if (!m_ride.boarded)
     {
         m_ride.Board(m_now,left);
-        WB_LOG(1,"[WarsBots] RIDE %s actor=%u vehicle=%u boat=%d remaining=%.1f driver=%u bent=%d",m_ride.driver?"passenger":"driving",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left,m_ride.driver,int(m_ride.plan.bent));
+        WB_LOG(1,"[WarsBots] RIDE %s actor=%u vehicle=%u boat=%d remaining=%.1f driver=%u bent=%d extended=%d",m_ride.driver?"passenger":"driving",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left,m_ride.driver,int(m_ride.plan.bent),int(m_ride.plan.extended));
     }
     CGameRules* rules=g_pGame->GetGameRules();
     const auto* order=rules ? PSTeamOrder(actor.GetEntityId(),rules->GetTeam(actor.GetEntityId()),*rules) : nullptr;
@@ -181,15 +181,19 @@ bool BotBrain::DriveRide(CPlayer& actor)
         });
         if (waiting) { DriveTo(*v,m_ride.plan.end,0.f); return true; }
     }
+    const bool wasStopping=m_ride.stopping;
     m_ride.Observe(m_now,left,valid);
+    if (!wasStopping && m_ride.stopping)
+        WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=%s left=%.1f pos=(%.1f,%.1f,%.1f)",
+            m_ride.vehicle,m_ride.target,!valid ? "invalid" : m_ride.arrived ? "arrived" :
+            m_now-m_ride.progressAt>6.f ? "stalled" : "timeout",left,pos.x,pos.y,pos.z);
     if (!m_ride.stopping)
     {
-        const bool turning=m_ride.plan.bent && !m_ride.passedTurn;
-        RidePoint aim=turning ? m_ride.plan.turn : m_ride.plan.end;
+        RidePoint aim=m_ride.Aim();
         const float desired=RideDistance({pos.x,pos.y,pos.z},aim)<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
         Vec3 heading(aim[0]-pos.x,aim[1]-pos.y,0.f);
         heading.NormalizeSafe(FORWARD_DIRECTION);
-        const Vec3 side(-heading.y,heading.x,0.f);
+        Vec3 side(-heading.y,heading.x,0.f);
         auto clear=[&](const Vec3& delta)
         {
             for (float offset : {0.f,-1.f,1.f})
@@ -202,6 +206,42 @@ bool BotBrain::DriveRide(CPlayer& actor)
             return true;
         };
         bool blocked=false;
+        if (!m_ride.plan.boat && gEnv->pPhysicalWorld && left>10.f)
+        {
+            auto* mesh=CurrentNavMesh();
+            const float from[]={pos.x,pos.y,pos.z};
+            auto usable=[&](const Vec3& delta,RidePoint& via)
+            {
+                const float q[]={pos.x+delta.x,pos.y+delta.y,pos.z};
+                return mesh && mesh->Project(q,via.data(),0.8f,2.f,2.f) &&
+                    mesh->RayClear(from,via.data()) && clear(delta) &&
+                    gEnv->p3DEngine && via[2]>=gEnv->p3DEngine->GetWaterLevel()+0.25f;
+            };
+            if (m_now-m_ride.progressAt>2.5f && (!m_ride.reversed || m_now<m_ride.reverseUntil))
+            {
+                Vec3 front=v->GetEntity()->GetWorldRotation().GetColumn1();
+                front.z=0.f;
+                front.NormalizeSafe(heading);
+                side=Vec3(-front.y,front.x,0.f);
+                RidePoint rear;
+                const bool starting=!m_ride.reversed;
+                if (m_ride.Reverse(m_now,speed,usable(front*(-5.f),rear)))
+                {
+                    if (starting) WB_LOG(1,"[WarsBots] RIDE reverse vehicle=%u target=%d left=%.1f",m_ride.vehicle,m_ride.target,left);
+                    // Native wheeled steering flips both vectors for negative speed.
+                    if (DriveTo(*v,{pos.x+front.x*5.f,pos.y+front.y*5.f,pos.z},-2.f)) return true;
+                }
+                side=Vec3(-heading.y,heading.x,0.f);
+            }
+            if (m_now<m_ride.bypassUntil)
+            {
+                const Vec3 offset(m_ride.bypass[0]-pos.x,m_ride.bypass[1]-pos.y,0.f);
+                RidePoint via;
+                if (offset.GetLength()>3.f && offset.Dot(heading)>0.f && usable(offset,via) &&
+                    DriveTo(*v,via,4.f)) return true;
+                m_ride.bypassUntil=0;
+            }
+        }
         if (!m_ride.plan.boat && left>10.f && gEnv->pPhysicalWorld && !clear(heading*10.f))
         {
             blocked=true;
@@ -218,10 +258,13 @@ bool BotBrain::DriveRide(CPlayer& actor)
                 if (gEnv->p3DEngine && via[2]<gEnv->p3DEngine->GetWaterLevel()+0.25f) continue;
                 m_ride.side=shift>0.f ? 1 : -1;
                 m_ride.keepSideUntil=m_now+2.f;
+                m_ride.bypass=via;
+                m_ride.bypassUntil=m_now+2.f;
                 aim=via; blocked=false; break;
             }
         }
         if (DriveTo(*v,aim,blocked ? 0.f : (m_now<m_ride.keepSideUntil ? 4.f : desired)) || m_now-m_ride.since<3.f) return true;
+        WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=request_failed left=%.1f",m_ride.vehicle,m_ride.target,left);
         m_ride.stopping=true;
     }
     DriveTo(*v,m_ride.plan.end,0.f);
