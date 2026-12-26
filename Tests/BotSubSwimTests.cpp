@@ -35,6 +35,13 @@ int main(int argc, char** argv)
         CHECK(!PlanRide(m,car,car,car,false,99.5f,deep).saving);
         RideState ride;
         ride.Begin(10,344,water,1.f);
+        CHECK(ride.Approach(1.f,32.f));
+        CHECK(ride.Approach(5.f,20.f));
+        CHECK(ride.Approach(9.f,12.f));
+        CHECK(ride.Approach(13.f,8.f));
+        CHECK(ride.Approach(16.f,4.f));
+        CHECK(!ride.Approach(22.f,4.f));
+        CHECK(!PlanRide(m,car,car,energy,false,99.5f,deep,-1.f,-1.f).saving);
         ride.Board(2.f,100.f);
         ride.Observe(5.f,50.f,true);
         CHECK(!ride.CanExit(5.f,0.f));

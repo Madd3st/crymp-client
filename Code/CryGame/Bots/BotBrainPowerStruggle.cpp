@@ -155,7 +155,39 @@ bool BotBrain::DriveRide(CPlayer& actor)
     if (!m_ride.stopping)
     {
         const float desired=left<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
-        if (DriveTo(*v,m_ride.plan.end,desired) || m_now-m_ride.since<3.f) return true;
+        RidePoint aim=m_ride.plan.end;
+        Vec3 heading(aim[0]-pos.x,aim[1]-pos.y,0.f);
+        heading.NormalizeSafe(FORWARD_DIRECTION);
+        const Vec3 side(-heading.y,heading.x,0.f);
+        auto clear=[&](const Vec3& delta)
+        {
+            for (float offset : {0.f,-1.f,1.f})
+            {
+                ray_hit hit;
+                if (gEnv->pPhysicalWorld->RayWorldIntersection(pos+Vec3(0,0,0.9f)+side*offset,delta,
+                    ent_static|ent_rigid|ent_sleeping_rigid|ent_living,rwi_stop_at_pierceable|rwi_colltype_any,
+                    &hit,1,v->GetEntity()->GetPhysics(),actor.GetEntity()->GetPhysics())) return false;
+            }
+            return true;
+        };
+        bool blocked=false;
+        if (!m_ride.plan.boat && left>10.f && gEnv->pPhysicalWorld && !clear(heading*10.f))
+        {
+            blocked=true;
+            auto* mesh=CurrentNavMesh();
+            const float from[]={pos.x,pos.y,pos.z};
+            for (float shift : {5.f,-5.f})
+            {
+                const Vec3 delta=heading*9.f+side*shift;
+                const float q[]={pos.x+delta.x,pos.y+delta.y,pos.z};
+                RidePoint via;
+                if (!mesh || !mesh->Project(q,via.data(),0.8f,2.f,2.f) ||
+                    !mesh->RayClear(from,via.data()) || !clear(delta)) continue;
+                if (gEnv->p3DEngine && via[2]<gEnv->p3DEngine->GetWaterLevel()+0.25f) continue;
+                aim=via; blocked=false; break;
+            }
+        }
+        if (DriveTo(*v,aim,blocked ? 0.f : aim!=m_ride.plan.end ? 4.f : desired) || m_now-m_ride.since<3.f) return true;
         m_ride.stopping=true;
     }
     DriveTo(*v,m_ride.plan.end,0.f);
@@ -192,6 +224,8 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
             const char* cls=e->GetClass()->GetName();
             const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
+            // From a deck the straight-line estimate ignores the long swim around the hull.
+            if (boat && !m_blackboard.swimming && (p-pos).GetLength()>4.5f) continue;
             if (!boat && std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
             auto* seat=v->GetSeatById(1);
             if (!seat || !seat->IsDriver() || seat->IsLocked() || seat->GetPassenger() || v->GetStatus().vel.GetLength()>1.f) continue;
@@ -205,7 +239,13 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 return !gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(q[0],q[1],sea+0.25f),Vec3(0,0,-1.55f),
                     ent_terrain|ent_static|ent_rigid|ent_sleeping_rigid,rwi_stop_at_pierceable|rwi_colltype_any,&hit,1,e->GetPhysics(),actor.GetEntity()->GetPhysics());
             };
-            auto plan=PlanRide(*mesh,feet,{p.x,p.y,p.z},goal,boat,sea,deep);
+            const Vec3 forward=e->GetWorldRotation().GetColumn1();
+            auto plan=PlanRide(*mesh,feet,{p.x,p.y,p.z},goal,boat,sea,deep,forward.x,forward.y);
+            if (boat && plan.saving>0.f && (p-pos).GetLength()>4.5f)
+            {
+                const auto bounds=WaterQueryBounds(sea-pos.z);
+                if (!mesh->RayClear(feet.data(),plan.board.data(),&bounds)) continue;
+            }
             if (plan.saving>m_ride.plan.saving) m_ride.Begin(e->GetId(),point.id,plan,m_now);
         }
         if (!m_ride.vehicle) return false;
@@ -214,7 +254,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     IVehicle* v=vehicles->GetVehicle(m_ride.vehicle);
     auto* seat=v ? v->GetSeatById(1) : nullptr;
     if (seat && seat->IsDriver() && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
-        m_ride.target==point.id && m_now-m_ride.since<14.f)
+        m_ride.target==point.id && m_ride.Approach(m_now,RideDistance(feet,m_ride.plan.board)))
     {
         const Vec3 p=v->GetEntity()->GetWorldPos();
         const auto& b=m_ride.plan.board;
@@ -229,7 +269,8 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
         }
         else if (RideDistance({p.x,p.y,p.z},b)<3.f)
         {
-            const Vec3 step=Steer(pos,Vec3(b[0],b[1],b[2]));
+            const Vec3 board(b[0],b[1],b[2]);
+            const Vec3 step=m_ride.plan.boat && m_blackboard.swimming ? board : Steer(pos,board);
             m_intent.psAction="boarding";
             WBI_MOVETO(step,p);
             TravelGait((p-pos).GetLength());

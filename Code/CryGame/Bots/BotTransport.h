@@ -30,7 +30,7 @@ inline float RideSaving(float direct, float approach, float driven, float finish
 // route from the drop-off to the actual objective. Probe a few headings only.
 template<class Deep>
 RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoint& origin,
-                  const RidePoint& goal, bool boat, float sea, Deep deep)
+                  const RidePoint& goal, bool boat, float sea, Deep deep, float forwardX=0.f, float forwardY=0.f)
 {
     RidePlan best;
     const float direct=RideDistance(feet,goal), dist=RideDistance(origin,goal);
@@ -47,6 +47,8 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     for (float angle : {0.f,0.38f,-0.38f,0.75f,-0.75f})
     {
         const float dx=std::cos(yaw+angle), dy=std::sin(yaw+angle);
+        // Avoid committing to a U-turn at a parked vehicle.
+        if (!boat && (forwardX || forwardY) && dx*forwardX+dy*forwardY<0.25f) continue;
         RidePoint last=base;
         for (float d=5.f; d<=160.f && d<dist; d+=5.f)
         {
@@ -74,6 +76,12 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
 
 struct RideState
 {
+    float boardBest=1e9f, boardProgress=0;
+    bool Approach(float now,float distance)
+    {
+        if (distance+1.f<boardBest) { boardBest=distance; boardProgress=now; }
+        return now-boardProgress<5.f && now-since<20.f;
+    }
     unsigned vehicle=0;
     int target=0;
     RidePlan plan;
