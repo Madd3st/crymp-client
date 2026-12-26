@@ -186,7 +186,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
     if (!wasStopping && m_ride.stopping)
         WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=%s left=%.1f pos=(%.1f,%.1f,%.1f)",
             m_ride.vehicle,m_ride.target,!valid ? "invalid" : m_ride.arrived ? "arrived" :
-            m_now-m_ride.progressAt>6.f ? "stalled" : "timeout",left,pos.x,pos.y,pos.z);
+            m_now-m_ride.since>50.f ? "timeout" : "stalled",left,pos.x,pos.y,pos.z);
     if (!m_ride.stopping)
     {
         RidePoint aim=m_ride.Aim();
@@ -196,10 +196,11 @@ bool BotBrain::DriveRide(CPlayer& actor)
         Vec3 side(-heading.y,heading.x,0.f);
         auto clear=[&](const Vec3& delta)
         {
-            for (float offset : {0.f,-1.f,1.f})
+            for (float height : {0.9f,0.45f})
+            for (float offset : {0.f,-1.15f,1.15f})
             {
                 ray_hit hit;
-                if (gEnv->pPhysicalWorld->RayWorldIntersection(pos+Vec3(0,0,0.9f)+side*offset,delta,
+                if (gEnv->pPhysicalWorld->RayWorldIntersection(pos+Vec3(0,0,height)+side*offset,delta,
                     ent_static|ent_rigid|ent_sleeping_rigid|ent_living,rwi_stop_at_pierceable|rwi_colltype_any,
                     &hit,1,v->GetEntity()->GetPhysics(),actor.GetEntity()->GetPhysics())) return false;
             }
@@ -225,11 +226,11 @@ bool BotBrain::DriveRide(CPlayer& actor)
                 side=Vec3(-front.y,front.x,0.f);
                 RidePoint rear;
                 const bool starting=!m_ride.reversed;
-                if (m_ride.Reverse(m_now,speed,usable(front*(-5.f),rear)))
+                if (m_ride.Reverse(m_now,speed,usable(front*(-6.f),rear)))
                 {
                     if (starting) WB_LOG(1,"[WarsBots] RIDE reverse vehicle=%u target=%d left=%.1f",m_ride.vehicle,m_ride.target,left);
                     // Native wheeled steering flips both vectors for negative speed.
-                    if (DriveTo(*v,{pos.x+front.x*5.f,pos.y+front.y*5.f,pos.z},-2.f)) return true;
+                    if (DriveTo(*v,{pos.x+front.x*5.f,pos.y+front.y*5.f,pos.z},-3.f)) return true;
                 }
                 side=Vec3(-heading.y,heading.x,0.f);
             }
@@ -242,15 +243,15 @@ bool BotBrain::DriveRide(CPlayer& actor)
                 m_ride.bypassUntil=0;
             }
         }
-        if (!m_ride.plan.boat && left>10.f && gEnv->pPhysicalWorld && !clear(heading*10.f))
+        if (!m_ride.plan.boat && left>10.f && gEnv->pPhysicalWorld && (!clear(heading*(speed>5.f ? 15.f : 11.f)) || (m_ride.reversed && m_now<m_ride.keepSideUntil)))
         {
             blocked=true;
             auto* mesh=CurrentNavMesh();
             const float from[]={pos.x,pos.y,pos.z};
             const float preferred=m_now<m_ride.keepSideUntil && m_ride.side<0 ? -5.f : 5.f;
-            for (float shift : {preferred,-preferred})
+            for (float shift : {preferred,-preferred,preferred*1.6f,-preferred*1.6f})
             {
-                const Vec3 delta=heading*9.f+side*shift;
+                const Vec3 delta=heading*(speed>5.f ? 12.f : 8.f)+side*shift;
                 const float q[]={pos.x+delta.x,pos.y+delta.y,pos.z};
                 RidePoint via;
                 if (!mesh || !mesh->Project(q,via.data(),0.8f,2.f,2.f) ||
@@ -259,7 +260,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
                 m_ride.side=shift>0.f ? 1 : -1;
                 m_ride.keepSideUntil=m_now+2.f;
                 m_ride.bypass=via;
-                m_ride.bypassUntil=m_now+2.f;
+                m_ride.bypassUntil=m_now+3.f;
                 aim=via; blocked=false; break;
             }
         }

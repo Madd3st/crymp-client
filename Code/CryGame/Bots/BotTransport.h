@@ -130,7 +130,7 @@ struct RideState
         if (!reversed && speed<0.7f && now-progressAt>2.5f && bestDistance>10.f)
         {
             reversed=true;
-            reverseUntil=now+1.4f;
+            reverseUntil=now+2.f;
             bypassUntil=0;
             side=side>0 ? -1 : 1;
             keepSideUntil=reverseUntil+2.f;
@@ -188,7 +188,7 @@ struct RideState
         if (stopping) return;
         if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; reversed=false; reverseUntil=0; }
         arrived=valid && remaining<=6.f;
-        stopping=arrived || !valid || now-progressAt>6.f || now-since>50.f;
+        stopping=arrived || !valid || now-progressAt>(reversed ? 10.f : 6.f) || now-since>50.f;
     }
     bool CanExit(float now, float speed) const
     {

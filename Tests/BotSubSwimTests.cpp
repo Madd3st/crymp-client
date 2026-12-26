@@ -83,7 +83,9 @@ int main(int argc, char** argv)
         CHECK(!testRide.Reverse(5.1f,1.f,false));
         CHECK(!testRide.Reverse(5.2f,0.f,true));
         testRide.Observe(7.1f,20.f,true);
-        CHECK(testRide.stopping && !testRide.Reverse(8.f,0.f,true));
+        CHECK(!testRide.stopping && !testRide.Reverse(8.f,0.f,true));
+        testRide.Observe(11.1f,20.f,true);
+        CHECK(testRide.stopping && !testRide.Reverse(12.f,0.f,true));
         ride.Observe(5.f,50.f,true);
         CHECK(!ride.CanExit(5.f,0.f));
         auto stuck=ride;
