@@ -1,0 +1,103 @@
+#pragma once
+#include "CryGame/Bots/BotNavMeshCore.h"
+#include <array>
+#include <cmath>
+
+namespace WarsBots {
+using RidePoint = std::array<float,3>;
+
+inline float RideDistance(const RidePoint& a, const RidePoint& b)
+{
+    return std::hypot(a[0]-b[0],a[1]-b[1]);
+}
+
+// A ride covers an open section of a longer trip. Never drive a pedestrian
+// path through doors, ladders or jump links. Native movement owns steering.
+struct RidePlan
+{
+    RidePoint board{}, end{};
+    float saving = 0.f;
+    bool boat = false;
+};
+
+inline float RideSaving(float direct, float approach, float driven, float finish, bool boat)
+{
+    const float foot = boat ? 3.5f : 5.f;
+    return direct/foot - (approach/foot + 4.f + driven/(boat ? 11.f : 10.f) + finish/foot);
+}
+
+// Require a continuous drivable strip, a place to board, and a foot or swim
+// route from the drop-off to the actual objective. Probe a few headings only.
+template<class Deep>
+RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoint& origin,
+                  const RidePoint& goal, bool boat, float sea, Deep deep)
+{
+    RidePlan best;
+    const float direct=RideDistance(feet,goal), dist=RideDistance(origin,goal);
+    if (direct<90.f || dist<70.f || RideDistance(feet,origin)>36.f) return best;
+    RidePoint base;
+    const float anchor[3]={origin[0],origin[1],boat ? sea : origin[2]};
+    if (!mesh.Project(anchor,base.data(),2.f,2.f,3.f,boat)) return best;
+    if (boat && (!deep(base) || mesh.SolidAbove(base.data()))) return best;
+    if (!boat && base[2]<sea+0.25f) return best;
+    const float approach=RideDistance(feet,base);
+    const auto water=WaterQueryBounds(sea-feet[2]);
+    if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return best;
+    const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
+    for (float angle : {0.f,0.38f,-0.38f,0.75f,-0.75f})
+    {
+        const float dx=std::cos(yaw+angle), dy=std::sin(yaw+angle);
+        RidePoint last=base;
+        for (float d=5.f; d<=160.f && d<dist; d+=5.f)
+        {
+            RidePoint q={base[0]+dx*d,base[1]+dy*d,last[2]}, p;
+            if (!mesh.Project(q.data(),p.data(),0.8f,2.f,2.f,boat) ||
+                !mesh.RayClear(last.data(),p.data()) || RideDistance(q,p)>0.8f) break;
+            if (boat ? (mesh.SolidAbove(p.data()) || !deep(p))
+                     : (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) break;
+            bool wide=true;
+            for (float side : {-1.35f,1.35f})
+            {
+                RidePoint shoulder={p[0]-dy*side,p[1]+dx*side,p[2]}, edge;
+                if (!mesh.Project(shoulder.data(),edge.data(),0.45f,0.8f,0.8f,boat) ||
+                    !mesh.RayClear(p.data(),edge.data()) || (!boat && edge[2]<sea+0.25f)) { wide=false; break; }
+            }
+            if (!wide) break;
+            last=p;
+            const float saving=RideSaving(direct,approach,d,RideDistance(p,goal),boat);
+            if (saving>3.f && saving>best.saving && mesh.Reachable(p.data(),goal.data()))
+                best={base,p,saving,boat};
+        }
+    }
+    return best;
+}
+
+struct RideState
+{
+    unsigned vehicle=0;
+    int target=0;
+    RidePlan plan;
+    float since=0, progressAt=0, bestDistance=0, nextExit=0;
+    bool boarded=false, stopping=false, arrived=false, exitRequested=false;
+
+    void Begin(unsigned id, int order, const RidePlan& route, float now)
+    {
+        *this={}; vehicle=id; target=order; plan=route; since=now;
+    }
+    void Board(float now, float remaining)
+    {
+        boarded=true; since=progressAt=now; bestDistance=remaining;
+    }
+    void Observe(float now, float remaining, bool valid)
+    {
+        if (stopping) return;
+        if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; }
+        arrived=valid && remaining<=6.f;
+        stopping=arrived || !valid || now-progressAt>6.f || now-since>40.f;
+    }
+    bool CanExit(float now, float speed) const
+    {
+        return stopping && speed<1.5f && now>=nextExit;
+    }
+};
+}

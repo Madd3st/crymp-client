@@ -1,3 +1,4 @@
+#include "CryGame/Bots/BotTransport.h"
 // SPEC-006a p. 4 (D-058): real NavMeshCore on the shipped Shore navmesh (Tools/RecastBake/meshes, bake b23e85ff).
 // Under the submarine deck the bot is below solid ground polygons and the nearest open water lies 15-19 m away at the
 // hull side; out in the open sea nothing is overhead. Run from the repository root (CI does). No engine.
@@ -23,6 +24,28 @@ int main(int argc, char** argv)
 	const char* path = argc > 1 ? argv[1] : "Tools/RecastBake/meshes/Shore.navmesh";
 	NavMeshCore m; std::string err;
 	if (!m.LoadFile(path, &err)) { std::printf("FAIL load %s: %s\n", path, err.c_str()); return 1; }
+    {
+        const RidePoint boat={2102.f,1871.7f,99.94f}, car={1808.63f,1250.94f,110.95f};
+        const RidePoint proto={2135.32f,1482.51f,111.06f}, energy={1960.98f,1387.64f,110.26f};
+        auto deep=[](const RidePoint&){return true;};
+        auto water=PlanRide(m,boat,boat,proto,true,99.5f,deep);
+        CHECK(water.boat && water.saving>3.f);
+        CHECK(PlanRide(m,car,car,energy,false,99.5f,deep).saving>3.f);
+        CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,[](const RidePoint&){return false;}).saving);
+        CHECK(!PlanRide(m,car,car,car,false,99.5f,deep).saving);
+        RideState ride;
+        ride.Begin(10,344,water,1.f);
+        ride.Board(2.f,100.f);
+        ride.Observe(5.f,50.f,true);
+        CHECK(!ride.CanExit(5.f,0.f));
+        auto stuck=ride;
+        stuck.Observe(12.f,50.f,true);
+        CHECK(stuck.stopping && !stuck.arrived);
+        ride.Observe(9.f,4.f,true);
+        CHECK(ride.arrived && !ride.CanExit(9.f,5.f) && ride.CanExit(9.f,1.f));
+        ride.nextExit=10.f;
+        CHECK(ride.boarded && !ride.CanExit(9.5f,0.f) && ride.CanExit(10.f,0.f));
+    }
     // 52839d8e at t=550: reserve away from the snapped team base.
     {
         const float base[]={1839.8f,1238.6f,111.3f};

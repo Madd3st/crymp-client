@@ -110,6 +110,7 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 
 void BotBrain::ResetLife()
 {
+    m_ride={}; m_nextVehicle=0;
 	m_travel.Reset();
 	m_lastMoveTrace = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
@@ -167,7 +168,7 @@ bool BotBrain::Start(BotInstance& bot)
 		[](const NavCostBlock& b){ return b.until >= 0.f; }),m_unstickBlocks.end());
 	m_unstickLast = -100.f;
 	m_unstickMuteUntil = m_unstickNextTrodden = m_unstickNextAlly = 0;
-	m_nextDoorUse = m_nextVehicle = m_vehicleExitAt = 0;
+	m_nextDoorUse = m_nextVehicle = 0;
 	m_nextGlance = m_nextLookDiagnostic = m_nextWithdrawPick = 0;
 	m_glanceUntil = -1.f;
 	for (BadItem& item : m_badItems) item = {};
@@ -185,7 +186,8 @@ void BotBrain::Stop(BotInstance& bot)
 {
 	ReleaseClaims(); // stop/removal: before the running check, a stopped bot must never keep an item (PR #17 review)
 	if (!m_running) return;
-	m_running = false; // Cancel respawn/re-entry before any native ladder, entity or weapon callback.
+	m_ride={};
+    m_running = false; // Cancel respawn/re-entry before any native ladder, entity or weapon callback.
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0;
 	// DS-107: one owned cancellation path clears native ladder mode as a failure (never route success).
 	if (CActor* actor = bot.GetActor()) CancelLadder(static_cast<CPlayer&>(*actor), "stop", false);
@@ -247,6 +249,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
 	// DS-107: a gate turned OFF mid-climb must still clean the native mode; when ON the ladder owns the tick.
 	if (BotConfig::Get().ladder!=1 && (m_ladder.Active() || m_ladderNativeLocked)) CancelLadder(actor,"gate_off",false);
 	if (BotConfig::Get().ladder==1 && m_ladder.Active()) { UpdateLadder(actor,decisionTime); return; }
+    if (m_ride.vehicle && DriveRide(actor)) return;
     if(UpdateTest(actor,decisionTime))return;
     {   // SPEC-006a p. 4 (Codex #41): the swim-out owns the tick before weapon/PS hold/unreachable/roam/combat
         const Vec3 feet=actor.GetEntity()->GetWorldPos();
@@ -269,7 +272,8 @@ void BotBrain::Update(BotInstance& bot, float dt)
 			ShouldSeekFirstPrimary(BotConfig::Get().firstPrimary==1,BotWeapons::HasPrimary(actor),enemyD,socomQA,urgentFight) &&
 			UpdateUpgrade(bot,actor,enemy,decisionTime,socomQA,true)) return;
 	}
-	if (m_lastFightTarget)
+	if (enemy && !m_ride.boarded) m_ride={};
+    if (m_lastFightTarget)
 	{
 		// the fight target died (or left): its dropped weapon / ammo is worth a look for a few seconds (tactics), and a
 		// sniper counts the kill toward relocating (DS-005: BotVantage::OnKill was never called)

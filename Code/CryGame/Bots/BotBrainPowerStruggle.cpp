@@ -1,6 +1,7 @@
 #include "PortIncludes.h"
 #define WB_BRAIN_BASE 6000
 #include "BotBrainInternal.h"
+#include "CryCommon/Cry3DEngine/I3DEngine.h"
 
 namespace WarsBots
 {
@@ -101,42 +102,144 @@ bool BotBrain::UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime)
 	return false; // never preempts capture in the same tick
 }
 
-bool BotBrain::UpdatePSInteract(BotInstance& bot,CPlayer& actor,float decisionTime)
+namespace {
+bool DriverAllowed(CGameRules& rules, IEntity& e, EntityId id)
 {
-	CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
-	if(!rules || BotMatch::Mode(*rules).Kind()!=BotGameModeKind::PowerStruggle)return false;
-	if (BotConfig::Get().psVehicles!=1) return false;
-	const EntityId id=actor.GetEntityId();
-	const Vec3 feet=actor.GetEntity()->GetWorldPos();
-	if (IVehicle* v=actor.GetLinkedVehicle())
-	{
-		if (m_now>=m_vehicleExitAt)
-		{
-			if (IVehicleSeat* s=v->GetSeatForPassenger(id)) s->Exit(false,false);
-			WB_LOG(1,"[WarsBots] #%d PS VEHICLE exit vehicle=%u actor=%u.",m_number,v->GetEntityId(),id);
-			m_nextVehicle=m_now+5.0f;
-		}
-		return true;
-	}
+    bool ok=false;
+    auto* ss=gEnv->pScriptSystem;
+    auto* rt=rules.GetEntity()->GetScriptTable();
+    auto* vt=e.GetScriptTable();
+    if (rt && vt && ss && ss->BeginCall(rt,"CanEnterVehicle"))
+    {
+        ss->PushFuncParam(rt); ss->PushFuncParam(vt); ss->PushFuncParam(ScriptHandle(id));
+        ss->EndCall(ok);
+    }
+    return ok;
+}
 
-	if (m_now>=m_nextVehicle)
-	{
-		SEntityProximityQuery query; query.box=AABB(feet-Vec3(10,10,3),feet+Vec3(10,10,3)); gEnv->pEntitySystem->QueryProximity(query);
-		for (int i=0;i<query.nCount;++i)
-		{
-			IEntity* e=query.pEntities[i]; if(!e || e->IsHidden())continue;
-			const char* cls=e->GetClass()?e->GetClass()->GetName():"";
-			if (std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
-			IVehicle* v=g_pGame->GetIGameFramework()->GetIVehicleSystem()->GetVehicle(e->GetId());
-			if(!v)continue; IVehicleSeat* seat=v->GetSeatById(1); if(!seat || seat->GetPassenger())continue;
-			bool can=false; IScriptTable* rt=rules->GetEntity()->GetScriptTable(); IScriptTable* vt=e->GetScriptTable();
-			if(rt && vt && gEnv->pScriptSystem->BeginCall(rt,"CanEnterVehicle")) { gEnv->pScriptSystem->PushFuncParam(rt); gEnv->pScriptSystem->PushFuncParam(vt); gEnv->pScriptSystem->PushFuncParam(ScriptHandle(id)); gEnv->pScriptSystem->EndCall(can); }
-			if(!can)continue;
-			if(seat->Enter(id,false)){ m_vehicleExitAt=m_now+3.0f; WB_LOG(1,"[WarsBots] #%d PS VEHICLE enter vehicle=%u class=%s actor=%u.",m_number,e->GetId(),cls,id); return true; }
-		}
-		m_nextVehicle=m_now+2.0f;
-	}
-	return false;
+bool DriveTo(IVehicle& v,const RidePoint& goal,float speed)
+{
+    CMovementRequest request;
+    request.SetMoveTarget(Vec3(goal[0],goal[1],goal[2]));
+    request.SetDesiredSpeed(speed);
+    return v.GetMovement() && v.GetMovement()->RequestMovement(request);
+}
+}
+
+bool BotBrain::DriveRide(CPlayer& actor)
+{
+    IVehicle* v=actor.GetLinkedVehicle();
+    if (!v || v->GetEntityId()!=m_ride.vehicle)
+    {
+        if (m_ride.boarded)
+        {
+            WB_LOG(1,"[WarsBots] RIDE detached actor=%u vehicle=%u target=%d arrived=%d requested=%d",actor.GetEntityId(),m_ride.vehicle,m_ride.target,int(m_ride.arrived),int(m_ride.exitRequested));
+            m_ride={}; m_nextVehicle=m_now+20.f; m_nextRepath=0; m_nextPsCapture=0;
+        }
+        return false;
+    }
+    auto* seat=v->GetSeatForPassenger(actor.GetEntityId());
+    if (!seat || !seat->IsDriver()) { m_ride={}; return false; }
+    const Vec3 pos=v->GetEntity()->GetWorldPos();
+    const float left=RideDistance({pos.x,pos.y,pos.z},m_ride.plan.end);
+    if (!m_ride.boarded)
+    {
+        m_ride.Board(m_now,left);
+        WB_LOG(1,"[WarsBots] RIDE driving actor=%u vehicle=%u boat=%d remaining=%.1f",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left);
+    }
+    CGameRules* rules=g_pGame->GetGameRules();
+    const auto* order=rules ? PSTeamOrder(actor.GetEntityId(),rules->GetTeam(actor.GetEntityId()),*rules) : nullptr;
+    const bool valid=BotConfig::Get().psVehicles==1 && order && !order->hold && order->target==m_ride.target && !v->IsDestroyed();
+    m_ride.Observe(m_now,left,valid);
+    const float speed=v->GetStatus().vel.GetLength();
+    if (!m_ride.stopping)
+    {
+        const float desired=left<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
+        if (DriveTo(*v,m_ride.plan.end,desired) || m_now-m_ride.since<3.f) return true;
+        m_ride.stopping=true;
+    }
+    DriveTo(*v,m_ride.plan.end,0.f);
+    if (m_ride.CanExit(m_now,speed))
+    {
+        m_ride.nextExit=m_now+1.f;
+        const bool ok=seat->Exit(false,false);
+        m_ride.exitRequested |= ok;
+        WB_LOG(1,"[WarsBots] RIDE exit_request actor=%u vehicle=%u remaining=%.1f speed=%.1f ok=%d",actor.GetEntityId(),m_ride.vehicle,left,speed,int(ok));
+    }
+    return true;
+}
+
+bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& point,float dt)
+{
+    auto* mesh=CurrentNavMesh();
+    if (!mesh || !mesh->Ready() || !gEnv->p3DEngine || !gEnv->pPhysicalWorld || actor.GetLinkedVehicle()) return false;
+    const Vec3 pos=actor.GetEntity()->GetWorldPos();
+    const RidePoint feet={pos.x,pos.y,pos.z}, goal={point.x,point.y,point.z};
+    const EntityId id=actor.GetEntityId();
+    auto* vehicles=g_pGame->GetIGameFramework()->GetIVehicleSystem();
+    if (!vehicles) return false;
+    if (!m_ride.vehicle)
+    {
+        if (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f) return false;
+        m_nextVehicle=m_now+4.f+float(m_number%5)*0.3f;
+        const float sea=gEnv->p3DEngine->GetWaterLevel();
+        auto it=vehicles->CreateVehicleIterator();
+        while (IVehicle* v=it->Next())
+        {
+            IEntity* e=v->GetEntity();
+            if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed()) continue;
+            const Vec3 p=e->GetWorldPos();
+            if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
+            const char* cls=e->GetClass()->GetName();
+            const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
+            if (!boat && std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
+            auto* seat=v->GetSeatById(1);
+            if (!seat || !seat->IsDriver() || seat->IsLocked() || seat->GetPassenger() || v->GetStatus().vel.GetLength()>1.f) continue;
+            bool reserved=false;
+            g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+                if (b.GetActor() && b.GetActor()->GetHealth()>0 && b.Brain().m_ride.vehicle==e->GetId()) reserved=true;
+            });
+            if (reserved || !DriverAllowed(rules,*e,id)) continue;
+            auto deep=[&](const RidePoint& q){
+                ray_hit hit;
+                return !gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(q[0],q[1],sea+0.25f),Vec3(0,0,-1.55f),
+                    ent_terrain|ent_static|ent_rigid|ent_sleeping_rigid,rwi_stop_at_pierceable|rwi_colltype_any,&hit,1,e->GetPhysics(),actor.GetEntity()->GetPhysics());
+            };
+            auto plan=PlanRide(*mesh,feet,{p.x,p.y,p.z},goal,boat,sea,deep);
+            if (plan.saving>m_ride.plan.saving) m_ride.Begin(e->GetId(),point.id,plan,m_now);
+        }
+        if (!m_ride.vehicle) return false;
+        WB_LOG(1,"[WarsBots] RIDE approach actor=%u vehicle=%u target=%d boat=%d saving=%.1f",id,m_ride.vehicle,point.id,int(m_ride.plan.boat),m_ride.plan.saving);
+    }
+    IVehicle* v=vehicles->GetVehicle(m_ride.vehicle);
+    auto* seat=v ? v->GetSeatById(1) : nullptr;
+    if (seat && seat->IsDriver() && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
+        m_ride.target==point.id && m_now-m_ride.since<14.f)
+    {
+        const Vec3 p=v->GetEntity()->GetWorldPos();
+        const auto& b=m_ride.plan.board;
+        if ((p-pos).GetLength()<4.5f)
+        {
+            if (DriverAllowed(rules,*v->GetEntity(),id) && seat->Enter(id,false))
+            {
+                m_combat.StopFire();
+                WB_LOG(1,"[WarsBots] RIDE enter actor=%u vehicle=%u",id,m_ride.vehicle);
+                return true;
+            }
+        }
+        else if (RideDistance({p.x,p.y,p.z},b)<3.f)
+        {
+            const Vec3 step=Steer(pos,Vec3(b[0],b[1],b[2]));
+            m_intent.psAction="boarding";
+            WBI_MOVETO(step,p);
+            TravelGait((p-pos).GetLength());
+            ExecuteIntent(actor,dt);
+            return true;
+        }
+    }
+    WB_LOG(1,"[WarsBots] RIDE cancel actor=%u vehicle=%u",id,m_ride.vehicle);
+    m_ride={}; m_nextVehicle=m_now+12.f;
+    return false;
 }
 
 bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTime)
@@ -227,7 +330,10 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	}
 	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
-	// Local shoreline exit. Keep native SafeStep checks across the gap.
+	if (BotConfig::Get().psVehicles==1 && reachable && !order.hold && !m_link.Active() && !m_subSwim &&
+        !m_trapResort.Active() && TryRide(actor,rules,*point,decisionTime)) return true;
+    if (!m_ride.boarded) m_ride={};
+    // Local shoreline exit. Keep native SafeStep checks across the gap.
 	NavMeshCore* shoreMesh = CurrentNavMesh();
 	if (order.kind!=PsKind::Spawn && point && point->validAreaGoal &&
 		BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 && shoreMesh &&

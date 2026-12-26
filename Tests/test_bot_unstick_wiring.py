@@ -50,7 +50,7 @@ def main():
           'm_unstickSteps.Reset()' in life and 'ResetClock' not in life and
           not re.search(r'm_now\s*=(?!=)', life), 'finite bans expire on clock restart only')
     for field in ('m_unstickLast', 'm_unstickMuteUntil', 'm_unstickNextTrodden', 'm_unstickNextAlly',
-                  'm_nextDoorUse', 'm_nextVehicle', 'm_vehicleExitAt', 'm_nextGlance',
+                  'm_nextDoorUse', 'm_nextVehicle', 'm_nextGlance',
                   'm_glanceUntil', 'm_nextLookDiagnostic', 'm_badItems'):
         check(field in start, 'local clock resets ' + field)
     check('m_ladderAvoidUntil' not in start and 'm_jumpAvoidUntil' not in start,
