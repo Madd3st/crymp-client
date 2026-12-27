@@ -132,7 +132,7 @@ namespace {
 bool RangeEnabled()
 {
     const auto& cfg=BotConfig::Get();
-    if ((cfg.qaDrive96<1 || cfg.qaDrive96>4 || !gEnv->pSystem->IsDedicated()) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
+    if ((cfg.qaDrive96<1 || cfg.qaDrive96>5 || !gEnv->pSystem->IsDedicated()) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
     auto* fw=g_pGame->GetIGameFramework();
     if (!fw || !CryMPEngineAdapter::LocalExportGate(fw,true,cfg.gateOpen,false)) return false;
     auto* level=fw->GetILevelSystem()->GetCurrentLevel();
@@ -174,7 +174,7 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
     if (!m_rangeStarted)
     {
         m_rangeStarted=true;
-        if (mode==4)
+        if (mode==4 || mode==5)
         {
             // Do not relocate anything while a human player is connected.
             IActorIteratorPtr actors=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
@@ -183,6 +183,9 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
                 auto* player=CPlayer::FromIActor(other);
                 if (player && !player->IsWarsBotActor()) { m_rangeDone=true; return true; }
             }
+        }
+        if (mode==4)
+        {
             auto* system=g_pGame->GetIGameFramework()->GetIVehicleSystem();
             auto* parked=system ? system->GetVehicle(1245) : nullptr;
             bool empty=parked && !parked->IsDestroyed() && parked->GetStatus().vel.GetLength()<0.5f;
@@ -195,13 +198,14 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
             parked->GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),Quat(IDENTITY),Vec3(1971,1445,100.35f)));
             WB_LOG(1,"[WarsBots] RANGE parked obstacle=%u",parked->GetEntityId());
         }
-        const Vec3 start(1978.66f,1534.48f,101.5f);
+        const Vec3 start=mode==5 ? Vec3(2080.7f,1868.5f,98.8f) : Vec3(1978.66f,1534.48f,101.5f);
         actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
         WB_LOG(1,"[WarsBots] RANGE start actor=%u mode=%d",actor.GetEntityId(),BotConfig::Get().qaDrive96);
         return true;
     }
     PsCapturePoint bunker;
-    bunker.id=96; bunker.x=1963.5f; bunker.y=1310.12f; bunker.z=117.77f;
+    if (mode==5) { bunker.id=243; bunker.x=2291.75f; bunker.y=1535.50f; bunker.z=101.06f; }
+    else { bunker.id=96; bunker.x=1963.5f; bunker.y=1310.12f; bunker.z=117.77f; }
     if (!TryRide(actor,*rules,bunker,dt,true))
     {
         WB_LOG(1,"[WarsBots] RANGE failed actor=%u reason=boarding",actor.GetEntityId());
@@ -227,9 +231,19 @@ bool BotBrain::DriveRide(CPlayer& actor)
     if (!seat || seat->IsDriver()==bool(m_ride.driver)) { m_ride={}; return false; }
     const Vec3 pos=v->GetEntity()->GetWorldPos();
     const float left=m_ride.Remaining({pos.x,pos.y,pos.z});
+    float alignment=1.f;
+    if (m_ride.plan.boat && !m_ride.driver)
+    {
+        Vec3 front=v->GetEntity()->GetWorldRotation().GetColumn1();
+        front.z=0.f;
+        const RidePoint& goal=m_ride.plan.end;
+        const Vec3 course(goal[0]-pos.x,goal[1]-pos.y,0.f);
+        const float scale=front.GetLength()*course.GetLength();
+        if (scale>0.01f) alignment=front.Dot(course)/scale;
+    }
     if (!m_ride.boarded)
     {
-        m_ride.Board(m_now,left);
+        m_ride.Board(m_now,left,alignment);
         WB_LOG(1,"[WarsBots] RIDE %s actor=%u vehicle=%u boat=%d remaining=%.1f driver=%u bent=%d extended=%d",m_ride.driver?"passenger":"driving",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left,m_ride.driver,int(m_ride.plan.bent),int(m_ride.plan.extended));
     }
     CGameRules* rules=g_pGame->GetGameRules();
@@ -300,7 +314,10 @@ bool BotBrain::DriveRide(CPlayer& actor)
         }
         if (m_ride.stopping) WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=pedestrian left=%.1f",m_ride.vehicle,m_ride.target,left);
     }
-    m_ride.Observe(m_now,left,valid);
+    const bool turning=m_ride.launchTurn;
+    m_ride.Observe(m_now,left,valid,alignment,v->GetStatus().vel.GetLength2D());
+    if (!turning && m_ride.launchTurn)
+        WB_LOG(1,"[WarsBots] RIDE launch_turn vehicle=%u target=%d initial=%.2f alignment=%.2f left=%.1f speed=%.2f",m_ride.vehicle,m_ride.target,m_ride.launchAlignment,alignment,left,speed);
     if (!wasStopping && m_ride.stopping && !m_ride.yieldSince)
         WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=%s left=%.1f pos=(%.1f,%.1f,%.1f)",
             m_ride.vehicle,m_ride.target,!valid ? "invalid" : m_ride.arrived ? "arrived" :
@@ -461,7 +478,11 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed()) continue;
             const Vec3 p=e->GetWorldPos();
             if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
-            if (range && (p-Vec3(1974.f,1523.f,102.f)).GetLength()>5.f) continue;
+            if (range)
+            {
+                const Vec3 fixture=point.id==243 ? Vec3(2081.f,1872.f,100.f) : Vec3(1974.f,1523.f,102.f);
+                if ((p-fixture).GetLength()>5.f) continue;
+            }
             const char* cls=e->GetClass()->GetName();
             const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
             // From a deck the straight-line estimate ignores the long swim around the hull.

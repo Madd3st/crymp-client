@@ -224,22 +224,32 @@ struct RideState
     int target=0;
     RidePlan plan;
     float since=0, progressAt=0, bestDistance=0, nextExit=0;
+    float launchAlignment=1.f;
+    bool launchTurn=false;
     bool boarded=false, stopping=false, arrived=false, exitRequested=false;
 
     void Begin(unsigned id, int order, const RidePlan& route, float now)
     {
         *this={}; vehicle=id; target=order; plan=route; since=now;
     }
-    void Board(float now, float remaining)
+    void Board(float now, float remaining, float alignment=1.f)
     {
         boarded=true; since=progressAt=now; bestDistance=remaining;
+        launchAlignment=alignment; launchTurn=false;
     }
-    void Observe(float now, float remaining, bool valid)
+    void Observe(float now, float remaining, bool valid, float alignment=1.f, float speed=0.f)
     {
         if (stopping) return;
         if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; reversed=false; reverseUntil=0; }
+        // A boat facing across or away from its course first describes an arc.
+        // Only a moving, aligning launch earns extra time. Never refresh the
+        // distance watchdog on heading alone or extend later stalls.
+        if (valid && plan.boat && !driver && progressAt==since && now-since<=6.f &&
+            launchAlignment<0.5f && alignment>0.5f && alignment-launchAlignment>=0.5f && speed>1.f)
+            launchTurn=true;
         arrived=valid && remaining<=6.f;
-        stopping=arrived || !valid || now-progressAt>(reversed ? 10.f : 6.f) || now-since>50.f;
+        const bool turning=launchTurn && progressAt==since;
+        stopping=arrived || !valid || now-progressAt>((reversed || turning) ? 10.f : 6.f) || now-since>50.f;
     }
     bool CanExit(float now, float speed) const
     {

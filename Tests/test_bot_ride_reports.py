@@ -21,6 +21,21 @@ TRACE = """52.0 [WarsBots] RANGE pedestrian actor=8 hp=100
 
 
 class RideReports(unittest.TestCase):
+    def test_boat_requires_real_travel_and_own_exit(self):
+        boat = """52.1 [WarsBots] RANGE start actor=1 mode=5
+53.0 [WarsBots] RIDE driving actor=1 vehicle=10 boat=1 remaining=80
+53.1 [WarsBots] RANGE sample vehicle=10 pos=(2081,1872,100)
+58.0 [WarsBots] RIDE launch_turn vehicle=10 target=243 initial=-0.53 alignment=0.76
+67.4 [WarsBots] RANGE sample vehicle=10 pos=(2120,1809,100)
+68.2 [WarsBots] RIDE stop vehicle=10 target=243 reason=arrived left=5.8
+68.5 [WarsBots] RIDE detached actor=1 vehicle=10 target=243 arrived=1 requested=1"""
+        self.assertEqual(grade(boat.splitlines(), 5)["status"], "pass")
+        for old, new in (("actor=1 vehicle=10 target", "actor=2 vehicle=10 target"),
+                         ("2120,1809", "2080,1868"), ("boat=1", "boat=0"),
+                         ("target=243", "target=96"), ("arrived=1", "arrived=0"),
+                         ("requested=1", "requested=0"), ("reason=arrived", "reason=stalled")):
+            self.assertNotEqual(grade(boat.replace(old, new).splitlines(), 5)["status"], "pass")
+
     def test_driver_and_passenger(self):
         stats = report((TRACE + "\n90.0 [WarsBots] RIDE driving actor=3 vehicle=10 boat=0 remaining=80").splitlines())
         self.assertEqual(stats["outcomes"]["car"], {"arrived": 1, "incomplete": 1})

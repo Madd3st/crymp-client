@@ -1,4 +1,4 @@
-"""Verify one Shore car journey per isolated run from its authoritative server log."""
+"""Verify one Shore vehicle journey per isolated run from its authoritative server log."""
 import json
 import re
 import sys
@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 def grade(lines, mode):
+    boat = mode == 5
+    target, sx, sy = ("243", 2081, 1872) if boat else ("96", 1974, 1523)
     actor = car = start = stop = None
     pedestrian = hp = brake = None
     cleared = parked = passed = False
@@ -27,7 +29,7 @@ def grade(lines, mode):
             parked = fields["obstacle"] == "1245"
         if not actor:
             continue
-        if action == "driving" and fields.get("actor") == actor and fields.get("boat") == "0":
+        if action == "driving" and fields.get("actor") == actor and fields.get("boat") == str(int(boat)):
             car, start = fields["vehicle"], float(t)
             result.update(status="no_stop", vehicle=car, planned=float(fields["remaining"]))
         if not car or fields.get("vehicle") != car:
@@ -50,8 +52,10 @@ def grade(lines, mode):
                 result["origin"] = [x, y, z]
             result["samples"] += 1
             result["last"] = [x, y, z]
-        if fields.get("target") != "96":
+        if fields.get("target") != target:
             continue
+        if action == "launch_turn":
+            result["turn_seconds"] = round(float(t)-start, 2)
         if action == "reverse":
             result["reverse"] += 1
         elif action == "stop":
@@ -60,10 +64,13 @@ def grade(lines, mode):
         elif action == "detached" and fields.get("actor") == actor:
             result["seconds"] = round(float(t)-start, 2)
             origin = result.get("origin")
-            if not origin or (origin[0]-1974)**2 + (origin[1]-1523)**2 > 25:
+            if not origin or (origin[0]-sx)**2 + (origin[1]-sy)**2 > 25:
                 result["status"] = "bad_start"
             elif stop == "arrived" and result["left"] <= 6 and fields.get("arrived") == "1" and fields.get("requested") == "1":
-                if mode == 3 and not cleared:
+                if boat and (result["planned"] < 75 or
+                             (result["last"][0]-origin[0])**2 + (result["last"][1]-origin[1])**2 < 60**2):
+                    result["status"] = "short_trip"
+                elif mode == 3 and not cleared:
                     result["status"] = "unconfirmed_yield"
                 elif mode == 4 and not (parked and passed and 3 <= result.get("min_gap", 0) <= 12):
                     result["status"] = "unconfirmed_bypass"

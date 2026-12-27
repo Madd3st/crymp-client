@@ -17,7 +17,9 @@ def check(name, ok): checks.append((name, bool(ok)))
 check('range fixture filter is opt-in per call, independent of previous runs',
       'TryRide(actor,*rules,bunker,dt,true)' in brain and
       'TryRide(actor,rules,*point,decisionTime)' in brain and 'float,bool range=false' in brain_h and
-      'if (range && (p-Vec3(1974.f,1523.f,102.f))' in brain and
+      re.search(r'if \(range\)\s*\{\s*const Vec3 fixture=point.id==243', brain) and
+      'm_ride.Board(m_now,left,alignment)' in brain and
+      'm_ride.Observe(m_now,left,valid,alignment,v->GetStatus().vel.GetLength2D())' in brain and
       'if (!BotConfig::Get().qaDrive96 && (m_rangeStarted || m_rangeDone))' in brain)
 check('flag default OFF', re.search(r'int psSquads=0;', cfg_h))
 check('cvar wb_bot_ps_squads bound', '{"wb_bot_ps_squads",&BotConfig::psSquads,' in cfg_c)

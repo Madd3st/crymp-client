@@ -30,6 +30,36 @@ int main(int argc, char** argv)
         auto deep=[](const RidePoint&){return true;};
         auto water=PlanRide(m,boat,boat,proto,true,99.5f,deep);
         CHECK(water.boat && water.saving>3.f);
+        // recoverB60 run-02, driver 131003. The initial turn took the boat
+        // farther from the landing before the six-second stall check.
+        RideState launch;
+        launch.Begin(1281,243,water,0.f);
+        // Approximate headings from seated MOVE TRACE. The live test uses
+        // the vehicle transform, which the archived trace did not record.
+        launch.Board(0.f,80.f,-0.53f);
+        auto idle=launch, wrong=launch, carLaunch=launch, rider=launch;
+        launch.Observe(5.2f,82.f,true,0.84f,2.7f);
+        launch.Observe(6.12f,81.2f,true,0.95f,2.f);
+        CHECK(!launch.stopping && !launch.arrived);
+        auto timeout=launch, invalid=launch, later=launch;
+        timeout.Observe(10.1f,81.f,true,1.f,3.f);
+        invalid.Observe(6.2f,78.f,false,1.f,2.f);
+        later.Observe(7.f,75.f,true);
+        later.Observe(13.1f,74.f,true,1.f,3.f);
+        carLaunch.plan.boat=false;
+        rider.driver=1;
+        for (auto* control : {&idle,&wrong,&carLaunch,&rider}) {
+            control->Observe(5.2f,82.f,true,control==&wrong ? -0.5f : 0.9f,control==&idle ? 0.f : 3.f);
+            control->Observe(6.12f,81.2f,true);
+            CHECK(control->stopping && !control->arrived);
+        }
+        for (auto* control : {&timeout,&invalid,&later}) CHECK(control->stopping && !control->arrived);
+        launch.Observe(8.f,70.f,true);
+        launch.Observe(13.f,30.f,true);
+        launch.Observe(17.f,5.f,true);
+        CHECK(launch.stopping && launch.arrived);
+        launch.Begin(1281,243,water,18.f);
+        CHECK(!launch.launchTurn && !launch.stopping);
         CHECK(PlanRide(m,car,car,energy,false,99.5f,deep).saving>3.f);
         CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,[](const RidePoint&){return false;}).saving);
         CHECK(!PlanRide(m,car,car,car,false,99.5f,deep).saving);
