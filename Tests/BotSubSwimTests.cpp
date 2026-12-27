@@ -59,6 +59,14 @@ int main(int argc, char** argv)
         const RidePoint start={1975.f,1523.f,101.f}, bunker={1963.5f,1310.12f,117.77f};
         auto route=PlanRide(m,start,start,bunker,false,99.5f,deep);
         CHECK(route.bent && route.Length()>130.f);
+        // Shore range: a few cm of suspension drift must not move the turn 30 m later.
+        for (int i=0;i<18;++i)
+        {
+            const RidePoint parked={1974.9f+0.02f*i,1523.1f,101.19f};
+            const auto leg=PlanRide(m,{1978.66f,1534.48f,101.5f},parked,bunker,false,99.48f,deep);
+            CHECK(leg.bent && leg.turn[1]>1425.f && leg.end[1]<1360.f);
+            CHECK(RideDistance(leg.end,bunker)<60.f);
+        }
         RideState turning;
         turning.Begin(11,96,route,0.f);
         CHECK(std::fabs(turning.Remaining(route.board)-route.Length())<0.1f);

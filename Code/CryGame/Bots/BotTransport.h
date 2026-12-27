@@ -56,6 +56,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     const auto water=WaterQueryBounds(sea-feet[2]);
     if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return best;
     const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
+    float bestScore=0.f;
     // Evaluate the complete journey, including the distance already driven to a bend.
     auto scan=[&](RidePoint start,float bearing,float prefix,const RidePoint* first=nullptr)
     {
@@ -77,9 +78,14 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
             }
             if (!wide) break;
             last=p;
-            const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f);
-            if (saving>3.f && saving>best.saving && mesh.Reachable(p.data(),goal.data()))
+            const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f)
+                // A short exit leg spends most of its length turning and braking.
+                -(prefix>0.f && d<40.f ? (40.f-d)*0.12f : 0.f);
+            // Account for foot detours beyond the last validated drivable point.
+            const float score=saving-(boat ? 0.f : 0.025f*RideDistance(p,goal));
+            if (saving>3.f && (!best.saving || score>bestScore) && mesh.Reachable(p.data(),goal.data()))
             {
+                bestScore=score;
                 best={base,p,saving,boat,first ? *first : start,prefix>0.f};
                 if (first) { best.second=start; best.extended=true; }
             }
@@ -99,6 +105,16 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         if (!mesh.Project(bend.data(),snapped.data(),0.8f,4.f,4.f) || snapped[2]<sea+0.25f) continue;
         for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
             scan(snapped,bearing+delta,RideDistance(base,snapped));
+        // Long approaches can turn before a narrow end of the strip.
+        if (length>=120.f)
+        {
+            RidePoint early={base[0]+(length-40.f)*std::cos(bearing),
+                             base[1]+(length-40.f)*std::sin(bearing),snapped[2]};
+            RidePoint pivot;
+            if (mesh.Project(early.data(),pivot.data(),0.8f,4.f,4.f) && pivot[2]>=sea+0.25f)
+                for (float delta : {0.42f,-0.42f})
+                    scan(pivot,bearing+delta,RideDistance(base,pivot));
+        }
     }
     // Extend only the winning strip, limiting the additional fan to five scans.
     if (best.bent && RideDistance(best.turn,best.end)>30.f && RideDistance(best.end,goal)>35.f)
