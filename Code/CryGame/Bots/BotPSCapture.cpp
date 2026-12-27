@@ -601,6 +601,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);
 			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
+			b.riding = isAlive && !respawned && BotConfig::Get().psVehicles == 1 && a->GetLinkedVehicle() != nullptr;
 			if (isAlive && a->GetEntity()) where[id] = a->GetEntity()->GetWorldPos();
 			bots.push_back(b);
 		});

@@ -43,6 +43,7 @@ struct CActor {
     unsigned GetEntityId() const { return id; }
     int GetHealth() const { return health; }
     CActor* GetEntity() { return this; }
+    void* GetLinkedVehicle() { return nullptr; }
     Vec3 GetWorldPos() const { return {id}; }
 };
 struct BotInstance {
@@ -70,7 +71,7 @@ struct Clock {
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
 int sticky = 0;
-struct BotConfig { int psHold = 1, psSticky = sticky; static BotConfig Get() { return {}; } };
+struct BotConfig { int psHold = 1, psSticky = sticky, psVehicles = 1; static BotConfig Get() { return {}; } };
 int snapshots;
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;

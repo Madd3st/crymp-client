@@ -68,6 +68,15 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 			if (p->hold) return b.respawned ? 1 : 0;
 			return b.insideCapture ? 2 : 3;
 		};
+        auto guardCost = [&](const TeamBot& b)
+        {
+            const TeamOrder* p = FindPrev(prev, b.id);
+            // At equal duty rank allow up to two seconds of extra walking
+            // (5 m/s) to keep an active ride intact. Never protect stale trips.
+            const bool recall = b.riding && !b.respawned && p && attacks(*p)
+                && p->target != g->id && freeTarget(p->target);
+            return walk(b.id, *g) + (recall ? 10.f : 0.f);
+        };
 		size_t best = pool.size();
 		for (size_t i = 0; i < pool.size(); ++i)
 		{
@@ -75,7 +84,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 			if (r == 9) continue;
 			if (best == pool.size()) { best = i; continue; }
 			const int rb = rank(pool[best]);
-			if (r != rb ? r < rb : walk(pool[i].id, *g) < walk(pool[best].id, *g)) best = i;
+			if (r != rb ? r < rb : guardCost(pool[i]) < guardCost(pool[best])) best = i;
 		}
 		if (best == pool.size()) break;   // nobody alive
 		const TeamBot b = pool[best];

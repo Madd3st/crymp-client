@@ -113,6 +113,36 @@ int main()
 {
 	TeamPlanConfig cfg; cfg.d059 = true;
 	const TeamPathCost none;
+    // Shore: #96 is still open when #689 needs a guard. Do not recall
+    // someone already aboard if an equally suitable foot bot is close.
+    {
+        auto map=Map();
+        for (auto& point:map) point.owner=2;
+        At(map,689).owner=1;
+        auto team=Bots(6);
+        Orders previous;
+        TeamOrder attack; attack.bot=100; attack.target=96; attack.kind=PsKind::Bunker; attack.pair=1;
+        previous.push_back(attack);
+        auto guard=[&](float secondCost) {
+            auto orders=PlanStickyOrders(map,team,1,1,TeamEvent::Captured,previous,cfg,
+                [=](unsigned id,int){return id==100 ? 10.f : id==101 ? secondCost : 100.f;});
+            for(const auto& order:orders) if(order.hold && order.target==689) return order.bot;
+            return 0u;
+        };
+        CHECK(guard(15.f)==100);
+        team[0].riding=true;
+        CHECK(guard(15.f)==101);
+        CHECK(guard(60.f)==100);
+        team[1].alive=false;
+        CHECK(guard(15.f)==100);
+        team[1].alive=true;
+        At(map,96).reachable=false;
+        CHECK(guard(15.f)==100);
+        At(map,96).reachable=true;
+        At(map,96).owner=1;
+        At(map,96).quiet=100;
+        CHECK(guard(15.f)==100);
+    }
 	// 1. The first plan: whole pairs, different targets, one pair on the prototype.
 	auto t = Map();
 	auto bots = Bots(8);
