@@ -137,6 +137,19 @@ struct RideState
         }
         return now<reverseUntil;
     }
+    RidePoint LookAhead(const RidePoint& pos,float speed) const
+    {
+        const auto end=Aim();
+        const auto start=passedSecond ? plan.second : passedTurn ? plan.turn : plan.board;
+        const float length=RideDistance(start,end);
+        if (length<1.f) return end;
+        const float dx=(end[0]-start[0])/length, dy=(end[1]-start[1])/length;
+        const float along=(pos[0]-start[0])*dx+(pos[1]-start[1])*dy;
+        const float lead=9.f+0.6f*speed;
+        const float d=along+lead;
+        if (d>=length || d<0.f) return end;
+        return {start[0]+dx*d,start[1]+dy*d,start[2]+(end[2]-start[2])*d/length};
+    }
     RidePoint Aim() const
     {
         if (plan.bent && !passedTurn) return plan.turn;

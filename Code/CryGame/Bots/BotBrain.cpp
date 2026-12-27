@@ -163,6 +163,7 @@ bool BotBrain::Start(BotInstance& bot)
 	// Only Start rewinds the local clock. ResetLife on respawn keeps live deadlines.
 	// Ladder/jump avoidance uses engine time and must survive a local restart.
 	m_now = 0;
+    m_rangeStarted=m_rangeDone=false; m_rangeTrace=0;
 	m_unstickSteps.ResetClock();
 	m_unstickBlocks.erase(std::remove_if(m_unstickBlocks.begin(),m_unstickBlocks.end(),
 		[](const NavCostBlock& b){ return b.until >= 0.f; }),m_unstickBlocks.end());
@@ -250,6 +251,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
 	if (BotConfig::Get().ladder!=1 && (m_ladder.Active() || m_ladderNativeLocked)) CancelLadder(actor,"gate_off",false);
 	if (BotConfig::Get().ladder==1 && m_ladder.Active()) { UpdateLadder(actor,decisionTime); return; }
     if (m_ride.vehicle && DriveRide(actor)) return;
+    if (BotConfig::Get().qaDrive96 && DriveRange(actor,decisionTime)) return;
     if(UpdateTest(actor,decisionTime))return;
     {   // SPEC-006a p. 4 (Codex #41): the swim-out owns the tick before weapon/PS hold/unreachable/roam/combat
         const Vec3 feet=actor.GetEntity()->GetWorldPos();

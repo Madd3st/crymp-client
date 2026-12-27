@@ -70,6 +70,9 @@ int main(int argc, char** argv)
         RideState testRide;
         testRide.Begin(11,96,triple,0.f);
         CHECK(testRide.Aim()==triple.turn);
+        const auto steering=testRide.LookAhead({2,4,0},5.f);
+        CHECK(steering[0]==14.f && steering[1]==0.f);
+        CHECK(testRide.LookAhead({18,0,0},8.f)==triple.turn);
         CHECK(std::fabs(testRide.Remaining(triple.board)-triple.Length())<0.01f);
         testRide.Remaining(triple.turn);
         CHECK(testRide.Aim()==triple.second);

@@ -1,6 +1,8 @@
 #include "PortIncludes.h"
 #define WB_BRAIN_BASE 6000
 #include "BotBrainInternal.h"
+#include "CryMPEngineAdapter.h"
+#include "CryCommon/CryAction/ILevelSystem.h"
 #include "CryCommon/Cry3DEngine/I3DEngine.h"
 
 namespace WarsBots
@@ -126,6 +128,46 @@ bool DriveTo(IVehicle& v,const RidePoint& goal,float speed)
 }
 }
 
+namespace {
+bool RangeEnabled()
+{
+    const auto& cfg=BotConfig::Get();
+    if ((cfg.qaDrive96!=1 && cfg.qaDrive96!=2) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
+    auto* fw=g_pGame->GetIGameFramework();
+    if (!fw || !CryMPEngineAdapter::LocalExportGate(fw,true,cfg.gateOpen,false)) return false;
+    auto* level=fw->GetILevelSystem()->GetCurrentLevel();
+    const char* name=level && level->GetLevelInfo() ? level->GetLevelInfo()->GetName() : nullptr;
+    auto* mode=gEnv->pConsole->GetCVar("sv_gamerules");
+    return name && (!_stricmp(name,"multiplayer/ps/shore") || !_stricmp(name,"shore")) &&
+        mode && !_stricmp(mode->GetString(),"PowerStruggle");
+}
+}
+
+bool BotBrain::DriveRange(CPlayer& actor,float dt)
+{
+    if (!RangeEnabled()) return false;
+    // Keep the other team at spawn. Wait through the PS round restart.
+    if (m_number!=2 || m_rangeDone || gEnv->pTimer->GetCurrTime()<52.f) return true;
+    auto* rules=g_pGame->GetGameRules();
+    if (!rules || actor.GetLinkedVehicle()) return true;
+    if (!m_rangeStarted)
+    {
+        m_rangeStarted=true;
+        const Vec3 start(1978.66f,1534.48f,101.5f);
+        actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
+        WB_LOG(1,"[WarsBots] RANGE start actor=%u mode=%d",actor.GetEntityId(),BotConfig::Get().qaDrive96);
+        return true;
+    }
+    PsCapturePoint bunker;
+    bunker.id=96; bunker.x=1963.5f; bunker.y=1310.12f; bunker.z=117.77f;
+    if (!TryRide(actor,*rules,bunker,dt))
+    {
+        WB_LOG(1,"[WarsBots] RANGE failed actor=%u reason=boarding",actor.GetEntityId());
+        m_rangeDone=true;
+    }
+    return true;
+}
+
 bool BotBrain::DriveRide(CPlayer& actor)
 {
     IVehicle* v=actor.GetLinkedVehicle();
@@ -134,6 +176,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
         if (m_ride.boarded)
         {
             WB_LOG(1,"[WarsBots] RIDE detached actor=%u vehicle=%u target=%d arrived=%d requested=%d",actor.GetEntityId(),m_ride.vehicle,m_ride.target,int(m_ride.arrived),int(m_ride.exitRequested));
+            if (m_rangeStarted) m_rangeDone=true;
             m_ride={}; m_nextVehicle=m_now+20.f; m_nextRepath=0; m_nextPsCapture=0;
         }
         return false;
@@ -148,8 +191,9 @@ bool BotBrain::DriveRide(CPlayer& actor)
         WB_LOG(1,"[WarsBots] RIDE %s actor=%u vehicle=%u boat=%d remaining=%.1f driver=%u bent=%d extended=%d",m_ride.driver?"passenger":"driving",actor.GetEntityId(),m_ride.vehicle,int(m_ride.plan.boat),left,m_ride.driver,int(m_ride.plan.bent),int(m_ride.plan.extended));
     }
     CGameRules* rules=g_pGame->GetGameRules();
-    const auto* order=rules ? PSTeamOrder(actor.GetEntityId(),rules->GetTeam(actor.GetEntityId()),*rules) : nullptr;
-    const bool valid=BotConfig::Get().psVehicles==1 && order && !order->hold && order->target==m_ride.target && !v->IsDestroyed();
+    const bool range=m_rangeStarted && RangeEnabled();
+    const auto* order=rules && !range ? PSTeamOrder(actor.GetEntityId(),rules->GetTeam(actor.GetEntityId()),*rules) : nullptr;
+    const bool valid=BotConfig::Get().psVehicles==1 && (range || (order && !order->hold && order->target==m_ride.target)) && !v->IsDestroyed();
     const float speed=v->GetStatus().vel.GetLength();
     if (m_ride.driver)
     {
@@ -190,7 +234,15 @@ bool BotBrain::DriveRide(CPlayer& actor)
     if (!m_ride.stopping)
     {
         RidePoint aim=m_ride.Aim();
+        const bool tracking=!m_ride.plan.boat && (!range || BotConfig::Get().qaDrive96!=2);
+        if (range && m_now>=m_rangeTrace)
+        {
+            WB_LOG(1,"[WarsBots] RANGE sample vehicle=%u pos=(%.2f,%.2f,%.2f) speed=%.2f left=%.2f side=%d",
+                m_ride.vehicle,pos.x,pos.y,pos.z,speed,left,m_ride.side);
+            m_rangeTrace=m_now+0.4f;
+        }
         const float desired=RideDistance({pos.x,pos.y,pos.z},aim)<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);
+        if (tracking) aim=m_ride.LookAhead({pos.x,pos.y,pos.z},speed);
         Vec3 heading(aim[0]-pos.x,aim[1]-pos.y,0.f);
         heading.NormalizeSafe(FORWARD_DIRECTION);
         Vec3 side(-heading.y,heading.x,0.f);
@@ -326,6 +378,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed()) continue;
             const Vec3 p=e->GetWorldPos();
             if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
+            if (m_rangeStarted && (p-Vec3(1974.f,1523.f,102.f)).GetLength()>5.f) continue;
             const char* cls=e->GetClass()->GetName();
             const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
             // From a deck the straight-line estimate ignores the long swim around the hull.
