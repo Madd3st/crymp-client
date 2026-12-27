@@ -37,7 +37,9 @@ public:
         if (swim.Probe(now,p[0],p[1]))
         {
             step.attempted = true;
-            const bool extended = swim.returned;
+            // A leg that never left the original 4 m circle failed too.
+            // Short forward-first probes can select the same blocked side twice.
+            const bool extended = swim.returned || (!swim.departed && now<=swim.watchUntil);
             step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint,extended);
             if (step.found)
             {

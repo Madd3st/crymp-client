@@ -517,6 +517,24 @@ int main(int argc, char** argv)
         watch.Probe(5,1,0);
         CHECK(!watch.returned);
     }
+    // trafficEB #14: the short westward probe succeeded on the mesh six
+    // times, but the actor's X stayed at 2087.77. A retry must try the other side.
+    {
+        BotTravelTasks tasks;
+        const float target[]={1960.98f,1387.64f,110.26f};
+        const auto water=WaterQueryBounds(1.3f);
+        const float first[]={2087.77f,1894.7f,98.2f}, second[]={2087.77f,1897.6f,98.2f};
+        for (int i=0;i<10;++i) CHECK(!tasks.Swim(m,float(i),first,target,water).attempted);
+        auto leg=tasks.Swim(m,10.f,first,target,water);
+        CHECK(leg.point && leg.point[0]<first[0]-4.f);
+        for (int i=11;i<20;++i) CHECK(!tasks.Swim(m,float(i),second,target,water).attempted);
+        auto retry=tasks.Swim(m,20.f,second,target,water);
+        CHECK(retry.point && retry.point[0]>second[0]+10.f);
+        CHECK(retry.point && m.RayClear(second,retry.point,&water) && !m.SolidAbove(retry.point));
+        CHECK(retry.point && m.Reachable(retry.point,target,2.6f,&water));
+        tasks.CancelSwim();
+        CHECK(!tasks.Swim(m,21.f,second,target,water).attempted);
+    }
     // 118654a7 #14: after reaching a 14 m leg the path led back to the hull.
     // The forward diagonal on the old side must not outrank a clear retreat on the other.
     for (float y : {1893.9f,1895.3f,1896.4f})
