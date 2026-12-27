@@ -132,7 +132,7 @@ namespace {
 bool RangeEnabled()
 {
     const auto& cfg=BotConfig::Get();
-    if ((cfg.qaDrive96!=1 && cfg.qaDrive96!=2) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
+    if ((cfg.qaDrive96<1 || cfg.qaDrive96>4 || !gEnv->pSystem->IsDedicated()) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
     auto* fw=g_pGame->GetIGameFramework();
     if (!fw || !CryMPEngineAdapter::LocalExportGate(fw,true,cfg.gateOpen,false)) return false;
     auto* level=fw->GetILevelSystem()->GetCurrentLevel();
@@ -146,13 +146,48 @@ bool RangeEnabled()
 bool BotBrain::DriveRange(CPlayer& actor,float dt)
 {
     if (!RangeEnabled()) return false;
-    // Keep the other team at spawn. Wait through the PS round restart.
+    // Controlled fixtures on the isolated dedicated server, after the round restart.
+    const int mode=BotConfig::Get().qaDrive96;
+    if (m_number==1 && mode==3 && !m_rangeDone && gEnv->pTimer->GetCurrTime()>=52.f && !actor.GetLinkedVehicle())
+    {
+        if (!m_rangeStarted)
+        {
+            m_rangeStarted=true;
+            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1973,1467,102.7f)));
+            WB_LOG(1,"[WarsBots] RANGE pedestrian actor=%u hp=%d",actor.GetEntityId(),actor.GetHealth());
+        }
+        g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+            auto* car=b.GetActor() ? b.GetActor()->GetLinkedVehicle() : nullptr;
+            if (!car || !b.Brain().m_ride.yieldSince) return;
+            const float distance=(car->GetEntity()->GetWorldPos()-actor.GetEntity()->GetWorldPos()).GetLength2D();
+            if (car->GetStatus().vel.GetLength()>0.35f || distance>18.f) { m_rangeStopped=0; return; }
+            if (!m_rangeStopped) m_rangeStopped=m_now;
+            if (m_now-m_rangeStopped<1.f) return;
+            WB_LOG(1,"[WarsBots] RANGE clear actor=%u vehicle=%u hp=%d gap=%.2f",actor.GetEntityId(),car->GetEntityId(),actor.GetHealth(),distance);
+            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1983,1467,103.f)));
+            m_rangeDone=true;
+        });
+    }
     if (m_number!=2 || m_rangeDone || gEnv->pTimer->GetCurrTime()<52.f) return true;
     auto* rules=g_pGame->GetGameRules();
     if (!rules || actor.GetLinkedVehicle()) return true;
     if (!m_rangeStarted)
     {
         m_rangeStarted=true;
+        if (mode==4)
+        {
+            auto* system=g_pGame->GetIGameFramework()->GetIVehicleSystem();
+            auto* parked=system ? system->GetVehicle(1245) : nullptr;
+            bool empty=parked && !parked->IsDestroyed() && parked->GetStatus().vel.GetLength()<0.5f;
+            for (unsigned i=1;empty && i<=parked->GetSeatCount();++i)
+            {
+                auto* seat=parked->GetSeatById(i);
+                empty=seat && !seat->GetPassenger();
+            }
+            if (!empty) { m_rangeDone=true; WB_LOG(1,"[WarsBots] RANGE failed reason=no_fixture"); return true; }
+            parked->GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),Quat(IDENTITY),Vec3(1973,1467,102.7f)));
+            WB_LOG(1,"[WarsBots] RANGE parked obstacle=%u",parked->GetEntityId());
+        }
         const Vec3 start(1978.66f,1534.48f,101.5f);
         actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
         WB_LOG(1,"[WarsBots] RANGE start actor=%u mode=%d",actor.GetEntityId(),BotConfig::Get().qaDrive96);
@@ -226,8 +261,40 @@ bool BotBrain::DriveRide(CPlayer& actor)
         if (waiting) { DriveTo(*v,m_ride.plan.end,0.f); return true; }
     }
     const bool wasStopping=m_ride.stopping;
+    if (valid && !wasStopping && !m_ride.plan.boat && m_now-m_ride.since<50.f)
+    {
+        Vec3 front=v->GetEntity()->GetWorldRotation().GetColumn1();
+        front.z=0.f;
+        front.NormalizeSafe(FORWARD_DIRECTION);
+        if (m_now<m_ride.reverseUntil || v->GetStatus().vel.Dot(front)<-0.5f) front=-front;
+        const Vec3 side(-front.y,front.x,0.f);
+        EntityId danger=0;
+        IActorIteratorPtr actors=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
+        while (IActor* other=actors->Next())
+        {
+            CPlayer* player=CPlayer::FromIActor(other);
+            if (!player || player==&actor || player->GetHealth()<=0 || player->GetLinkedVehicle() ||
+                player->GetEntity()->IsHidden() || player->GetSpectatorMode()!=CActor::eASM_None) continue;
+            const Vec3 delta=player->GetEntity()->GetWorldPos()-pos;
+            if (delta.GetLengthSquared()>35.f*35.f) continue;
+            pe_status_dynamics motion;
+            auto* physics=player->GetEntity()->GetPhysics();
+            const Vec3 velocity=physics && physics->GetStatus(&motion) ? motion.v : Vec3(ZERO);
+            if (PedestrianConflict(delta.Dot(front),delta.Dot(side),delta.z,std::max(speed,m_ride.brakeSpeed),velocity.Dot(front),velocity.Dot(side)))
+            { danger=player->GetEntityId(); break; }
+        }
+        const bool yielding=m_ride.yieldSince!=0;
+        if (m_ride.Yield(m_now,danger!=0))
+        {
+            if (!yielding) m_ride.brakeSpeed=speed;
+            if (!yielding) WB_LOG(1,"[WarsBots] RIDE brake vehicle=%u pedestrian=%u speed=%.2f",m_ride.vehicle,danger,speed);
+            DriveTo(*v,m_ride.Aim(),0.f);
+            return true;
+        }
+        if (m_ride.stopping) WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=pedestrian left=%.1f",m_ride.vehicle,m_ride.target,left);
+    }
     m_ride.Observe(m_now,left,valid);
-    if (!wasStopping && m_ride.stopping)
+    if (!wasStopping && m_ride.stopping && !m_ride.yieldSince)
         WB_LOG(1,"[WarsBots] RIDE stop vehicle=%u target=%d reason=%s left=%.1f pos=(%.1f,%.1f,%.1f)",
             m_ride.vehicle,m_ride.target,!valid ? "invalid" : m_ride.arrived ? "arrived" :
             m_now-m_ride.since>50.f ? "timeout" : "stalled",left,pos.x,pos.y,pos.z);
@@ -239,6 +306,15 @@ bool BotBrain::DriveRide(CPlayer& actor)
         {
             WB_LOG(1,"[WarsBots] RANGE sample vehicle=%u pos=(%.2f,%.2f,%.2f) speed=%.2f left=%.2f side=%d",
                 m_ride.vehicle,pos.x,pos.y,pos.z,speed,left,m_ride.side);
+            if (BotConfig::Get().qaDrive96==4)
+            {
+                auto* parked=gEnv->pEntitySystem->GetEntity(1245);
+                if (parked)
+                {
+                    const Vec3 p=parked->GetWorldPos();
+                    WB_LOG(1,"[WarsBots] RANGE obstacle vehicle=%u pos=(%.2f,%.2f,%.2f) gap=%.2f",m_ride.vehicle,p.x,p.y,p.z,(p-pos).GetLength2D());
+                }
+            }
             m_rangeTrace=m_now+0.4f;
         }
         const float desired=RideDistance({pos.x,pos.y,pos.z},aim)<16.f ? 4.f : (m_ride.plan.boat ? 11.f : 10.f);

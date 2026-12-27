@@ -67,6 +67,16 @@ int main(int argc, char** argv)
             CHECK(leg.bent && leg.turn[1]>1425.f && leg.end[1]<1360.f);
             CHECK(RideDistance(leg.end,bunker)<60.f);
         }
+        CHECK(PedestrianConflict(12,0,0,9,0,0));
+        CHECK(PedestrianConflict(10,4,0,8,0,-4));
+        CHECK(!PedestrianConflict(10,4,0,8,0,4));
+        CHECK(!PedestrianConflict(10,0,4,8,0,0));
+        CHECK(!PedestrianConflict(-3,0,0,8,0,0));
+        RideState brake;
+        CHECK(brake.Yield(1,true) && brake.Yield(1.2f,false));
+        CHECK(!brake.Yield(1.6f,false) && !brake.yieldSince);
+        CHECK(brake.Yield(2,true));
+        CHECK(!brake.Yield(8.1f,true) && brake.stopping);
         RideState turning;
         turning.Begin(11,96,route,0.f);
         CHECK(std::fabs(turning.Remaining(route.board)-route.Length())<0.1f);

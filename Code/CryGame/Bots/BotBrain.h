@@ -105,7 +105,7 @@ private:
     bool DriveRide(CPlayer&);
     bool DriveRange(CPlayer&,float);
     bool m_rangeStarted=false, m_rangeDone=false;
-    float m_rangeTrace=0;
+    float m_rangeTrace=0, m_rangeStopped=0;
 	bool PSTryBuy(BotInstance& bot,CPlayer& actor); // DS-049 #3; C-139: true when the primary was bought
     void UpdateCombat(BotInstance& bot,CPlayer& actor,float decisionTime);
     bool TryVantageCombat(BotInstance& bot,CPlayer& actor,const Vec3& aim,float distance,bool visible,float decisionTime);

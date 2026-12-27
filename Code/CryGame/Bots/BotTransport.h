@@ -127,8 +127,30 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     return best;
 }
 
+// Project relative motion into the car's forward and lateral axes.
+inline bool PedestrianConflict(float ahead,float lateral,float height,float speed,
+                               float alongSpeed,float crossSpeed)
+{
+    if (std::fabs(height)>2.5f || ahead<0.f || ahead>5.f+speed*0.4f+speed*speed/9.f) return false;
+    const float closing=speed-alongSpeed;
+    const float eta=closing>0.5f ? (ahead-2.5f)/closing : 0.f;
+    const float look=eta<0.f ? 0.f : eta>1.5f ? 1.5f : eta;
+    return std::fabs(lateral)<1.9f || std::fabs(lateral+look*crossSpeed)<2.f;
+}
+
 struct RideState
 {
+    float yieldSince=0, brakeUntil=0, brakeSpeed=0;
+    bool Yield(float now,bool danger)
+    {
+        if (danger) brakeUntil=now+0.45f;
+        if (now>=brakeUntil) { yieldSince=brakeSpeed=0; return false; }
+        if (!yieldSince) yieldSince=now;
+        reverseUntil=bypassUntil=0;
+        if (now-yieldSince>6.f) { stopping=true; return false; }
+        progressAt=now;
+        return true;
+    }
     float boardBest=1e9f, boardProgress=0;
     bool Approach(float now,float distance)
     {

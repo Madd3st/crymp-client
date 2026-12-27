@@ -163,7 +163,7 @@ bool BotBrain::Start(BotInstance& bot)
 	// Only Start rewinds the local clock. ResetLife on respawn keeps live deadlines.
 	// Ladder/jump avoidance uses engine time and must survive a local restart.
 	m_now = 0;
-    m_rangeStarted=m_rangeDone=false; m_rangeTrace=0;
+    m_rangeStarted=m_rangeDone=false; m_rangeTrace=m_rangeStopped=0;
 	m_unstickSteps.ResetClock();
 	m_unstickBlocks.erase(std::remove_if(m_unstickBlocks.begin(),m_unstickBlocks.end(),
 		[](const NavCostBlock& b){ return b.until >= 0.f; }),m_unstickBlocks.end());
