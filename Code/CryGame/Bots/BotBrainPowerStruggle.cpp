@@ -279,7 +279,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
             if (delta.GetLengthSquared()>35.f*35.f) continue;
             pe_status_dynamics motion;
             auto* physics=player->GetEntity()->GetPhysics();
-            const Vec3 velocity=physics && physics->GetStatus(&motion) ? motion.v : Vec3(ZERO);
+            const Vec3 velocity=physics && physics->GetStatus(&motion) ? motion.v : Vec3(0.f,0.f,0.f);
             if (PedestrianConflict(delta.Dot(front),delta.Dot(side),delta.z,std::max(speed,m_ride.brakeSpeed),velocity.Dot(front),velocity.Dot(side)))
             { danger=player->GetEntityId(); break; }
         }
