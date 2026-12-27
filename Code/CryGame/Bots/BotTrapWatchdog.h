@@ -44,16 +44,18 @@ public:
  float attemptTime=2.f;   // seconds per attempt
  int attempts=6;          // jump, step left, jump, step right, jump, step back -> 12 s before the self-kill
  float freedDist=2.f;     // grounded and this far (2D) from the anchor = freed
- void Reset() { m_active=false; m_freed=false; m_killed=false; m_next=0; }
+ void Reset() { m_active=false; m_freed=false; m_killed=false; m_next=0; ClearRequests(); }
  bool Active() const { return m_active; }
  bool Freed() const { return m_freed; }
- void Begin(float x,float y,float now) { m_active=true; m_freed=false; m_killed=false; m_next=0; m_x=x; m_y=y; m_since=now; }
+ void Begin(float x,float y,float now) { m_active=true; m_freed=false; m_killed=false; m_next=0; ClearRequests(); m_x=x; m_y=y; m_since=now; }
  int Attempt() const { return m_next; }
+ int stepsRequested=0, jumpsRequested=0, rejectedSlots=0;
+ void ClearRequests() { stepsRequested=jumpsRequested=rejectedSlots=0; }
  // The action to start at this tick (each once), or None. Freed ends the series (Freed() true, Active() false).
  TrapResortAction Update(float x,float y,bool grounded,float now)
  {
   if (!m_active) return TrapResortAction::None;
-  if (now<m_since) { m_since=now; m_next=0; }   // clock rollback (same-map reset): start the series again
+  if (now<m_since) { m_since=now; m_next=0; ClearRequests(); }   // clock rollback (same-map reset): start the series again
   const float dx=x-m_x,dy=y-m_y;
   if (grounded && dx*dx+dy*dy>=freedDist*freedDist) { m_active=false; m_freed=true; return TrapResortAction::None; }
   if (m_next<attempts && now>=m_since+attemptTime*float(m_next))

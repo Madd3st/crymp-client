@@ -83,8 +83,9 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         m_combat.StopFire();m_locomotion.Stop(actor);
         CGameRules* rules=g_pGame->GetGameRules();
         const bool called=rules && Script::CallMethod(rules->GetEntity()->GetScriptTable(),"KillPlayer",actor.GetEntity()->GetScriptTable());
-        WB_LOG(1,"[WarsBots] TRAP4 kill actor=%u attempts=%d moved=%.1f pos=(%.2f,%.2f,%.2f).",
-            actor.GetEntityId(),m_trapResort.attempts,m_trapResort.Moved(p.x,p.y),p.x,p.y,p.z);
+        WB_LOG(1,"[WarsBots] TRAP4 kill actor=%u slots=%d moved=%.1f pos=(%.2f,%.2f,%.2f) steps=%d jumps=%d rejected=%d.",
+            actor.GetEntityId(),m_trapResort.Attempt(),m_trapResort.Moved(p.x,p.y),p.x,p.y,p.z,
+            m_trapResort.stepsRequested,m_trapResort.jumpsRequested,m_trapResort.rejectedSlots);
         WB_LOG(1,"[WarsBots] TRAP RECOVERY level=4 actor=%u nativeSelfKill=%d health=%d.",actor.GetEntityId(),called?1:0,actor.GetHealth());
         m_trapResort.Reset(); m_trapStepUntil=0; m_trapResortJump=false;
         return true;
@@ -94,25 +95,53 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
     if (act==TrapResortAction::Jump)
     {
         m_trapResortJump=true; m_trapStepUntil=0.f; // vertical only, including after the request
-        WB_LOG(1,"[WarsBots] TRAP4 jump actor=%u attempt=%d pos=(%.2f,%.2f,%.2f).",actor.GetEntityId(),m_trapResort.Attempt(),p.x,p.y,p.z);
+        WB_LOG(1,"[WarsBots] TRAP4 jump actor=%u attempt=%d pos=(%.2f,%.2f,%.2f) phase=scheduled.",actor.GetEntityId(),m_trapResort.Attempt(),p.x,p.y,p.z);
     }
     else if (act!=TrapResortAction::None)
     {
-        const Vec3 dir=act==TrapResortAction::StepLeft?side:act==TrapResortAction::StepRight?-side:-forward;
+        const Vec3 preferred=act==TrapResortAction::StepLeft?side:act==TrapResortAction::StepRight?-side:-forward;
         NavMeshCore* mesh=CurrentNavMesh();
         const float a[3]={p.x,p.y,p.z};
+        float snapped[3];
+        const bool startOk=mesh && mesh->Project(a,snapped,0.5f,1.f,2.f);
+        int noPoly=0, noRay=0;
         float dist=0.f;
-        for (float d:{3.f,1.5f})
-        {
-            const Vec3 q3=p+dir*d;
-            const float q[3]={q3.x,q3.y,q3.z};
-            if (mesh && mesh->PolyAt(q)!=0 && mesh->RayClear(a,q)) { dist=d; break; }
-        }
         m_trapResortJump=false;
-        m_trapStepGoal=p+dir*dist;
-        m_trapStepUntil=dist>0.f?m_now+m_trapResort.attemptTime:0.f;
-        WB_LOG(1,"[WarsBots] TRAP4 step actor=%u attempt=%d dir=%s dist=%.1f to=(%.2f,%.2f,%.2f) pos=(%.2f,%.2f,%.2f).",
-            actor.GetEntityId(),m_trapResort.Attempt(),TrapResortName(act),dist,p.x+dir.x*dist,p.y+dir.y*dist,p.z,p.x,p.y,p.z);
+        m_trapStepUntil=0.f;
+        // A narrow strip can be almost perpendicular to all three planned retreats.
+        // Prefer a full escape over a short shuffle. Try the requested side first,
+        // then the nearest clear heading of a bounded world-space fan.
+        if (startOk) for (float d:{3.f,1.5f})
+        {
+            float best=-2.f;
+            for (int i=-1;i<16;++i)
+            {
+                const float angle=float(i)*0.3926990817f;
+                const Vec3 dir=i<0 ? preferred : Vec3(std::cos(angle),std::sin(angle),0.f);
+                const float score=dir.x*preferred.x+dir.y*preferred.y;
+                if (score<=best) continue;
+                const Vec3 goal=p+dir*d;
+                const float q[3]={goal.x,goal.y,goal.z};
+                if (!mesh->PolyAt(q)) { ++noPoly; continue; }
+                if (!mesh->RayClear(a,q)) { ++noRay; continue; }
+                m_trapStepGoal=goal; best=score; dist=d;
+                if (i<0) break;
+            }
+            if (dist>0.f) break;
+        }
+        if (dist>0.f)
+        {
+            ++m_trapResort.stepsRequested;
+            m_trapStepUntil=m_now+m_trapResort.attemptTime;
+            WB_LOG(1,"[WarsBots] TRAP4 step actor=%u attempt=%d preferred=%s dist=%.1f to=(%.2f,%.2f,%.2f) pos=(%.2f,%.2f,%.2f) polyReject=%d rayReject=%d",
+                actor.GetEntityId(),m_trapResort.Attempt(),TrapResortName(act),dist,m_trapStepGoal.x,m_trapStepGoal.y,m_trapStepGoal.z,p.x,p.y,p.z,noPoly,noRay);
+        }
+        else
+        {
+            ++m_trapResort.rejectedSlots;
+            WB_LOG(1,"[WarsBots] TRAP4 rejected actor=%u slot=%d reason=%s pos=(%.2f,%.2f,%.2f) polyReject=%d rayReject=%d",
+                actor.GetEntityId(),m_trapResort.Attempt(),!mesh ? "no_mesh" : !startOk ? "off_mesh" : "blocked",p.x,p.y,p.z,noPoly,noRay);
+        }
     }
     // the request of the running attempt (held until the attempt's time is over)
     m_combat.StopFire();m_intent.combat=BotCombatIntent::None;
@@ -123,7 +152,11 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
     m_intent.strafe=false;WBI(gait,BotGait::Run);WBI(suitMode,NANOMODE_DEFENSE);
     WBI(jump,BotJump::None);
     if (m_trapResortJump && m_blackboard.grounded && m_blackboard.mode==NANOMODE_DEFENSE && m_now>=m_blackboard.nextJump)
-    { WBI(jump,BotJump::Normal);m_trapResortJump=false; } // Executor still requires JumpSpace.
+    {
+        WBI(jump,BotJump::Normal); m_trapResortJump=false;
+        ++m_trapResort.jumpsRequested;
+        WB_LOG(1,"[WarsBots] TRAP4 jump_request actor=%u slot=%d",actor.GetEntityId(),m_trapResort.Attempt());
+    } // Executor still requires JumpSpace.
     return false;
 }
 
