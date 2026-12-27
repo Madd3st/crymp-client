@@ -33,10 +33,12 @@
 
 | Значение | Переменные |
 | --- | --- |
-| 0 | `wb_demo_record`, `wb_move_trace`, `wb_fire_diagnostics`, `wb_physics_diagnostics`, `wb_probe_runner`, `wb_qa_socom_only`, `wb_qa_drive96` |
+| 0 | `wb_demo_record`, `wb_move_trace`, `wb_fire_diagnostics`, `wb_physics_diagnostics`, `wb_probe_runner`, `wb_qa_socom_only`, `wb_qa_drive96`, `wb_qa_motion` |
 | 1 | `wb_log` |
 | 4 | `wb_move_trace_hz`, `wb_move_trace_server_hz` |
 | 20 | `wb_demo_hz` |
+
+`wb_qa_motion 1` включает изолированный [полигон движения](STATUS.md) на локальном выделенном сервере PS/Shore. Использовать с четырьмя ботами и выключенным `wb_qa_drive96`. `wb_physics_diagnostics 1` добавляет к снимкам физики журнал решений MOTOR и на полигоне выводит попадания лучей.
 
 ## Защита точки в Power Struggle
 
