@@ -30,6 +30,7 @@ struct BotIntent
 	bool unstickStrength = false; // SPEC-004 Strength exit step: keep the Strength suit (no policy override); JumpSpace still checked
 	bool unstickClimb = false;    // SPEC-004 Jump/Strength exit steps: JumpSpace accepts an uphill landing on a slope
 	bool meshPath = false;
+	bool trapStep = false; // validated TRAP4 leg, never a jump or ordinary avoidance
 	bool swimDown = false;        // SPEC-006a p. 4: native swim descent (ACTION_CROUCH) while swimming out under a hull
 	bool swimUp = false;          // SPEC-006a p. 4 (Codex #41): native controlled ascent (ACTION_JUMP) once the sky is open
 	float arrive = 0.8f; // BotMovement stops this close to destination; corner following (wb_bot_corners) owns arrival

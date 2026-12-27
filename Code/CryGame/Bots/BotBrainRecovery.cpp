@@ -163,6 +163,7 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         // A 2.125 m retreat must not stop at the ordinary 0.8 m tolerance
         // before the 2 m grounded release threshold is reached.
         m_intent.arrive=0.1f;
+        m_intent.trapStep=true;
         WBI_MOVETO(m_trapStepGoal,m_intent.aim);
     }
     else

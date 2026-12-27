@@ -84,7 +84,7 @@ NavMeshCore mesh;
 bool allow=false; int navCalls=0;struct NavMeshCore {bool Project(const float*,float*,float,float,float){return true;} unsigned PolyAt(const float*){++navCalls;return allow;} bool RayClear(const float*,const float*){++navCalls;return allow;}} mesh;
 #endif
 NavMeshCore* CurrentNavMesh(){return &mesh;}
-struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool strafe=false,unstickClimb=false,unstickStrength=false;float arrive=0.8f;};
+struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool trapStep=false,strafe=false,unstickClimb=false,unstickStrength=false;float arrive=0.8f;};
 struct BB {bool canMove=true,waterMovement=false,grounded=true;int mode=0;float nextJump=0,energy=200;};
 struct Resettable {void Reset(){} };struct Combat {void StopFire(){}};struct Loco {void Stop(CPlayer&){}};
 #define WB_LOG(...) ((void)0)
@@ -166,7 +166,7 @@ int main(int argc,char** argv) {
             }
             float a[]={p.x,p.y,p.z}, q[]={goal.x,goal.y,goal.z};
             if (d<2 || !mesh.PolyAt(q) || !mesh.RayClear(a,q)) return 3;
-            if (d-b.m_intent.arrive < b.m_trapResort.freedDist) return 9;
+            if (!b.m_intent.trapStep || d-b.m_intent.arrive < b.m_trapResort.freedDist) return 9;
             if (i>1 && (previous-p).x*(goal-p).x>=0.f) return 8;
             previous=goal;
             if (b.m_trapResort.stepsRequested!=(i+1)/2 || b.m_trapResort.rejectedSlots) return 7;

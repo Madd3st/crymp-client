@@ -149,7 +149,7 @@ bool BotLocomotion::Execute(CPlayer& actor, const BotIntent& intent, BotBlackboa
         // DS-070: ProcessSwimming applies the request in view space (PlayerMovement.cpp:835-836) and the WarsBot view
         // follows the aim while strafing (Player.cpp:5085-5090), so strafing in water would swim toward the aim.
         const bool strafe=intent.strafe && !state.waterMovement;
-        accepted=m_movement.Move(actor,intent.destination,intent.aim,dt,base,stance,sprint?2.7f:1.5f,(jump||m_pending||m_airborne)&&!state.waterMovement,strafe,pseudo,intent.meshPath,intent.arrive,state.waterMovement);
+        accepted=m_movement.Move(actor,intent.destination,intent.aim,dt,base,stance,sprint?2.7f:1.5f,(jump||m_pending||m_airborne)&&!state.waterMovement,strafe,pseudo,intent.meshPath,intent.arrive,state.waterMovement,intent.trapStep);
     }else {m_movement.Stop(actor);m_movement.Aim(actor,intent.aim);}
 	state.blocked=intent.move && !accepted;
 	actor.SetWarsBotActions(sprint && accepted,intent.move && accepted,stance);

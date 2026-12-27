@@ -158,6 +158,8 @@ jobs:
           'UNIT PASS SPEC-005b actual hold arrival caller'
           & python Tests/test_bot_trap_resort_wiring.py *> units/BotTrapResortWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotTrapResortWiring-run.log; throw 'UNIT FAIL: D-064 TRAP4 series wiring guard' }
+          & python -B Tests/test_bot_step_caller.py *> units/BotStepCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotStepCaller-run.log; throw 'UNIT FAIL: SafeStep physics caller' }
           'UNIT PASS D-064 TRAP4 series wiring guard'
           & python Tests/test_bot_sub_exit_wiring.py *> units/BotSubExitWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotSubExitWiring-run.log; throw 'UNIT FAIL: SPEC-006a sub exit wiring guard' }

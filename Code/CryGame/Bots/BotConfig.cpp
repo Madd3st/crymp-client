@@ -37,7 +37,7 @@ const IntBinding kInts[]={
  {"wb_bot_traffic_retry",&BotConfig::trafficRetry,"After Detour node exhaustion omit traffic cost on the next scheduled search and, on success, one nearby refresh. Requires wb_bot_unstick. Default 0."},
  {"wb_path_trace",&BotConfig::pathTrace,"Diagnostic: log each Steer Detour query (time, actor, goal, trigger, cost context, nodes, result). Default 0."},
  {"wb_move_trace",&BotConfig::moveTrace,"Diagnostic-only opt-in trace:1=4Hz humans/server bots;2=also per-frame client remote bots. IA/default0; full rate up to 400000 rows (a whole Shore-15 level), then every 2nd row per actor, cap 1000000; entity/view in PostUpdate, not raw packets."},
- {"wb_physics_diagnostics",&BotConfig::physicsDiagnostics,"Opt-in read-only body snapshots after create/revive, +1s, +5s; local IA only, default OFF."},
+ {"wb_physics_diagnostics",&BotConfig::physicsDiagnostics,"Local bot physics snapshots and movement checks. Detailed hit rays on the movement range. Default OFF."},
  {"wb_trap_recovery",&BotConfig::trapRecovery,"Experimental local IA displacement watchdog: 0 OFF, 1 staged recovery incl native self-kill after 45s; QA only until 10min soak."},
  {"wb_qa_socom_only",&BotConfig::qaSocomOnly,"Local IA test only: suppress weapon upgrades/fallback, retain native SOCOM/ammo; default OFF."},
  {"wb_bot_look",&BotConfig::botLook,"C-033 look policy: without a visible target look ~3 m ahead along the path; points of interest only with a clear eye ray. Default ON (D-036). Exit: promote only after owner playtest; retire gate/legacy path when validated."},

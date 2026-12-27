@@ -54,7 +54,7 @@ void BotMovement::Look(CActor& actor, const Vec3& target)
 	}
 }
 
-bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided, float slope, bool waterMovement, const char*& reason) const
+bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided, float slope, bool waterMovement, const char*& reason, bool retreat) const
 {
 	reason="no_physics";
 	if (!gEnv->pPhysicalWorld || !actor.GetEntity()->GetPhysics())
@@ -64,14 +64,29 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 	IPhysicalEntity* heldPhysics = held ? held->GetEntity()->GetPhysics() : nullptr;
 	ray_hit hit;
 	const unsigned flags = rwi_stop_at_pierceable | rwi_colltype_any;
-	// Three parallel body-width rays prevent a shoulder clipping a corner.
-	// P0 (C-055 stalls, X-049): on a Detour corner path the knee ray at 0.4 m hits stair risers 1-1.5 m ahead and
-	// declared the stairs a wall (level-4 traps on Steelmill stairs at z 142-144). The mesh already proved the slope/step.
-	for (float side : {-0.3f,0.0f,0.3f})
-	for (float height : {0.4f,1.1f,1.6f})
-		if (!(meshGuided && height < 1.0f) && gEnv->pPhysicalWorld->RayWorldIntersection(feet + Vec3(-direction.y*side,direction.x*side,height), (direction + Vec3(0,0,slope)) * probe,
-			ent_all, flags, &hit, 1, actor.GetEntity()->GetPhysics(), heldPhysics))
+	// Keep centre and both shoulder probes. A back face immediately beside
+	// the capsule can be the exit from an existing overlap at a ladder.
+	auto bodyClear=[&](float grade)
+	{
+		for (float side : {-0.3f,0.0f,0.3f})
+		for (float height : {0.4f,1.1f,1.6f})
 		{
+			if (meshGuided && height<1.f) continue;
+			const Vec3 origin=feet+Vec3(-direction.y*side,direction.x*side,height);
+			const Vec3 delta=(direction+Vec3(0,0,grade))*probe;
+			auto blocked=[&](Vec3 start,Vec3 ray) {
+				return gEnv->pPhysicalWorld->RayWorldIntersection(start,ray,ent_all,flags,&hit,1,
+					actor.GetEntity()->GetPhysics(),heldPhysics)!=0;
+			};
+			if (!blocked(origin,delta)) continue;
+			if (retreat && side!=0.f && !waterMovement && std::fabs(grade)<0.05f &&
+				hit.pCollider && hit.pCollider->GetType()==PE_STATIC && hit.dist>=0.f &&
+				hit.dist<0.4f && hit.n.Dot(direction)>0.95f)
+			{
+				// Recheck the remainder, including any front face behind this one.
+				const float offset=hit.dist+0.002f;
+				if (offset<probe && !blocked(origin+direction*offset,delta+direction*(-offset))) continue;
+			}
 			reason=height<1.f ? "knee" : height<1.5f ? "chest" : "head";
 			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion==1)
 			{
@@ -81,19 +96,34 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 			}
 			return false;
 		}
-	// DS-070: in gated deep water the ground probe cannot hit (the seabed is far below); the stock movement
-	// controller owns buoyancy. Only this ray is skipped - the existing body/cliff rays above still refuse a wall,
-	// a quay or a held item, and a dry cliff keeps the old branch.
-	if (waterMovement) { reason="water"; return true; }
-	// Stop at real cliffs only: drops up to ~3 m are taken (Armor absorbs the landing, see BotBrain).
-	const bool floor=gEnv->pPhysicalWorld->RayWorldIntersection(feet + direction * (probe-0.3f) + Vec3(0,0,0.6f),
-		Vec3(0,0,-3.6f), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
-		flags, &hit, 1, actor.GetEntity()->GetPhysics()) != 0;
-	reason=floor ? "clear" : "no_floor";
-	return floor;
+		return true;
+	};
+	const bool clear=bodyClear(slope);
+	if (waterMovement) { if (clear) reason="water"; return clear; }
+	const float run=probe-0.3f;
+	auto support=[&](float ahead,float lift) {
+		// Raising the origin must not change the maximum drop of three metres.
+		return gEnv->pPhysicalWorld->RayWorldIntersection(feet+direction*ahead+Vec3(0,0,0.6f+lift),
+			Vec3(0,0,-3.6f-lift),ent_terrain|ent_static|ent_rigid|ent_sleeping_rigid,
+			flags,&hit,1,actor.GetEntity()->GetPhysics())!=0;
+	};
+	if (clear && support(run,0.f)) { reason="clear"; return true; }
+	if (clear) reason="no_floor";
+	// A long mesh segment averages the grade. On a bank the local ground can
+	// rise above the old floor-ray origin or intersect a chest ray. Retry only
+	// over a supported incline, never past a vertical face or over a void.
+	if (!meshGuided || slope<=0.f || run<0.2f || (!clear && hit.n.z<0.65f)) return false;
+	if (!support(run,run) || hit.n.z<0.65f) return false;
+	const float rise=hit.pt.z-feet.z;
+	if (rise<=0.f || rise>run || !support(run*0.5f,run*0.5f) || hit.n.z<0.65f) return false;
+	const float mid=hit.pt.z-feet.z;
+	if (std::fabs(mid-rise*0.5f)>0.45f || mid>run*0.5f) return false;
+	if (!bodyClear(max(slope,rise/run))) return false;
+	reason="incline";
+	return true;
 }
 
-bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement)
+bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement, bool retreat)
 {
 	auto* controller = actor.GetMovementController();
 	if (!controller) return false;
@@ -134,7 +164,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	}
 	m_avoidTime = max(0.0f, m_avoidTime - dt);
 	const char* reason=jumpTraverse ? "jump" : "avoid";
-	bool safe = jumpTraverse || (m_avoidTime <= 0 && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason));
+	bool safe = jumpTraverse || ((retreat || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
 	float turn=0.f;
 	const char* last="none";
 	auto trace=[&](bool accepted) {
