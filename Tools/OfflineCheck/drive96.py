@@ -7,6 +7,8 @@ from pathlib import Path
 
 def grade(lines, mode):
     actor = car = start = stop = None
+    pedestrian = hp = brake = None
+    cleared = parked = passed = False
     result = dict(status="no_start", reverse=0, samples=0)
     for line in lines:
         event = re.search(r"^([0-9.]+) .*?\b(RANGE|RIDE) (\w+) (.*)", line)
@@ -19,6 +21,10 @@ def grade(lines, mode):
                 return dict(result, status="restart")
             actor = fields["actor"]
             result.update(status="no_boarding", actor=actor)
+        if kind == "RANGE" and action == "pedestrian":
+            pedestrian, hp = fields["actor"], int(fields["hp"])
+        if kind == "RANGE" and action == "parked":
+            parked = fields["obstacle"] == "1245"
         if not actor:
             continue
         if action == "driving" and fields.get("actor") == actor and fields.get("boat") == "0":
@@ -26,6 +32,18 @@ def grade(lines, mode):
             result.update(status="no_stop", vehicle=car, planned=float(fields["remaining"]))
         if not car or fields.get("vehicle") != car:
             continue
+        if action == "brake" and fields["pedestrian"] == pedestrian:
+            brake = float(t)
+        if action == "clear" and fields["actor"] == pedestrian and brake is not None:
+            result["gap"] = float(fields["gap"])
+            cleared = int(fields["hp"]) == hp and hp > 0 and result["gap"] >= 3 and float(t)-brake >= 1
+        if action == "obstacle":
+            x, y, z = map(float, fields["pos"].strip("()").split(","))
+            gap = float(fields["gap"])
+            result["min_gap"] = min(result.get("min_gap", gap), gap)
+            parked = parked and (x-1973)**2 + (y-1467)**2 < 4 and abs(z-102)<2
+            if result.get("last") and result["last"][1] < y-6:
+                passed = True
         if action == "sample":
             x, y, z = map(float, fields["pos"].strip("()").split(","))
             if not result["samples"]:
@@ -45,7 +63,12 @@ def grade(lines, mode):
             if not origin or (origin[0]-1974)**2 + (origin[1]-1523)**2 > 25:
                 result["status"] = "bad_start"
             elif stop == "arrived" and result["left"] <= 6 and fields.get("arrived") == "1" and fields.get("requested") == "1":
-                result["status"] = "pass"
+                if mode == 3 and not cleared:
+                    result["status"] = "unconfirmed_yield"
+                elif mode == 4 and not (parked and passed and 3 <= result.get("min_gap", 0) <= 12):
+                    result["status"] = "unconfirmed_bypass"
+                else:
+                    result["status"] = "pass"
             else:
                 result["status"] = stop if stop and stop != "arrived" else "unconfirmed"
             break

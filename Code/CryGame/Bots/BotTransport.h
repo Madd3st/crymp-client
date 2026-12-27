@@ -141,7 +141,7 @@ inline bool PedestrianConflict(float ahead,float lateral,float height,float spee
 struct RideState
 {
     float yieldSince=0, brakeUntil=0, brakeSpeed=0;
-    bool Yield(float now,bool danger)
+    bool BrakeForPedestrian(float now,bool danger)
     {
         if (danger) brakeUntil=now+0.45f;
         if (now>=brakeUntil) { yieldSince=brakeSpeed=0; return false; }

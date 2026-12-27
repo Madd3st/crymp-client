@@ -284,7 +284,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
             { danger=player->GetEntityId(); break; }
         }
         const bool yielding=m_ride.yieldSince!=0;
-        if (m_ride.Yield(m_now,danger!=0))
+        if (m_ride.BrakeForPedestrian(m_now,danger!=0))
         {
             if (!yielding) m_ride.brakeSpeed=speed;
             if (!yielding) WB_LOG(1,"[WarsBots] RIDE brake vehicle=%u pedestrian=%u speed=%.2f",m_ride.vehicle,danger,speed);
