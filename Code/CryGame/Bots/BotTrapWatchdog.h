@@ -50,6 +50,7 @@ public:
  void Begin(float x,float y,float now) { m_active=true; m_freed=false; m_killed=false; m_next=0; ClearRequests(); m_x=x; m_y=y; m_since=now; }
  int Attempt() const { return m_next; }
  int stepsRequested=0, jumpsRequested=0, rejectedSlots=0;
+ float stepX=0, stepY=0;
  void ClearRequests() { stepsRequested=jumpsRequested=rejectedSlots=0; }
  // The action to start at this tick (each once), or None. Freed ends the series (Freed() true, Active() false).
  TrapResortAction Update(float x,float y,bool grounded,float now)

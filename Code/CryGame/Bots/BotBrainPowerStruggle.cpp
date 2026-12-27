@@ -148,17 +148,19 @@ bool RangeEnabled()
 }
 }
 
-// Dedicated two-bot fixture. Place once before recording the attempt. All
+// Dedicated four-bot fixture. Use two US slots so the base defences stay
+// live without targeting the swimmers. Place once before recording. All
 // subsequent motion, including a failed recovery, uses the regular executor.
 bool BotBrain::MotionRange(CPlayer& actor,float dt)
 {
-    if (!LocalShoreRange() || m_number>2 || actor.GetLinkedVehicle()) return false;
+    if (!LocalShoreRange() || actor.GetLinkedVehicle()) return false;
+    if (m_number!=2 && m_number!=4) return true;
     const float clock=gEnv->pTimer->GetCurrTime();
     if (clock<52.f) return true;
     const bool ladder=m_number==2;
     if (!m_motionPhase)
     {
-        if (clock>=54.f) return true;
+        if (clock>=53.f) return true;
         IActorIteratorPtr actors=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
         while (IActor* other=actors->Next())
         {

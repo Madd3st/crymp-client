@@ -73,6 +73,12 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 			ent_all, flags, &hit, 1, actor.GetEntity()->GetPhysics(), heldPhysics))
 		{
 			reason=height<1.f ? "knee" : height<1.5f ? "chest" : "head";
+			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion==1)
+			{
+				auto* entity=hit.pCollider ? gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider) : nullptr;
+				WB_LOG(1,"[WarsBots] MOTOR HIT actor=%u dir=(%.2f,%.2f) side=%.1f height=%.1f dist=%.3f point=(%.2f,%.2f,%.2f) normal=(%.2f,%.2f,%.2f) collider=%u part=%d",
+					actor.GetEntityId(),direction.x,direction.y,side,height,hit.dist,hit.pt.x,hit.pt.y,hit.pt.z,hit.n.x,hit.n.y,hit.n.z,entity ? entity->GetId() : 0u,hit.partid);
+			}
 			return false;
 		}
 	// DS-070: in gated deep water the ground probe cannot hit (the seabed is far below); the stock movement

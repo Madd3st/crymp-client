@@ -108,11 +108,18 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         float dist=0.f;
         m_trapResortJump=false;
         m_trapStepUntil=0.f;
-        // A narrow strip can be almost perpendicular to all three planned retreats.
-        // Prefer a full escape over a short shuffle. Try the requested side first,
-        // then the nearest clear heading of a bounded world-space fan.
-        if (startOk) for (float d:{3.f,1.5f})
+        // A clear navmesh ray can still meet a physical obstacle. After a
+        // stationary leg prefer a new heading, even if its clear strip is
+        // shorter. Keep the original as a fallback if it is the only route.
+        const bool pinned=m_trapResort.stepsRequested &&
+            std::hypot(p.x-m_trapResort.stepX,p.y-m_trapResort.stepY)<0.4f;
+        Vec3 old=m_trapStepGoal-p; old.z=0;
+        if (pinned) old.NormalizeSafe(forward);
+        Vec3 fallback=p;
+        float fallbackDist=0.f;
+        if (startOk) for (float d:{3.f,2.5f,2.125f,1.5f})
         {
+            if (!pinned && d!=3.f && d!=1.5f) continue;
             float best=-2.f;
             for (int i=-1;i<16;++i)
             {
@@ -120,17 +127,23 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
                 const Vec3 dir=i<0 ? preferred : Vec3(std::cos(angle),std::sin(angle),0.f);
                 const float score=dir.x*preferred.x+dir.y*preferred.y;
                 if (score<=best) continue;
+                const bool repeats=pinned && dir.x*old.x+dir.y*old.y>0.85f;
+                if (repeats && fallbackDist>0.f) continue;
                 const Vec3 goal=p+dir*d;
                 const float q[3]={goal.x,goal.y,goal.z};
                 if (!mesh->PolyAt(q)) { ++noPoly; continue; }
                 if (!mesh->RayClear(a,q)) { ++noRay; continue; }
+                if (repeats) { fallback=goal; fallbackDist=d; continue; }
                 m_trapStepGoal=goal; best=score; dist=d;
                 if (i<0) break;
             }
             if (dist>0.f) break;
         }
+        if (dist==0.f && fallbackDist>0.f) { dist=fallbackDist; m_trapStepGoal=fallback; }
         if (dist>0.f)
         {
+            m_trapResort.stepX=p.x;
+            m_trapResort.stepY=p.y;
             ++m_trapResort.stepsRequested;
             m_trapStepUntil=m_now+m_trapResort.attemptTime;
             WB_LOG(1,"[WarsBots] TRAP4 step actor=%u attempt=%d preferred=%s dist=%.1f to=(%.2f,%.2f,%.2f) pos=(%.2f,%.2f,%.2f) polyReject=%d rayReject=%d",
@@ -146,7 +159,12 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
     // the request of the running attempt (held until the attempt's time is over)
     m_combat.StopFire();m_intent.combat=BotCombatIntent::None;
     if (m_now<m_trapStepUntil)
+    {
+        // A 2.125 m retreat must not stop at the ordinary 0.8 m tolerance
+        // before the 2 m grounded release threshold is reached.
+        m_intent.arrive=0.1f;
         WBI_MOVETO(m_trapStepGoal,m_intent.aim);
+    }
     else
         WBI_MOVETO(p,m_intent.aim);
     m_intent.strafe=false;WBI(gait,BotGait::Run);WBI(suitMode,NANOMODE_DEFENSE);

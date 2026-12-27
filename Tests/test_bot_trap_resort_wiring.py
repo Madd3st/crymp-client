@@ -84,7 +84,7 @@ NavMeshCore mesh;
 bool allow=false; int navCalls=0;struct NavMeshCore {bool Project(const float*,float*,float,float,float){return true;} unsigned PolyAt(const float*){++navCalls;return allow;} bool RayClear(const float*,const float*){++navCalls;return allow;}} mesh;
 #endif
 NavMeshCore* CurrentNavMesh(){return &mesh;}
-struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool strafe=false,unstickClimb=false,unstickStrength=false;};
+struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool strafe=false,unstickClimb=false,unstickStrength=false;float arrive=0.8f;};
 struct BB {bool canMove=true,waterMovement=false,grounded=true;int mode=0;float nextJump=0,energy=200;};
 struct Resettable {void Reset(){} };struct Combat {void StopFire(){}};struct Loco {void Stop(CPlayer&){}};
 #define WB_LOG(...) ((void)0)
@@ -143,11 +143,14 @@ int main(int argc,char** argv) {
     std::string err;
     if (argc!=2 || !mesh.LoadFile(argv[1],&err)) return 2;
     CPlayer actor;
-    for (Vec3 p : {Vec3(2115.93f,1879.69f,90.12f), Vec3(2116.25f,1882.14f,89.57f)})
+    for (Vec3 p : {Vec3(2115.93f,1879.69f,90.12f), Vec3(2116.212f,1879.691f,90.125f),
+                   Vec3(2116.25f,1882.14f,89.57f)})
     for (Vec3 target : {p+Vec3(1,0,0), Vec3(2115.34f,1879.85f,90.16f)}) {
         BotBrain b;
         b.m_trapResort.Begin(p.x,p.y,0);
-        // Keep the fake actor stationary even after valid requests.
+        // boatturn7c #2: right was open for 3 m, left for a shorter retreat.
+        // Staying physically pinned must not repeat the very same command.
+        Vec3 previous;
         for (int i=0; i<6; ++i) {
             b.m_now=2.f*i;
             b.m_intent.destination=target;
@@ -163,6 +166,9 @@ int main(int argc,char** argv) {
             }
             float a[]={p.x,p.y,p.z}, q[]={goal.x,goal.y,goal.z};
             if (d<2 || !mesh.PolyAt(q) || !mesh.RayClear(a,q)) return 3;
+            if (d-b.m_intent.arrive < b.m_trapResort.freedDist) return 9;
+            if (i>1 && (previous-p).x*(goal-p).x>=0.f) return 8;
+            previous=goal;
             if (b.m_trapResort.stepsRequested!=(i+1)/2 || b.m_trapResort.rejectedSlots) return 7;
             BotBrain moved=b;
             moved.m_now+=0.1f;
