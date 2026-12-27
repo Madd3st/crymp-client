@@ -153,7 +153,7 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
         if (!m_rangeStarted)
         {
             m_rangeStarted=true;
-            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1973,1467,102.7f)));
+            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1971,1445,100.8f)));
             WB_LOG(1,"[WarsBots] RANGE pedestrian actor=%u hp=%d",actor.GetEntityId(),actor.GetHealth());
         }
         g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
@@ -164,7 +164,7 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
             if (!m_rangeStopped) m_rangeStopped=m_now;
             if (m_now-m_rangeStopped<1.f) return;
             WB_LOG(1,"[WarsBots] RANGE clear actor=%u vehicle=%u hp=%d gap=%.2f",actor.GetEntityId(),car->GetEntityId(),actor.GetHealth(),distance);
-            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1983,1467,103.f)));
+            actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),Vec3(1981,1445,100.8f)));
             m_rangeDone=true;
         });
     }
@@ -176,6 +176,13 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
         m_rangeStarted=true;
         if (mode==4)
         {
+            // Do not relocate anything while a human player is connected.
+            IActorIteratorPtr actors=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
+            while (IActor* other=actors->Next())
+            {
+                auto* player=CPlayer::FromIActor(other);
+                if (player && !player->IsWarsBotActor()) { m_rangeDone=true; return true; }
+            }
             auto* system=g_pGame->GetIGameFramework()->GetIVehicleSystem();
             auto* parked=system ? system->GetVehicle(1245) : nullptr;
             bool empty=parked && !parked->IsDestroyed() && parked->GetStatus().vel.GetLength()<0.5f;
@@ -185,7 +192,7 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
                 empty=seat && !seat->GetPassenger();
             }
             if (!empty) { m_rangeDone=true; WB_LOG(1,"[WarsBots] RANGE failed reason=no_fixture"); return true; }
-            parked->GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),Quat(IDENTITY),Vec3(1973,1467,102.7f)));
+            parked->GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),Quat(IDENTITY),Vec3(1971,1445,100.35f)));
             WB_LOG(1,"[WarsBots] RANGE parked obstacle=%u",parked->GetEntityId());
         }
         const Vec3 start(1978.66f,1534.48f,101.5f);

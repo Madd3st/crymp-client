@@ -131,7 +131,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
 inline bool PedestrianConflict(float ahead,float lateral,float height,float speed,
                                float alongSpeed,float crossSpeed)
 {
-    if (std::fabs(height)>2.5f || ahead<0.f || ahead>5.f+speed*0.4f+speed*speed/9.f) return false;
+    if (std::fabs(height)>2.5f || ahead<0.f || ahead>5.f+speed*0.7f+speed*speed/9.f) return false;
     const float closing=speed-alongSpeed;
     const float eta=closing>0.5f ? (ahead-2.5f)/closing : 0.f;
     const float look=eta<0.f ? 0.f : eta>1.5f ? 1.5f : eta;

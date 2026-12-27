@@ -41,7 +41,7 @@ def grade(lines, mode):
             x, y, z = map(float, fields["pos"].strip("()").split(","))
             gap = float(fields["gap"])
             result["min_gap"] = min(result.get("min_gap", gap), gap)
-            parked = parked and (x-1973)**2 + (y-1467)**2 < 4 and abs(z-102)<2
+            parked = parked and (x-1971)**2 + (y-1445)**2 < 4 and abs(z-100.35)<2
             if result.get("last") and result["last"][1] < y-6:
                 passed = True
         if action == "sample":
