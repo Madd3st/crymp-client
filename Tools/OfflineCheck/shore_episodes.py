@@ -12,7 +12,8 @@ import sys
 EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
-EVENTS = ("death observed ", "PS REVIVE SEEN ", "PS ORDER team=", "PS HOLD ", "PS OWN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ") + SIGNALS
+EVENTS = ("death observed ", "PS REVIVE SEEN ", "PS ORDER team=", "PS HOLD ", "PS OWN ",
+          "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
 
@@ -108,6 +109,7 @@ def position(value):
 def parse(lines):
     rows, events, ownership = defaultdict(list), defaultdict(list), defaultdict(list)
     lives, orders, numbers = Counter(), {}, {}
+    jumps = {}
     dead = set()
     peak = 0
     for line, text in enumerate(lines, 1):
@@ -154,7 +156,22 @@ def parse(lines):
                                       float(f["speed"]), orders.get(actor, {})))
             continue
         event = dict(line=line, t=t, life=lives[actor], tag=tag, reason=f.get("reason", UNKNOWN))
-        if tag == "PS ORDER team=":
+        if tag == "TRAP4":
+            action = msg.partition("TRAP4 ")[2].split()[0]
+            # Legacy step logs also record blocked probes as zero-distance steps.
+            if action == "step" and "dist" in f and float(f["dist"]) == 0:
+                action = "zero_step"
+            event.update(action=action, fields=f)
+            if action == "jump":
+                jumps[actor] = event
+        elif tag == "ACTION REFUSED: jump_":
+            # Refusals are rate limited. A missing line never confirms takeoff.
+            jump = jumps.pop(actor, None)
+            if jump and jump["t"] == t and jump["life"] == lives[actor]:
+                reason = msg.partition("ACTION REFUSED: ")[2].split()[0]
+                jump["jump_refusal"] = dict(reason=reason, line=line)
+            continue
+        elif tag == "PS ORDER team=":
             event.update(target=int(f["target"]), role=f["role"], team=int(f["team"]), pair=f.get("pair"))
             orders[actor] = event
         elif tag == "PS HOLD":
@@ -166,7 +183,7 @@ def parse(lines):
                          via=f.get("via") if f.get("found") == "1" else None)
         elif tag == "PATHQUERY":
             event.update(result=f.get("result", UNKNOWN), goal=f.get("goal"), start=f.get("start"),
-                         trigger=f.get("trigger"), target=f.get("ps"))
+                         trigger=f.get("trigger"), target=f.get("ps"), shore_retry=f.get("shoreRetry"))
         elif tag == "MOVE DECISION":
             event.update(move=f["move"], requested=f["requested"], writer=int(f["writer"]),
                          owner=int(f["owner"]), target=int(f["target"]),
@@ -315,16 +332,26 @@ def analyze(data, window):
         for interval in intervals:
             detail = evidence(samples, interval, events[actor], ownership)
             episodes.append(dict(actor=actor, bot=numbers.get(actor), **detail))
-    expected = {e["actor"]: e["circle10_longest"] for e in window["circle10"]}
-    matches = bool(peaks) and actual.keys() == expected.keys() and all(
-        abs(actual[a]-duration) < .01 for a, duration in expected.items())
-    return dict(window=[low, high], matches_reference=matches, expected=expected,
+    # TRAP4 can end in 12 s, independently of any circle10 episode.
+    traps = sorted((dict(actor=a, bot=numbers.get(a), **e) for a, entries in events.items()
+                    for e in entries if e["tag"] == "TRAP4" and low <= e["t"] <= high),
+                   key=lambda e: e["line"])
+    expected = matches = None
+    if "circle10" in window:
+        expected = {e["actor"]: e["circle10_longest"] for e in window["circle10"]}
+        matches = bool(peaks) and actual.keys() == expected.keys() and all(
+            abs(actual[a]-duration) < .01 for a, duration in expected.items())
+    elif not peaks:
+        raise ValueError("No live bot MOVE TRACE samples in this interval")
+    return dict(window=[low, high], matches_reference=matches, expected=expected, trap4=traps,
                 respawns=wave_orders(events, numbers, low, high),
                 peaks=peaks, flagged=len(actual), episodes=episodes)
 
 
 def report(folder):
     summary = json.loads((folder/"Metrics/Shore-01-summary.json").read_bytes())
+    if any("circle10" not in w for w in summary["windows"]):
+        raise ValueError(f"Missing reference circle10 in {folder}")
     trace = folder/"Logs/Shore-01-server.bots.log"
     with trace.open(encoding="utf-8", errors="replace") as stream:
         data = parse(stream)
@@ -337,14 +364,25 @@ def report(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", type=Path, nargs="+")
+    parser.add_argument("--window", nargs=2, type=float, metavar=("START", "END"),
+                        help="read raw server.bots.log files instead of archives, diagnostic only")
     parser.add_argument("-o", "--output", type=Path)
     args = parser.parse_args()
+    if args.window and not (0 <= args.window[0] < args.window[1] < math.inf):
+        parser.error("expected a nonnegative start and a later finite end")
     reports = []
     for path in args.archives:
-        item = report(path)
+        if args.window:
+            with path.open(encoding="utf-8-sig", errors="replace") as stream:
+                window = analyze(parse(stream), dict(window=args.window))
+            item = dict(trace=str(path), windows=[window])
+        else:
+            item = report(path)
         reports.append(item)
         for w in item["windows"]:
-            print(path.name, w["window"], "reference match:", w["matches_reference"],
+            print(path, w["window"], "diagnostic only" if args.window else
+                  f"reference match: {w['matches_reference']}", "TRAP4:", dict(Counter(e["action"] for e in w["trap4"])),
+                  "jump refusals:", sum("jump_refusal" in e for e in w["trap4"]),
                   "flagged:", w["flagged"], "episodes:", len(w["episodes"]),
                   "respawns:", {k: v for k, v in w["respawns"].items() if k != "waves"}, file=sys.stderr)
     output = json.dumps(reports, indent=2)
@@ -352,7 +390,7 @@ def main():
         args.output.write_text(output + "\n", encoding="utf-8")
     else:
         print(output)
-    return 0 if all(w["matches_reference"] for r in reports for w in r["windows"]) else 1
+    return 0 if args.window or all(w["matches_reference"] for r in reports for w in r["windows"]) else 1
 
 
 if __name__ == "__main__":

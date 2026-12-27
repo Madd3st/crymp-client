@@ -16,6 +16,42 @@ def move(t, hp=100):
 
 
 class Episodes(unittest.TestCase):
+    def test_trap_events_do_not_require_a_minute_in_a_circle(self):
+        lines = [move(0), "0.1 #12 INTENT WHY actor=7 move=1",
+                 "1 TRAP4 jump actor=7 attempt=1 phase=scheduled.",
+                 "1.1 TRAP4 jump_request actor=7 slot=1",
+                 "3 TRAP4 step actor=7 attempt=2 dist=0.0 pos=(1,2,3).",
+                 "5 TRAP4 rejected actor=7 slot=4 reason=off_mesh",
+                 "7 TRAP4 step actor=7 attempt=6 dist=3.0 polyReject=4 rayReject=2",
+                 "8 TRAP4 freed actor=7 attempts=6 moved=2.1",
+                 "9 TRAP4 kill actor=8 attempts=6 moved=0.0", move(10)]
+        result = analyze(parse(lines), dict(window=[0, 8]))
+        self.assertIsNone(result["matches_reference"])
+        self.assertEqual(result["flagged"], 0)
+        events = result["trap4"]
+        self.assertEqual([e["action"] for e in events],
+                         ["jump", "jump_request", "zero_step", "rejected", "step", "freed"])
+        self.assertEqual(events[2]["bot"], 12)
+        self.assertEqual(events[3]["reason"], "off_mesh")
+        self.assertEqual(events[4]["fields"]["rayReject"], "2")
+        self.assertEqual(events[5]["fields"]["moved"], "2.1")
+        self.assertEqual(events[5]["line"], 8)
+
+    def test_only_same_actor_same_tick_refusal_is_evidence(self):
+        lines = [move(0), "1 TRAP4 jump actor=7 attempt=1",
+                 "1 ACTION REFUSED: jump_clearance_or_landing actor=8.",
+                 "1.5 ACTION REFUSED: jump_cooldown actor=7.",
+                 "5 TRAP4 jump actor=7 attempt=3", "5 TRAP4 jump_request actor=7 slot=3",
+                 "5 ACTION REFUSED: jump_clearance_or_landing actor=7.", move(6)]
+        events = analyze(parse(lines), dict(window=[0, 6]))["trap4"]
+        self.assertNotIn("jump_refusal", events[0])
+        self.assertEqual(events[1]["jump_refusal"], dict(reason="jump_clearance_or_landing", line=7))
+        self.assertNotIn("jump_refusal", events[2])
+
+    def test_no_trace_cannot_pass_reference(self):
+        with self.assertRaises(ValueError):
+            analyze(parse(["0 TRAP4 kill actor=7"]), dict(window=[0, 5]))
+
     def test_wave_line_order_and_missing_evidence(self):
         order = "PS ORDER team=1 bot=7 target=344 role=hold"
         new = "PS ORDER team=1 bot=7 target=579 role=capture reason=respawn"

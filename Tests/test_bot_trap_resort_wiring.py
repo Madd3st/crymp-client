@@ -135,32 +135,40 @@ out.mkdir(parents=True,exist_ok=True)
 (out/'caller.cpp').write_text(preamble+resort+main,encoding='utf-8')
 subprocess.run(['cl','/nologo','/std:c++17','/EHsc','/I',str(ROOT/'Code'),'caller.cpp'],cwd=out,check=True)
 subprocess.run([str(out/'caller.exe')],cwd=out,check=True)
-# Repeat the failed lateral slot using the shipping Detour queries and log coordinates.
+# Replay all retreat slots using the shipping Detour queries. The last logged
+# capture step (trafficEB, 97.91) is one input, not a reconstruction of actor yaw.
 shore = r'''
 #include <cassert>
 int main(int argc,char** argv) {
     std::string err;
     if (argc!=2 || !mesh.LoadFile(argv[1],&err)) return 2;
     CPlayer actor;
-    for (Vec3 p : {Vec3(2115.93f,1879.69f,90.12f), Vec3(2116.25f,1882.14f,89.57f)}) {
+    for (Vec3 p : {Vec3(2115.93f,1879.69f,90.12f), Vec3(2116.25f,1882.14f,89.57f)})
+    for (Vec3 target : {p+Vec3(1,0,0), Vec3(2115.34f,1879.85f,90.16f)}) {
         BotBrain b;
         b.m_trapResort.Begin(p.x,p.y,0);
-        b.RunTrapResort(actor,p);
-        b.m_intent.destination=p+Vec3(1,0,0);
-        b.m_now=2;
-        b.RunTrapResort(actor,p);
-        auto goal=b.m_intent.destination;
-        const float d=(goal-p).GetLength2D();
-        printf("Shore TRAP4 start=(%.2f,%.2f) step=%.2f\n",p.x,p.y,d);
-        if (p.z<90) {
-            if (d!=0 || !b.m_trapResort.Active()) return 4;
-            continue;
+        // Keep the fake actor stationary even after valid requests.
+        for (int i=0; i<6; ++i) {
+            b.m_now=2.f*i;
+            b.m_intent.destination=target;
+            b.RunTrapResort(actor,p);
+            if (!b.m_trapResort.Active() || kills) return 5;
+            if (i%2==0) continue;
+            auto goal=b.m_intent.destination;
+            const float d=(goal-p).GetLength2D();
+            printf("Shore TRAP4 start=(%.2f,%.2f) slot=%d step=%.2f\n",p.x,p.y,i+1,d);
+            if (p.z<90) {
+                if (d!=0 || b.m_trapResort.rejectedSlots!=(i+1)/2 || b.m_trapResort.stepsRequested) return 4;
+                continue;
+            }
+            float a[]={p.x,p.y,p.z}, q[]={goal.x,goal.y,goal.z};
+            if (d<2 || !mesh.PolyAt(q) || !mesh.RayClear(a,q)) return 3;
+            if (b.m_trapResort.stepsRequested!=(i+1)/2 || b.m_trapResort.rejectedSlots) return 7;
+            BotBrain moved=b;
+            moved.m_now+=0.1f;
+            moved.RunTrapResort(actor,goal);
+            if (moved.m_trapResort.Active() || kills) return 6;
         }
-        float a[]={p.x,p.y,p.z}, q[]={goal.x,goal.y,goal.z};
-        if (d<2 || !mesh.PolyAt(q) || !mesh.RayClear(a,q)) return 3;
-        if (!b.m_trapResort.Active() || kills) return 5;
-        b.m_now=2.1f; b.RunTrapResort(actor,goal);
-        if (b.m_trapResort.Active() || kills) return 6;
     }
 }
 '''

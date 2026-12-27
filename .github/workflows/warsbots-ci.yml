@@ -15,6 +15,9 @@ on:
     paths:
       - 'Code/**'
       - 'Tests/**'
+      - 'Tools/OfflineCheck/shore_episodes.py'
+      - 'Tools/OfflineCheck/ride_report.py'
+      - 'Tools/OfflineCheck/order_report.py'
       - 'ThirdParty/**'
       - 'CMakeLists.txt'
       - '.github/workflows/warsbots-ci.yml'
@@ -24,6 +27,9 @@ on:
     paths:
       - 'Code/**'
       - 'Tests/**'
+      - 'Tools/OfflineCheck/shore_episodes.py'
+      - 'Tools/OfflineCheck/ride_report.py'
+      - 'Tools/OfflineCheck/order_report.py'
       - 'ThirdParty/**'
       - 'CMakeLists.txt'
       - '.github/workflows/warsbots-ci.yml'
