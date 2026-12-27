@@ -98,6 +98,8 @@ for ($i = 1; $i -le $Runs; $i++) {
 	if ($problem) { $failed++; Write-Warning "run ${i}: $problem" }
 }
 if ($mode -eq 'PS') {
+    & python -B "$repo/Tools/OfflineCheck/ride_report.py" @(Get-ChildItem -LiteralPath $root -Directory -Filter 'run-*' | ForEach-Object FullName) --output "$root/rides.json"
+    if ($LASTEXITCODE) { throw 'Vehicle report failed' }
 	& python -B "$repo/Tools/OfflineCheck/order_report.py" @(Get-ChildItem -LiteralPath $root -Directory | ForEach-Object FullName) --json "$root/orders.json"
 }
 & python -B "$repo/Tools/wb_ai_metrics.py" @(Get-ChildItem -LiteralPath $root -Recurse -Filter server.bots.log | Where-Object { $_.Directory.Parent.Name -like 'run-*' } | ForEach-Object FullName) --output "$root/bots.json"

@@ -17,6 +17,8 @@ try {
         if ($LASTEXITCODE) { throw 'path replay' }
         return
     }
+    & python -B Tests/test_bot_ride_reports.py
+    if ($LASTEXITCODE) { throw 'ride reports' }
     & ./Tools/Test-PSDamage.ps1
     foreach ($t in 'BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotStickyOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
         $extra = @()
