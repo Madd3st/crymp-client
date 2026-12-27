@@ -101,7 +101,7 @@ private:
 	void ResetPSHold(int team);
 	bool UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-067d: doors before capture
 	RideState m_ride;
-    bool TryRide(CPlayer&,CGameRules&,const PsCapturePoint&,float);
+    bool TryRide(CPlayer&,CGameRules&,const PsCapturePoint&,float,bool range=false);
     bool DriveRide(CPlayer&);
     bool DriveRange(CPlayer&,float);
     bool m_rangeStarted=false, m_rangeDone=false;

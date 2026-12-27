@@ -250,6 +250,12 @@ void BotBrain::Update(BotInstance& bot, float dt)
 	// DS-107: a gate turned OFF mid-climb must still clean the native mode; when ON the ladder owns the tick.
 	if (BotConfig::Get().ladder!=1 && (m_ladder.Active() || m_ladderNativeLocked)) CancelLadder(actor,"gate_off",false);
 	if (BotConfig::Get().ladder==1 && m_ladder.Active()) { UpdateLadder(actor,decisionTime); return; }
+    if (!BotConfig::Get().qaDrive96 && (m_rangeStarted || m_rangeDone))
+    {
+        m_rangeStarted=m_rangeDone=false;
+        m_rangeTrace=m_rangeStopped=0;
+        if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
+    }
     if (m_ride.vehicle && DriveRide(actor)) return;
     if (BotConfig::Get().qaDrive96 && DriveRange(actor,decisionTime)) return;
     if(UpdateTest(actor,decisionTime))return;

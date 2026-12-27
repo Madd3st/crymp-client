@@ -202,7 +202,7 @@ bool BotBrain::DriveRange(CPlayer& actor,float dt)
     }
     PsCapturePoint bunker;
     bunker.id=96; bunker.x=1963.5f; bunker.y=1310.12f; bunker.z=117.77f;
-    if (!TryRide(actor,*rules,bunker,dt))
+    if (!TryRide(actor,*rules,bunker,dt,true))
     {
         WB_LOG(1,"[WarsBots] RANGE failed actor=%u reason=boarding",actor.GetEntityId());
         m_rangeDone=true;
@@ -414,7 +414,7 @@ bool BotBrain::DriveRide(CPlayer& actor)
     return true;
 }
 
-bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& point,float dt)
+bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& point,float dt,bool range)
 {
     auto* mesh=CurrentNavMesh();
     if (!mesh || !mesh->Ready() || !gEnv->p3DEngine || !gEnv->pPhysicalWorld || actor.GetLinkedVehicle()) return false;
@@ -461,7 +461,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed()) continue;
             const Vec3 p=e->GetWorldPos();
             if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
-            if (m_rangeStarted && (p-Vec3(1974.f,1523.f,102.f)).GetLength()>5.f) continue;
+            if (range && (p-Vec3(1974.f,1523.f,102.f)).GetLength()>5.f) continue;
             const char* cls=e->GetClass()->GetName();
             const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
             // From a deck the straight-line estimate ignores the long swim around the hull.
@@ -820,8 +820,7 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
 		auto choose = [&]() { return PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory); };
 		int pick=choose();
-		if (rotate && pick>=0 &&
-			std::hypot(cands[pick].x-previous.x,cands[pick].y-previous.y)<cfg.spacing)
+		if (rotate && pick>=0 && m_psHoldHistory.NeedsAlternate(previous,cands[pick],cfg.spacing))
 		{
 			for(float ang:RotationProbes(ap,cfg,previous.x-c.x,previous.y-c.y))
 				scanBearing(ang,true);

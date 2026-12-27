@@ -100,6 +100,18 @@ int main()
 		posts[2].onMesh=false;
 		CHECK(PickHold(posts,0,0,0,west,false,nobody,cfg,&b,&history)==0);
 	}
+    // trafficEB #8: A-B-A on two posts 6.5 m apart used to suppress
+    // both edge probes, even though neither post saw the centre.
+    {
+        HoldHistory history;
+        HoldPos a{-6.6f,-16.2f,-1.f}, b{-13.f,-15.1f,-1.f};
+        auto first=C(a.x,a.y,a.z,false,false), second=C(b.x,b.y,b.z,false,false);
+        CHECK(!history.NeedsAlternate(b,first,cfg.spacing));
+        history.Leave(a,second,cfg.spacing);
+        CHECK(history.NeedsAlternate(b,first,cfg.spacing));
+        CHECK(history.NeedsAlternate(b,second,cfg.spacing));
+        CHECK(!history.NeedsAlternate(b,C(2.f,-18.f,0.f,false,false),cfg.spacing));
+    }
 	// 4b90fef3 #13 rotated A-B-C-A at 344. Offer a fourth equivalent post.
 	{
 		const HoldApproach west = MakeApproach(0,0,-200,0);

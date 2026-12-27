@@ -98,6 +98,11 @@ struct HoldHistory
 {
     HoldPos prior, older;
     bool valid = false, hasOlder = false;
+    bool NeedsAlternate(const HoldPos& current, const HoldCandidate& pick, float spacing) const
+    {
+        return std::hypot(pick.x-current.x,pick.y-current.y)<spacing ||
+               (valid && std::hypot(pick.x-prior.x,pick.y-prior.y)<spacing);
+    }
     bool RevisitsOlder(const HoldCandidate& c, float spacing) const
     {
         if (!hasOlder) return false;

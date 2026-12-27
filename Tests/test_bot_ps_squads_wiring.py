@@ -14,6 +14,11 @@ orders = rd('Code/CryGame/Bots/BotTeamOrders.h')
 checks = []
 def check(name, ok): checks.append((name, bool(ok)))
 
+check('range fixture filter is opt-in per call, independent of previous runs',
+      'TryRide(actor,*rules,bunker,dt,true)' in brain and
+      'TryRide(actor,rules,*point,decisionTime)' in brain and 'float,bool range=false' in brain_h and
+      'if (range && (p-Vec3(1974.f,1523.f,102.f))' in brain and
+      'if (!BotConfig::Get().qaDrive96 && (m_rangeStarted || m_rangeDone))' in brain)
 check('flag default OFF', re.search(r'int psSquads=0;', cfg_h))
 check('cvar wb_bot_ps_squads bound', '{"wb_bot_ps_squads",&BotConfig::psSquads,' in cfg_c)
 check('BotTeamOrders.h has no engine includes', not re.search(r'#include\s+"(?!CryGame/Bots/BotTeamOrders)', orders) and 'gEnv' not in orders)
