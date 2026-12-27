@@ -17,7 +17,7 @@ public:
 	void Look(CActor& actor, const Vec3& target);
 private:
 	// DS-070: `waterMovement` is the gated policy result (BotWaterPolicy.h), never raw ShouldSwim().
-	bool SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided=false, float slope=0, bool waterMovement=false) const;
+	bool SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided, float slope, bool waterMovement, const char*& reason) const;
 	Vec3 m_sample = Vec3(0,0,0);
 	float m_sampleTime = 0;
 	float m_avoidTime = 0;

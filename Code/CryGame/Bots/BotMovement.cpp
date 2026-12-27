@@ -1,5 +1,7 @@
 #include "PortIncludes.h"
 #include "CryGame/Bots/BotMovement.h"
+#include "CryGame/Bots/BotConfig.h"
+#include "CryGame/Bots/BotLog.h"
 #include "CryGame/Actors/Actor.h"
 #include "CryGame/Actors/Player/Player.h"
 #include "CryCommon/CryAction/IItemSystem.h"
@@ -52,8 +54,9 @@ void BotMovement::Look(CActor& actor, const Vec3& target)
 	}
 }
 
-bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided, float slope, bool waterMovement) const
+bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bool meshGuided, float slope, bool waterMovement, const char*& reason) const
 {
+	reason="no_physics";
 	if (!gEnv->pPhysicalWorld || !actor.GetEntity()->GetPhysics())
 		return false;
 	const Vec3 feet = actor.GetEntity()->GetWorldPos();
@@ -68,15 +71,20 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 	for (float height : {0.4f,1.1f,1.6f})
 		if (!(meshGuided && height < 1.0f) && gEnv->pPhysicalWorld->RayWorldIntersection(feet + Vec3(-direction.y*side,direction.x*side,height), (direction + Vec3(0,0,slope)) * probe,
 			ent_all, flags, &hit, 1, actor.GetEntity()->GetPhysics(), heldPhysics))
+		{
+			reason=height<1.f ? "knee" : height<1.5f ? "chest" : "head";
 			return false;
+		}
 	// DS-070: in gated deep water the ground probe cannot hit (the seabed is far below); the stock movement
 	// controller owns buoyancy. Only this ray is skipped - the existing body/cliff rays above still refuse a wall,
 	// a quay or a held item, and a dry cliff keeps the old branch.
-	if (waterMovement) return true;
+	if (waterMovement) { reason="water"; return true; }
 	// Stop at real cliffs only: drops up to ~3 m are taken (Armor absorbs the landing, see BotBrain).
-	return gEnv->pPhysicalWorld->RayWorldIntersection(feet + direction * (probe-0.3f) + Vec3(0,0,0.6f),
+	const bool floor=gEnv->pPhysicalWorld->RayWorldIntersection(feet + direction * (probe-0.3f) + Vec3(0,0,0.6f),
 		Vec3(0,0,-3.6f), ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid,
 		flags, &hit, 1, actor.GetEntity()->GetPhysics()) != 0;
+	reason=floor ? "clear" : "no_floor";
+	return floor;
 }
 
 bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement)
@@ -119,7 +127,15 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 		m_sampleTime = 0;
 	}
 	m_avoidTime = max(0.0f, m_avoidTime - dt);
-	bool safe = jumpTraverse || (m_avoidTime <= 0 && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement));
+	const char* reason=jumpTraverse ? "jump" : "avoid";
+	bool safe = jumpTraverse || (m_avoidTime <= 0 && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason));
+	float turn=0.f;
+	const char* last="none";
+	auto trace=[&](bool accepted) {
+		if (BotConfig::Get().physicsDiagnostics==1)
+			WB_LOG(1,"[WarsBots] MOTOR actor=%u pos=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) direct=%s turn=%.2f last=%s safe=%d accepted=%d slope=%.2f probe=%.2f mesh=%d",
+				actor.GetEntityId(),feet.x,feet.y,feet.z,destination.x,destination.y,destination.z,reason,turn,last,int(safe),int(accepted),slope,probe,int(meshGuided));
+	};
 	m_turned = false;
 	if (!safe)
 	{
@@ -127,10 +143,10 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 		for (float angle : {m_side * 0.8f, -m_side * 0.8f, m_side * 1.57f, -m_side * 1.57f, m_side * 2.36f, -m_side * 2.36f, 3.14159f})
 		{
 			Vec3 candidate = Quat::CreateRotationZ(angle) * direction;
-			if (SafeStep(actor, candidate, probe, meshGuided, 0.f, waterMovement)) { direction = candidate; safe = true; m_turned = fabs_tpl(angle) > 1.6f; break; }
+			if (SafeStep(actor, candidate, probe, meshGuided, 0.f, waterMovement,last)) { direction = candidate; safe = true; turn=angle; m_turned = fabs_tpl(angle) > 1.6f; break; }
 		}
 	}
-	if (!safe) { Stop(actor); Aim(actor, lookAt); return false; }
+	if (!safe) { trace(false); Stop(actor); Aim(actor, lookAt); return false; }
 	static_cast<CPlayer&>(actor).SetWarsBotMotion(direction,speed,lookAt,strafe);
 	CMovementRequest request;
 	request.SetMoveTarget(feet + direction * 2.0f);
@@ -142,6 +158,8 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	request.SetFireTarget(lookAt);
 	request.SetBodyTarget(strafe ? lookAt : feet + direction * 4.0f);
 	request.SetAllowStrafing(strafe);
-	return controller->RequestMovement(request);
+	const bool accepted=controller->RequestMovement(request);
+	trace(accepted);
+	return accepted;
 }
 }

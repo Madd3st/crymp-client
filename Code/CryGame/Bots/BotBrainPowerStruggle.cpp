@@ -129,10 +129,10 @@ bool DriveTo(IVehicle& v,const RidePoint& goal,float speed)
 }
 
 namespace {
-bool RangeEnabled()
+bool LocalShoreRange()
 {
     const auto& cfg=BotConfig::Get();
-    if ((cfg.qaDrive96<1 || cfg.qaDrive96>5 || !gEnv->pSystem->IsDedicated()) || cfg.psVehicles!=1 || !gEnv->bServer) return false;
+    if (!gEnv->pSystem->IsDedicated() || !gEnv->bServer) return false;
     auto* fw=g_pGame->GetIGameFramework();
     if (!fw || !CryMPEngineAdapter::LocalExportGate(fw,true,cfg.gateOpen,false)) return false;
     auto* level=fw->GetILevelSystem()->GetCurrentLevel();
@@ -141,6 +141,57 @@ bool RangeEnabled()
     return name && (!_stricmp(name,"multiplayer/ps/shore") || !_stricmp(name,"shore")) &&
         mode && !_stricmp(mode->GetString(),"PowerStruggle");
 }
+bool RangeEnabled()
+{
+    const auto& cfg=BotConfig::Get();
+    return cfg.qaDrive96>=1 && cfg.qaDrive96<=5 && cfg.psVehicles==1 && LocalShoreRange();
+}
+}
+
+// Dedicated two-bot fixture. Place once before recording the attempt. All
+// subsequent motion, including a failed recovery, uses the regular executor.
+bool BotBrain::MotionRange(CPlayer& actor,float dt)
+{
+    if (!LocalShoreRange() || m_number>2 || actor.GetLinkedVehicle()) return false;
+    const float clock=gEnv->pTimer->GetCurrTime();
+    if (clock<52.f) return true;
+    const bool ladder=m_number==2;
+    if (!m_motionPhase)
+    {
+        if (clock>=54.f) return true;
+        IActorIteratorPtr actors=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
+        while (IActor* other=actors->Next())
+        {
+            auto* player=CPlayer::FromIActor(other);
+            if (player && !player->IsWarsBotActor()) return false;
+        }
+        const Vec3 start=ladder ? Vec3(2116.212f,1879.691f,90.125f) : Vec3(2085.63f,1769.67f,97.56f);
+        actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
+        m_motionPhase=1;
+        return true;
+    }
+    if (clock<53.f || m_motionPhase==3) return true;
+    const Vec3 feet=actor.GetEntity()->GetWorldPos();
+    if (m_motionPhase==1)
+    {
+        WB_LOG(1,"[WarsBots] MOTION start actor=%u case=%s pos=(%.3f,%.3f,%.3f)",actor.GetEntityId(),ladder?"ladder":"shore",feet.x,feet.y,feet.z);
+        m_motionPhase=2;
+        if (ladder) m_trapResort.Begin(feet.x,feet.y,m_now);
+    }
+    else if (ladder && !m_trapResort.Active())
+    {
+        m_locomotion.Stop(actor);
+        m_motionPhase=3;
+        return true;
+    }
+    Change(State::SEARCHING_ENEMY);
+    const Vec3 goal=ladder ? Vec3(2115.5f,1879.9f,90.16f) : Vec3(2135.32f,1482.51f,111.06f);
+    const Vec3 step=ladder ? goal : Steer(feet,goal,344);
+    m_intent.meshPath=ladder || m_meshPathActive;
+    WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+    if (!ladder) TravelGait((goal-feet).GetLength());
+    ExecuteIntent(actor,dt);
+    return true;
 }
 
 bool BotBrain::DriveRange(CPlayer& actor,float dt)
