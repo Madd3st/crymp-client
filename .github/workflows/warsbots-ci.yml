@@ -14,6 +14,9 @@ on:
       - 'warsbots/dev'
     paths:
       - 'Code/**'
+      - 'Pak/**'
+      - 'Tools/Matches/**'
+      - 'Tools/OfflineCheck/match_summary.py'
       - 'Tests/**'
       - 'Tools/OfflineCheck/shore_episodes.py'
       - 'Tools/OfflineCheck/motion_range.py'
@@ -30,6 +33,9 @@ on:
       - 'warsbots/dev'
     paths:
       - 'Code/**'
+      - 'Pak/**'
+      - 'Tools/Matches/**'
+      - 'Tools/OfflineCheck/match_summary.py'
       - 'Tests/**'
       - 'Tools/OfflineCheck/shore_episodes.py'
       - 'Tools/OfflineCheck/motion_range.py'
@@ -68,6 +74,10 @@ jobs:
           if ($LASTEXITCODE) { Get-Content units/BotRideReports-run.log; throw "Ride reports failed" }
           & python Tests/test_bot_order_report.py
           if ($LASTEXITCODE) { throw "Order report failed" }
+          & python -B Tests/test_bot_match_summary.py
+          if ($LASTEXITCODE) { throw "Match summary failed" }
+          & python -B Tests/test_bot_registration_caller.py *> units/BotRegistrationCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotRegistrationCaller-run.log; throw "Bot registration caller failed" }
           & python Tests/test_bot_ps_respawn_caller.py
           if ($LASTEXITCODE) { throw "PS respawn caller failed" }
           & python -B Tests/test_bot_hq_caller.py *> units/BotHqCaller-run.log

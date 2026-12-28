@@ -567,6 +567,8 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 	{
 		auto o = c.owner.find(p.id);
 		const int was = o == c.owner.end() ? -1 : o->second;
+		if (was != p.ownerTeam && BotConfig::Get().pathTrace == 1)
+			WB_LOG(2, "[WarsBots] PS OWNER target=%d previous=%d owner=%d", p.id, was, p.ownerTeam);
 		if (was >= 0 && was != p.ownerTeam)
 		{
 			for (int team = 1; team <= 2; ++team)
