@@ -120,8 +120,14 @@ int main() {
     Reg(14,14,tail,last,Vec3(2119.76f,1881.05f,90.125f),ladder);
     tail.m_now=7.f; tail.m_intent.move=true; g_mesh.edgeY=1880.70f;
     tail.ApplyLadderExecutor(last);
-    check(tail.m_subQueueSlot==3 && tail.m_intent.move && tail.m_intent.arrive<.6f && tail.m_intent.destination.x>2121.5f &&
-          std::fabs(tail.m_intent.destination.y-1880.70f)<.01f, "third slot projects onto deck");
+    check(tail.m_subQueueSlot==3 && tail.m_intent.move && tail.m_intent.arrive<.2f &&
+          std::fabs(tail.m_intent.destination.x-2119.76f)<.01f &&
+          std::fabs(tail.m_intent.destination.y-1880.70f)<.01f, "return across the edge before walking along it");
+    last.e.p=tail.m_blackboard.position=Vec3(2119.76f,1880.75f,90.125f);
+    tail.m_now+=.12f;
+    tail.ApplyLadderExecutor(last);
+    check(tail.m_intent.move && tail.m_intent.arrive==.5f && tail.m_intent.destination.x>2121.5f &&
+          std::fabs(tail.m_intent.destination.y-1880.70f)<.01f, "continue to the third slot once back on deck");
     g_mesh.queueRay=false; tail.m_intent.move=true;
     check(tail.ApplyLadderExecutor(last) && !tail.m_intent.move, "no straight walk: wait without pushing off the deck");
     g_mesh.queueRay=true; g_mesh.queueProject=false; tail.m_intent.move=true;

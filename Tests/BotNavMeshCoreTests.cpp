@@ -356,9 +356,12 @@ int main(int argc, char** argv)
 		const float waiting[3]={2119.76f,1881.04f,90.125f}, rawSlot[3]={2121.59f,1881.27f,90.16f};
 		const float fallen[3]={2116.25f,1882.14f,89.575f};
 		float onDeck[3];
-		assert(LadderQueueLanding(S,waiting,rawSlot,onDeck));
+		assert(LadderQueueLanding(S,waiting,rawSlot,onDeck)==LadderQueueMove::Align);
+		assert(std::fabs(onDeck[1]-1880.70f)<.02f && std::fabs(onDeck[0]-waiting[0])<.02f);
+		const float centered[3]={2119.76f,1880.74f,90.125f};
+		assert(LadderQueueLanding(S,centered,rawSlot,onDeck)==LadderQueueMove::Slot);
 		assert(std::fabs(onDeck[1]-1880.70f)<.02f && std::fabs(onDeck[0]-rawSlot[0])<.02f);
-		assert(!LadderQueueLanding(S,fallen,rawSlot,onDeck));
+		assert(LadderQueueLanding(S,fallen,rawSlot,onDeck)==LadderQueueMove::Wait);
 		std::vector<float> p; std::vector<NavPathLink> links; const char* why = nullptr;
 		assert(S.FindPathLinks(bay, top, p, links, &why));
 		unsigned long long ladder = 0;

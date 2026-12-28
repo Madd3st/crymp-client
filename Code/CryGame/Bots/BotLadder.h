@@ -60,13 +60,25 @@ inline float LadderQueueOffset(int ahead) { return ahead <= 1 ? 2.5f : ahead == 
 // Radial spacing can extend beyond a narrow deck when another bot joins.
 // Keep the slot on the same floor and within half a queue interval of its
 // requested position. Project both the goal and the walk, never the actor.
+enum class LadderQueueMove { Wait, Align, Slot };
 template<class Mesh>
-inline bool LadderQueueLanding(Mesh& mesh, const float* feet, const float* wanted, float* slot)
+inline LadderQueueMove LadderQueueLanding(Mesh& mesh, const float* feet, const float* wanted, float* step)
 {
-	if (!mesh.Project(wanted,slot,.75f,.4f,.4f)) return false;
-	return std::hypot(slot[0]-wanted[0],slot[1]-wanted[1])<=.75f &&
-		std::fabs(slot[2]-wanted[2])<=.4f && std::fabs(feet[2]-slot[2])<=.5f &&
-		mesh.RayClear(feet,slot);
+	if (!mesh.Project(wanted,step,.75f,.4f,.4f) ||
+		std::hypot(step[0]-wanted[0],step[1]-wanted[1])>.75f ||
+		std::fabs(step[2]-wanted[2])>.4f || std::fabs(feet[2]-step[2])>.5f ||
+		!mesh.RayClear(feet,step)) return LadderQueueMove::Wait;
+
+	// RayClear starts at the snapped feet. In queue14 the first 34 cm were
+	// outside the mesh. Walking parallel to the edge there dropped the actor.
+	float nearFeet[3];
+	if (!mesh.Project(feet,nearFeet,.5f,.4f,.4f) || std::fabs(nearFeet[2]-feet[2])>.4f)
+		return LadderQueueMove::Wait;
+	const float gap=std::hypot(nearFeet[0]-feet[0],nearFeet[1]-feet[1]);
+	if (gap>.5f) return LadderQueueMove::Wait;
+	if (gap<=.15f) return LadderQueueMove::Slot;
+	for (int i=0;i<3;++i) step[i]=nearFeet[i];
+	return LadderQueueMove::Align;
 }
 inline bool LadderQueueTimedOut(float since, float now, float timeout = 25.f) { return now - since >= timeout; }
 

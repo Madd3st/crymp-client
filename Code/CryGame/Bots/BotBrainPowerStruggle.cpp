@@ -211,20 +211,21 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
         const float from[3]={feet.x,feet.y,feet.z};
         float slot[3];
         auto* mesh=CurrentNavMesh();
-        if (!mesh || !LadderQueueLanding(*mesh,from,wanted,slot))
+        const auto move=mesh ? LadderQueueLanding(*mesh,from,wanted,slot) : LadderQueueMove::Wait;
+        if (move==LadderQueueMove::Wait)
         {
             m_locomotion.Stop(actor);
             return true;
         }
         const Vec3 post(slot[0],slot[1],slot[2]), release(2117.6f,1880.62f,90.16f);
-        if (m_motionPhase==2 && (post-feet).GetLengthSquared2D()<=.36f)
+        if (m_motionPhase==2 && move==LadderQueueMove::Slot && (post-feet).GetLengthSquared2D()<=.36f)
         {
             WB_LOG(1,"[WarsBots] MOTION release actor=%u slot=(%.2f,%.2f,%.2f)",actor.GetEntityId(),post.x,post.y,post.z);
             m_motionPhase=4;
         }
-        const Vec3 dest=m_motionPhase==2 ? post : release;
+        const Vec3 dest=m_motionPhase==2 || move==LadderQueueMove::Align ? post : release;
         m_intent.meshPath=true;
-        m_intent.arrive=.5f;
+        m_intent.arrive=move==LadderQueueMove::Align ? .10f : .5f;
         WBI_MOVETO(dest,Vec3(2116.12f,1880.62f,91.36f));
         WBI(gait,BotGait::Walk);
         ExecuteIntent(actor,dt);
