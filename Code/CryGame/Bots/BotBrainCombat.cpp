@@ -246,6 +246,11 @@ void BotBrain::UpdateChasing(CPlayer& actor,const Vec3& destination,const Vec3& 
 		const bool stay = outside || (zone && !PSInsideCapture(*zone, step));
 		if (stay)
 		{
+			// INTENT WHY only samples jumps and suit changes. Count actual suppressed
+			// decisions separately from departures observed by the area scan.
+			if (cfg.pathTrace==1)
+				WB_LOG(2,"[WarsBots] PS CHASE held actor=%u target=%d reason=%s",
+					actor.GetEntityId(),zone->id,outside ? "destination" : "step");
 			WBI(move,false);
 			WBI(aim,aim);
 		}
