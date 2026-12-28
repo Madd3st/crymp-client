@@ -31,4 +31,25 @@ assert team["outcomes"] == {"open": 3, "arrived": 1, "switch:rebalance": 1, "dea
 assert team["orders"] == 3 and team["cancelled_metres"] == 90, team
 assert r["withdraw"] == dict(count=1, dead_2_5s=1, no_energy=1), r["withdraw"]
 assert r["window"] == [41, 70.0], r["window"]
+assert team["present"] is None and r["owner_changes"] is None
+
+
+def area(t, shape, inside, teams=3):
+    return f"{t} {W}PS AREA actor=1 target=7 role=capture shape={shape} inside={inside} owner=0 teams={teams}"
+
+
+attempt = trace[:2] + [order(50, 1, 7, "start"), move(51, 1, 70), area(51, 1, 0), area(51, 2, 0),
+                      area(52, 1, 1), area(53, 1, 0), area(53, 2, 1), area(54, 2, 0),
+                      f"55 {W}#1 death observed EntityId=1 health=0",
+                      f"56 {W}PS OWNER target=7 previous=0 owner=1",
+                      order(57, 1, 7, "respawn"), area(58, 1, 1), area(65, 1, 0)]
+r = analyze(parse(attempt, 645), 41)
+first, second = r["attempts"]
+assert first["approach_30m"] == 51 and first["entries"] == [52] and first["presence"] == [52, 53]
+assert first["contested_exits"] == [54] and first["outcome"] == "death"
+assert second["entries"] == [] and second["presence"] == [58] and not second["contested_exits"]
+assert second["life"] != first["life"] and r["teams"][1]["entered"] == 1 and r["teams"][1]["present"] == 2
+assert r["owner_changes"] == [dict(t=56, target=7, previous=0, owner=1)]
+assert analyze(parse(attempt[:6], 645), 41)["teams"][1]["present"] == 0
+assert analyze(parse(trace[:3] + [area(51, 1, -1)], 645), 41)["teams"][1]["present"] is None
 print("PASS order report")
