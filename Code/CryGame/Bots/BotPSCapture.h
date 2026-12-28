@@ -3,6 +3,7 @@
 // move to the next. The engine adapter (BotPSCapture.cpp) supplies the live owner teams; no engine includes here.
 #pragma once
 #include <cmath>
+#include <vector>
 
 namespace WarsBots {
 
@@ -20,6 +21,14 @@ struct PsCapturePoint
     bool validAreaGoal = false; // independent of actor reachability
     bool hasDestination = false; // DS-072: x/y/z is an interior area destination, not the entity pivot
     float x = 0, y = 0, z = 0;
+    // The destination belongs to areaId. Occupancy includes every validated
+    // shape sharing the capture binding, even without a path to its interior.
+    std::vector<int> boundAreas;
+    template<class Visit> void ForEachArea(Visit visit) const
+    {
+        if (areaId) visit(areaId);
+        for (int id : boundAreas) if (id != areaId) visit(id);
+    }
 };
 
 struct PsCapturePlan

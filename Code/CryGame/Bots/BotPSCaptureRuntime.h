@@ -3,6 +3,7 @@
 #pragma once
 #include "CryGame/Bots/BotPSCapture.h"
 #include "CryGame/Bots/BotNavMeshCore.h"
+#include "CryCommon/CryMath/Cry_Math.h"
 #include <vector>
 
 class CGameRules;
@@ -22,6 +23,7 @@ struct PsHoldInfo
 };
 bool PSReserveBase(int team, float* out);
 bool PSBothTeamsInside(int target);
+bool PSInsideCapture(const PsCapturePoint& point, const Vec3& pos);
 bool PSHoldInfo(int team, int target, PsHoldInfo& out);
 // Defender positions of the team (p. 3 spacing): claim/clear this bot's position, read the others'.
 void PSHoldClaim(int team, unsigned bot, const float* pos);

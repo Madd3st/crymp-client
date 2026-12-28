@@ -41,13 +41,14 @@ check('order copied (commander vector may change)', 'const TeamOrder order=*foun
 check('discard old approach before a hold or shoreline exit can return early',
       0 < sq.find('m_travel.ObserveOrder(order.target,reachable && !order.hold);') <
       sq.index('m_travel.Shore(') < sq.index('UpdatePSHold('))
-check('stage 1 stands inside the native area', 'IsPointWithin(feet)' in sq and 'WBI(move,false);' in sq)
+check('stage 1 stands inside the native area', 'PSInsideCapture(*point,feet)' in sq and
+      'proxy->IsPointWithin(pos)' in cap and 'WBI(move,false);' in sq)
 check('no SetPos/impulse in the squad path', not re.search(r'SetPos|AddImpulse|SetWorldTM', sq))
 # playtest 09.11: a bot without its own path must not stand for the whole match (US sub lower deck, KNDR pit)
 i_fb = sq.find('if(order.kind!=PsKind::Spawn&&!reachable)return false;')
 check('no own path: back to the usual chain (unstick/roam/swim), not a stand',
       i_fb > 0 and 'reason=bot_unreachable fallback=roam.' in sq
-      and i_fb < sq.find('bool inside=false;') < sq.find('WBI(move,false);'))
+      and i_fb < sq.find('const bool inside=reachable && PSInsideCapture(') < sq.find('WBI(move,false);'))
 check('stand only for the team spawn hold or inside the zone', 'if(!reachable||(inside&&!advance))' in sq)
 # logs
 check('PS ORDER fields', re.search(r'PS ORDER team=%d bot=%u target=%d kind=%s role=%s pair=%d reason=%s', cap))

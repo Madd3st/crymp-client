@@ -5,6 +5,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 src = (ROOT / 'Code/CryGame/Bots/BotPSCapture.cpp').read_text(encoding='utf-8-sig')
 types = src[src.index('struct TeamRuntime'):src.index('void BuildCache(')]
+inside = src[src.index('bool PSInsideCapture('):src.index('void PSCaptureSnapshot(')]
 commander = src[src.index('TeamPlanConfig PlanConfig('):src.index('bool PSReserveBase(')]
 
 mock = r"""
@@ -115,6 +116,18 @@ void seed(float lastTick) {
 }
 #define CHECK(x) if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); return 1; }
 int run() {
+    // Only the second bound shape is live. A destination on the first shape
+    // must not prevent handover from the second. An unrelated area never counts.
+    {
+        PsCapturePoint p; p.id=344; p.areaId=323; p.boundAreas={323,330}; p.ownerTeam=1;
+        TeamOrder prev; prev.bot=1; prev.target=344; prev.kind=PsKind::Prototype;
+        insideMask=1u<<1;
+        if (!InsideOrderedArea(Vec3(1),1,&prev,{p},true,false)) return 81;
+        if (InsideOrderedArea(Vec3(2),1,&prev,{p},true,false)) return 82;
+        p.boundAreas={323};
+        if (InsideOrderedArea(Vec3(1),1,&prev,{p},true,false)) return 83;
+        insideMask=0;
+    }
     for (float last : {296.10f, 295.90f}) { // global throttle and team throttle alone
         seed(last);
         auto o = PSTeamOrder(1, 1, rules);
@@ -224,7 +237,7 @@ int main() { if (int bad = WarsBots::run()) return bad; WarsBots::sticky = 1; Wa
 out = ROOT / 'units'
 out.mkdir(exist_ok=True)
 cpp = out / 'BotPSRespawnCaller.cpp'
-cpp.write_text(mock + types + stubs + commander + test, encoding='utf-8')
+cpp.write_text(mock + inside + types + stubs + commander + test, encoding='utf-8')
 subprocess.run(['cl.exe', '/nologo', '/std:c++17', '/EHsc', '/I', str(ROOT / 'Code'), cpp.name],
                cwd=out, check=True)
 subprocess.run([str(cpp.with_suffix('.exe'))], cwd=out, check=True)

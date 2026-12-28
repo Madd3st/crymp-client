@@ -85,7 +85,7 @@ const std::vector<AreaShapeInfo>& LevelAreaShapes()
 // interior sample with a path from every anchor (PickReachableCandidate), else the old most interior one. *reach says
 // which: "off" (flag OFF or no anchors), "bases" or "interior_fallback".
 bool AreaDestination(int capturableId, int localAreaId, Vec3& out, int& areaEntityId, const char** why,
-	const std::vector<Vec3>& anchors, const char** reach, int* rank)
+	const std::vector<Vec3>& anchors, const char** reach, int* rank, std::vector<int>& boundAreas)
 {
 	*reach = "off"; *rank = 0;
 	std::vector<float> candXyz, candEdge; std::vector<int> candEntity;   // only filled when anchors are given
@@ -113,6 +113,7 @@ bool AreaDestination(int capturableId, int localAreaId, Vec3& out, int& areaEnti
 		const int n = proxy->GetPointsCount();
 		const Vec3* pts = proxy->GetPoints();
 		if (!pts || n < 3) continue;
+		boundAreas.push_back(s.entityId);
 
 		const Matrix34 transform=e->GetWorldTM();
 		std::vector<float> poly;
@@ -244,13 +245,13 @@ const std::vector<PsCapturePoint>& BasePoints()
 		int areaEntityId = 0;
 		const char* why = "no_area_id";
 		const char* reach = "off"; int reachTests = 0;
-		const bool validDestination=localAreaId && AreaDestination(int(entity->GetId()), localAreaId, destination, areaEntityId, &why, anchors, &reach, &reachTests);
+		PsCapturePoint point;
+		const bool validDestination=localAreaId && AreaDestination(int(entity->GetId()), localAreaId, destination, areaEntityId, &why, anchors, &reach, &reachTests, point.boundAreas);
 		if (!validDestination)
 		{
 			WB_LOG(0, "[WarsBots] PS CAPTURE skip id=%u area=%d reason=%s.", unsigned(entity->GetId()), localAreaId, why);
 			// Keep native metadata for the summary. hasDestination=false keeps this out of the planner.
 		}
-		PsCapturePoint point;
 		point.id = int(entity->GetId());
 		point.areaId = areaEntityId;
 		point.areaLocalId = localAreaId;
@@ -275,6 +276,18 @@ const std::vector<PsCapturePoint>& BasePoints()
 }
 
 } // namespace
+
+bool PSInsideCapture(const PsCapturePoint& point, const Vec3& pos)
+{
+	bool inside=false;
+	point.ForEachArea([&](int id) {
+		if (inside) return;
+		if (IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(id)))
+			if (auto* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
+				inside=proxy->IsPointWithin(pos);
+	});
+	return inside;
+}
 
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules& rules,const float* from, const NavQueryBounds* startBounds)
 {
@@ -326,6 +339,8 @@ struct Commander
 	Vec3 basePos[3];                                   // SPEC-005b: the team base (approach fallback)
 	std::vector<PsCapturePoint> points;                // last snapshot (SPEC-005b approach/contested)
 	std::map<int, int> contested;                      // target -> occupied team bits, no actor positions
+	struct AreaTrace { int target, owner, inside, teams; bool hold; float at; };
+	std::map<std::pair<unsigned,int>,AreaTrace> areaTrace;
 	float nextHoldScan = 0.f;
 	std::map<int, float> fromBase[3];                  // target -> path length from the team base (absent: no path)
 	std::map<std::pair<int, int>, float> between;      // (from target, to target) -> path length (absent: no path)
@@ -398,14 +413,38 @@ void HoldScan(Commander& c, CGameRules& rules, float now)
 		if (team < 1 || team > 2) continue;
 		live.push_back(Live{unsigned(a->GetEntityId()), team, a->GetEntity()->GetWorldPos()});
 	}
+	const bool trace=BotConfig::Get().pathTrace==1;
+	struct Reading { unsigned actor; int shape, inside; bool hold; };
+	std::vector<Reading> readings;
 	for (const PsCapturePoint& p : c.points)
 	{
-		if (!p.areaId) continue;
-		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
-		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
-		if (!proxy) continue;
-		for (const Live& l : live)
-			if (proxy->IsPointWithin(l.p)) c.contested[p.id] |= 1 << (l.team - 1);
+		readings.clear();
+		int teams=0;
+		p.ForEachArea([&](int id) {
+			IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(id));
+			auto* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
+			for (const Live& l : live)
+			{
+				const int inside=proxy ? int(proxy->IsPointWithin(l.p)) : -1;
+				if (inside==1) teams |= 1 << (l.team - 1);
+				if (!trace) continue;
+				const TeamOrder* order=TeamOrdersDetail::FindPrev(c.teams[l.team].orders,l.id);
+				if (order && order->target==p.id)
+					readings.push_back({l.id,id,inside,order->hold});
+			}
+		});
+		if (teams) c.contested[p.id]=teams;
+		// Record per-shape transitions, plus a heartbeat for missing log detection.
+		// The combined team mask is shared. No enemy position reaches a bot.
+		for (const auto& r : readings)
+		{
+			auto& last=c.areaTrace[{r.actor,r.shape}];
+			if (last.target==p.id && last.owner==p.ownerTeam && last.inside==r.inside &&
+				last.teams==teams && last.hold==r.hold && now-last.at<5.f) continue;
+			last={p.id,p.ownerTeam,r.inside,teams,r.hold,now};
+			WB_LOG(2,"[WarsBots] PS AREA actor=%u target=%d role=%s shape=%d inside=%d owner=%d teams=%d",
+				r.actor,p.id,r.hold?"hold":"capture",r.shape,r.inside,p.ownerTeam,teams);
+		}
 	}
 }
 
@@ -457,10 +496,7 @@ bool InsideOrderedArea(const Vec3& pos, int team, const TeamOrder* previous,
 		if (p.id != previous->target || !p.areaId) continue;
 		const bool handover = p.ownerTeam == team;
 		if (handover ? (teamHasTac || previous->kind != PsKind::Prototype) : !sticky) return false;
-		IEntity* area = gEnv->pEntitySystem->GetEntity(EntityId(p.areaId));
-		IEntityAreaProxy* proxy = area ? static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)) : nullptr;
-		if (!proxy) return false;
-		const bool inside = proxy->IsPointWithin(pos);
+		const bool inside = PSInsideCapture(p,pos);
 		if (handover)
 			WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
 				previous->bot, p.id, int(inside));
@@ -648,6 +684,9 @@ void PSOrderDeath(unsigned actor, int team)
 	if (it == tr.alive.end()) return;
 	it->second = false;
 	tr.holdPos.erase(actor);
+	auto& trace=Cmd().areaTrace;
+	for (auto r=trace.begin(); r!=trace.end(); )
+		if (r->first.first==actor) r=trace.erase(r); else ++r;
 }
 
 const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules)

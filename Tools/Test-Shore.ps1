@@ -20,8 +20,10 @@ try {
     & python -B Tests/test_bot_ride_reports.py
     if ($LASTEXITCODE) { throw 'ride reports' }
     & ./Tools/Test-PSDamage.ps1
-    foreach ($t in 'BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotStickyOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
+    & ./Tests/Test-MatchBuild.ps1
+    foreach ($t in 'BotPerception','BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotStickyOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
         $extra = @()
+        if ($t -eq 'BotPerception') { $extra = @('/Dnear=') }
         $inputs = @()
         if ($t -in 'BotNavMeshCore','BotSubSwim') {
             $extra = $detour
@@ -33,8 +35,10 @@ try {
         & "units/$t.exe" @inputs
         if ($LASTEXITCODE) { throw "run $t" }
     }
-    foreach ($test in 'brain_modules','order_report','ps_squads_wiring','shore_episodes','ps_respawn_caller','stale_visible_caller','trap_resort_wiring','step_caller','unstick_wiring','ps_hold_wiring','ps_hold_arrival_caller','sub_swim_caller','sub_exit_wiring','ladder_caller','shore_ladder_queue_caller','sub_exit_queue_caller') {
-        & python "Tests/test_bot_$test.py"
+    foreach ($test in 'brain_modules','order_report','ps_squads_wiring','shore_episodes','ps_respawn_caller','stale_visible_caller','trap_resort_wiring','step_caller','perception_caller','unstick_wiring','ps_hold_wiring','ps_hold_arrival_caller','sub_swim_caller','sub_exit_wiring','ladder_caller','shore_ladder_queue_caller','sub_exit_queue_caller') {
+        $options = @()
+        if ($test -eq 'ladder_caller') { $options = @('--new','WORKTREE') }
+        & python -B "Tests/test_bot_$test.py" @options
         if ($LASTEXITCODE) { throw $test }
     }
 } finally { Pop-Location }

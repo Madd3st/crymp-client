@@ -647,9 +647,7 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 		for (const PsCapturePoint& p : m_psPoints)
 			if (p.id==m_psTarget && p.areaId)
 			{
-				if (IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(p.areaId)))
-					if (IEntityAreaProxy* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
-						inside=proxy->IsPointWithin(feet);
+				inside=PSInsideCapture(p,feet);
 				break;
 			}
 	}
@@ -764,11 +762,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 			return true;
 		}
 	}
-	bool inside=false;
-	if(reachable&&point->areaId)
-		if(IEntity* area=gEnv->pEntitySystem->GetEntity(EntityId(point->areaId)))
-			if(IEntityAreaProxy* proxy=static_cast<IEntityAreaProxy*>(area->GetProxy(ENTITY_PROXY_AREA)))
-				inside=proxy->IsPointWithin(feet);
+	const bool inside=reachable && PSInsideCapture(*point,feet);
 	// SPEC-005b (wb_bot_ps_hold 1): a defender of an own point stands on the 15-20 m ring in cover facing the approach.
 	if(holdPath&&UpdatePSHold(actor,*point,team,feet)){ExecuteIntent(actor,decisionTime);return true;}
 	// In a stalemate approach the known interior destination instead of

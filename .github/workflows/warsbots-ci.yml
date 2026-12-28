@@ -16,6 +16,8 @@ on:
       - 'Code/**'
       - 'Tests/**'
       - 'Tools/OfflineCheck/shore_episodes.py'
+      - 'Tools/Read-MatchBuild.ps1'
+      - 'Tools/Run-Match.ps1'
       - 'Tools/OfflineCheck/ride_report.py'
       - 'Tools/OfflineCheck/drive96.py'
       - 'Tools/OfflineCheck/order_report.py'
@@ -29,6 +31,8 @@ on:
       - 'Code/**'
       - 'Tests/**'
       - 'Tools/OfflineCheck/shore_episodes.py'
+      - 'Tools/Read-MatchBuild.ps1'
+      - 'Tools/Run-Match.ps1'
       - 'Tools/OfflineCheck/ride_report.py'
       - 'Tools/OfflineCheck/drive96.py'
       - 'Tools/OfflineCheck/order_report.py'
@@ -160,6 +164,9 @@ jobs:
           if ($LASTEXITCODE) { Get-Content units/BotTrapResortWiring-run.log; throw 'UNIT FAIL: D-064 TRAP4 series wiring guard' }
           & python -B Tests/test_bot_step_caller.py *> units/BotStepCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotStepCaller-run.log; throw 'UNIT FAIL: SafeStep physics caller' }
+          & python -B Tests/test_bot_perception_caller.py *> units/BotPerceptionCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotPerceptionCaller-run.log; throw 'UNIT FAIL: perception caller' }
+          & ./Tests/Test-MatchBuild.ps1
           'UNIT PASS D-064 TRAP4 series wiring guard'
           & python Tests/test_bot_sub_exit_wiring.py *> units/BotSubExitWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotSubExitWiring-run.log; throw 'UNIT FAIL: SPEC-006a sub exit wiring guard' }
@@ -209,10 +216,14 @@ jobs:
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_RC_FLAGS=/c65001 -DWARSBOTS_EXPERIMENTAL_SPAWNER=ON
           cmake --build build/ci --parallel 4
           Get-ChildItem build/ci -Filter 'CryMP-*64.exe' | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName).Hash, $_.Name } | Tee-Object build/ci/sha256.txt
+          @{sha=(git rev-parse HEAD); run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT
+            manifest_sha256=(Get-FileHash build/ci/sha256.txt).Hash} | ConvertTo-Json | Set-Content build/ci/source.json
+          & ./Tools/Read-MatchBuild.ps1 build/ci $env:GITHUB_SHA
       - uses: actions/upload-artifact@v7
         with:
           name: warsbots-${{ github.sha }}
           path: |
             build/ci/CryMP-*64.exe
             build/ci/sha256.txt
+            build/ci/source.json
           retention-days: 7
