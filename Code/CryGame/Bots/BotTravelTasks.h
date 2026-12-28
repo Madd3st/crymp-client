@@ -21,6 +21,12 @@ public:
 
     void Reset() { *this = {}; }
     void CancelSwim() { swim = {}; }
+    // The point and time are copied verbatim by Steer on the current tick.
+    // A previous leg or a later movement override must not own the view.
+    bool IsSwimStep(float now, float x, float y) const
+    {
+        return swim.last==now && now<swim.until && x==swim.waypoint[0] && y==swim.waypoint[1];
+    }
     void CancelShore() { shore.Cancel(); }
     void CancelApproach() { approach = {}; }
 

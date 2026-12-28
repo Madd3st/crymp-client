@@ -180,9 +180,10 @@ void BotBrain::ApplyLookPolicy(CPlayer& actor)
 	else if (IEntity* item=gEnv->pEntitySystem->GetEntity(m_upgradeTarget?m_upgradeTarget:m_weaponTarget))
 	{ interest=item->GetWorldPos(); hasInterest=true; }
 	LookVec pts[8]; int n=0;
-	// Swimming is view-relative. TryRide can bypass Steer while the cached
-	// path still leads away from the boat. Keep the usual LOS and turn limits.
-	if (m_intent.move && m_intent.swimToBoard)
+	// Swimming is view-relative. Direct boarding and temporary swim legs
+	// bypass the cached corners. Keep the usual LOS and turn limits.
+	if (m_intent.move && (m_intent.swimToBoard || (m_blackboard.swimming &&
+		m_travel.IsSwimStep(m_now,m_intent.destination.x,m_intent.destination.y))))
 		pts[n++]=LookVec{m_intent.destination.x,m_intent.destination.y,feet.z};
 	else
 		for (size_t i=m_pathIndex; i<m_path.size() && n<8; ++i) pts[n++]=LookVec{m_path[i].x,m_path[i].y,m_path[i].z};

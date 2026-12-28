@@ -631,8 +631,14 @@ int main(int argc, char** argv)
     CHECK(m.SwimDetour(start,goal,bounds,progress.reverse,progress.waypoint));
     BotTravelTasks swimTasks;
     for(int i=0;i<10;++i) CHECK(!swimTasks.Swim(m,float(i),start,goal,bounds).point);
-    CHECK(swimTasks.Swim(m,10.f,start,goal,bounds).point);
+    const auto via=swimTasks.Swim(m,10.f,start,goal,bounds).point;
+    CHECK(via);
+    const float vx=via ? via[0] : 0.f, vy=via ? via[1] : 0.f;
+    CHECK(swimTasks.IsSwimStep(10.f,vx,vy));
+    CHECK(!swimTasks.IsSwimStep(10.f,goal[0],goal[1]));
+    CHECK(!swimTasks.IsSwimStep(10.1f,vx,vy));
     swimTasks.CancelSwim();
+    CHECK(!swimTasks.IsSwimStep(10.f,vx,vy));
     CHECK(!swimTasks.Swim(m,10.1f,start,goal,bounds).point);
     CHECK(m.RayClear(start,progress.waypoint,&bounds));
     CHECK(!m.SwimDetour(start,start,bounds,false,progress.waypoint));
