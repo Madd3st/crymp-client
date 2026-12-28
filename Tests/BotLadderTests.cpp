@@ -57,6 +57,26 @@ int main()
 		L.Update(At(0,.35f,0,10));
 		assert(L.GrabLook({.35f,0,10},2).x==0);
 	}
+	// motion15 #14 crossed the base on the final approach step. The first
+	// retry looked back and got a native grab at the same position.
+	{
+		const LVec base{2116.125f,1880.625f,90.16f}, end{2117.5f,1880.6f,99.76f};
+		const LVec before{2115.915f,1880.697f,90.125f}, past{2116.345f,1880.883f,90.125f};
+		BotLadder L;
+		L.Start(258.82f,base,end);
+		L.Update(At(258.82f,before.x,before.y,before.z));
+		assert(L.GrabLook(before,260.25f).x > before.x);
+		assert(L.Update(At(261.02f,before.x,before.y,before.z)).arrive==.15f);
+		const LVec look=L.GrabLook(past,261.51f);
+		assert(look.x==base.x && look.y==base.y);
+		const auto pending=L.Update(At(261.51f,past.x,past.y,past.z));
+		assert(!pending.grab && pending.phase==LadderPhase::Grab && pending.arrive==.5f);
+		assert(L.Update(At(262.02f,past.x,past.y,past.z)).fail==LadderFail::NoGrab);
+		// Starting beyond the base still tries the baked direction.
+		L.Start(263.f,base,end);
+		L.Update(At(263.f,past.x,past.y,past.z));
+		assert(L.GrabLook(past,265.5f).x > past.x);
+	}
 	// 3. Grab -> Climb; the bot keeps forward into the ladder, no sideways steer, no exit request.
 	{
 		BotLadder L; L.Start(0, a, b); assert(L.SetNative(bottom, top, orientation));

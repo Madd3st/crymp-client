@@ -137,14 +137,14 @@ public:
 	{
 		m_phase = LadderPhase::Idle; m_fail = LadderFail::None;
 		m_start = m_phaseAt = 0.f; m_a = m_b = m_bottom = m_top = m_into = LVec();
-		m_rejectNative = false; m_nativeValid=false; m_atTopSince = -1.f;
+		m_rejectNative = false; m_nativeValid=false; m_closingGrab=false; m_atTopSince = -1.f;
 	}
 	void Start(float now, const LVec& a, const LVec& b)
 	{
 		m_a = a; m_b = b; m_bottom = a; m_top = b;
 		m_into = Horiz(b.x - a.x, b.y - a.y);
 		m_start = m_phaseAt = now; m_phase = LadderPhase::Approach;
-		m_fail = LadderFail::None; m_rejectNative = false; m_nativeValid=false; m_atTopSince = -1.f;
+		m_fail = LadderFail::None; m_rejectNative = false; m_nativeValid=false; m_closingGrab=false; m_atTopSince = -1.f;
 	}
 	// Called only before the grab. Returns false when the native ladder frame is not the requested UP edge.
 	bool SetNative(const LVec& bottom, const LVec& top, const LVec& orientation)
@@ -172,7 +172,10 @@ public:
 	// Try the baked climb direction only after the normal look failed.
 	LVec GrabLook(const LVec& feet, float now) const
 	{
-		if (m_phase == LadderPhase::Grab && !m_nativeValid && now - m_phaseAt >= 1.f &&
+		// Momentum can carry the last short step past the base. Reacquire
+		// the material from this new side before the grab deadline expires.
+		const bool crossed = m_closingGrab && ForwardGap(feet) < -.05f;
+		if (!crossed && m_phase == LadderPhase::Grab && !m_nativeValid && now - m_phaseAt >= 1.f &&
 		    Dist2D(feet, m_a) <= 0.5f && Dist2D(m_a, m_b) >= 0.5f)
 			return {feet.x + m_into.x * 1.5f, feet.y + m_into.y * 1.5f, feet.z + 1.5f};
 		return {m_a.x, m_a.y, m_a.z + 1.2f};
@@ -213,8 +216,11 @@ private:
 			// from the approach side. Never step past the base or force attachment.
 			if (!m_nativeValid && !in.onLadder && in.grounded && in.now-m_phaseAt >= 2.f &&
 			    Dist2D(in.feet,m_a) <= .5f && Dist2D(m_a,m_b) >= .5f &&
-			    (m_a.x-in.feet.x)*m_into.x + (m_a.y-in.feet.y)*m_into.y > 0.f)
+			    ForwardGap(in.feet) > 0.f)
+			{
+				m_closingGrab = true;
 				o.arrive = .15f;
+			}
 			if (in.onLadder && !m_nativeValid) return Fail(o,LadderFail::WrongLadder);
 			if (in.onLadder) Enter(LadderPhase::Climb, in.now);
 			else if (m_rejectNative) return Fail(o, LadderFail::WrongLadder);
@@ -293,6 +299,10 @@ private:
 		const float l = std::sqrt(x * x + y * y);
 		return l > 1e-4f ? LVec{ x / l, y / l, 0.f } : LVec{ 0.f, 1.f, 0.f };
 	}
+	float ForwardGap(const LVec& feet) const
+	{
+		return (m_a.x-feet.x)*m_into.x + (m_a.y-feet.y)*m_into.y;
+	}
 	static float Dist2D(const LVec& a, const LVec& b)
 	{
 		const float dx = a.x - b.x, dy = a.y - b.y;
@@ -313,6 +323,7 @@ private:
 	float m_start = 0.f, m_phaseAt = 0.f, m_atTopSince = -1.f;
 	float m_exitGap = 0.f, m_exitAdvance = -1.f;
 	bool m_rejectNative = false;
+	bool m_closingGrab = false;
 	bool m_nativeValid=false;
 };
 
