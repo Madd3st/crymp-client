@@ -90,6 +90,27 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
         if (m_intent.gait==BotGait::Sprint) WBI(gait,BotGait::Run);
         if (m_intent.suitMode==NANOMODE_SPEED) { WBI(suitMode,NANOMODE_DEFENSE); m_speedTravel=false; }
     }
+    // At 10 m/s the last three metres before the 7 m queue take only
+    // three decision ticks. Brake before the corner, while still on deck.
+    if (BotConfig::Get().ladder==1 && BotConfig::Get().subExit==1 && m_meshPathActive &&
+        m_intent.move && m_intent.meshPath && m_intent.combat==BotCombatIntent::None &&
+        m_blackboard.grounded && !m_blackboard.waterMovement && m_intent.jump==BotJump::None &&
+        !m_link.Active() && !m_trapResort.Active() && m_unstickSteps.Step()==UnstickStep::None)
+    {
+        const Vec3& feet=m_blackboard.position;
+        const float p[3]={feet.x,feet.y,feet.z};
+        for (const NavPathLink& link : m_pathLinks)
+        {
+            if (size_t(link.corner)<m_pathIndex) continue;
+            if (SlowLadderLink(link.kind==NavLinkLadder,link.a,link.b) && NearLinkStart(p,link.a,10.f,.5f))
+            {
+                WBI(gait,BotGait::Walk);
+                m_speedTravel=false;
+                if (m_intent.suitMode==NANOMODE_SPEED) WBI(suitMode,NANOMODE_DEFENSE);
+            }
+            break; // links are in path order, never slow a jump run-up
+        }
+    }
     const bool suitReady=m_suit.Apply(actor,m_intent.suitMode,m_blackboard,m_now,m_profile.cloakApproach,(m_intent.linkJump || m_intent.unstickStrength) && m_intent.suitMode==NANOMODE_STRENGTH);
 	if(!suitReady && m_intent.gait==BotGait::Sprint){
         if(BotPaceEnabled() && m_intent.jump==BotJump::None){m_speedTravel=false;WBI(suitMode,NANOMODE_DEFENSE);m_suit.Apply(actor,NANOMODE_DEFENSE,m_blackboard,m_now);}

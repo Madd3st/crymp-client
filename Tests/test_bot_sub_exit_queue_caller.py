@@ -36,6 +36,41 @@ int main() {
     const NavPathLink ladder{ 0, NavLinkLadder, {2116.12f, 1880.62f, 90.16f}, {2117.50f, 1880.60f, 99.76f}, 4693115ull };
     WarsBots::BotConfig::Get().ladder = 1;
     WarsBots::BotConfig::Get().subExit = 1;
+    // deck88, #12 and #14. At the last corner before the queue both
+    // still sprinted. A walk request on the next tick was already late.
+    BotBrain approach;
+    NavPathLink next = ladder; next.corner = 2;
+    approach.m_pathLinks = {next};
+    approach.m_intent.move = approach.m_intent.meshPath = true;
+    auto walking = [&](Vec3 feet) {
+        approach.m_blackboard.position = feet;
+        approach.m_speedTravel = true; approach.m_intent.suitMode = NANOMODE_SPEED;
+        approach.m_intent.gait = BotGait::Sprint;
+        approach.FinalGait();
+        const bool walk = approach.m_intent.gait == BotGait::Walk;
+        check(walk ? !approach.m_speedTravel && approach.m_intent.suitMode == NANOMODE_DEFENSE :
+              approach.m_intent.gait == BotGait::Sprint && approach.m_speedTravel &&
+              approach.m_intent.suitMode == NANOMODE_SPEED, "gait and suit agree");
+        return walk;
+    };
+    const Vec3 turn(2124.786f,1880.312f,90.125f);
+    check(walking(turn), "#12 brakes before the 7 m queue");
+    check(walking(Vec3(2113.729f,1886.293f,90.125f)), "#14 brakes before reaching the last corner");
+    check(!walking(Vec3(2127.f,1880.31f,90.125f)), "far approach keeps its pace");
+    check(!walking(Vec3(turn.x,turn.y,99.75f)), "other floor");
+    approach.m_pathIndex = 3; check(!walking(turn), "passed ladder"); approach.m_pathIndex = 0;
+    NavPathLink jump = ladder; jump.kind = NavLinkStrength;
+    approach.m_pathLinks = {jump,next}; check(!walking(turn), "preserve intervening jump run-up");
+    approach.m_pathLinks = {next}; approach.m_trapResort.active = true;
+    check(!walking(turn), "preserve TRAP4"); approach.m_trapResort.active = false;
+    approach.m_unstickSteps.step = 1; check(!walking(turn), "recovery"); approach.m_unstickSteps.step = 0;
+    approach.m_intent.combat = BotCombatIntent::Fire; check(!walking(turn), "combat");
+    approach.m_intent.combat = BotCombatIntent::None;
+    approach.m_blackboard.waterMovement = true; check(!walking(turn), "swimming");
+    approach.m_blackboard.waterMovement = false;
+    approach.m_intent.meshPath = false; check(!walking(turn), "ignore cached path");
+    approach.m_intent.meshPath = true; WarsBots::BotConfig::Get().subExit = 0;
+    check(!walking(turn), "subExit off"); WarsBots::BotConfig::Get().subExit = 1;
     g_game.mgr.m_bots.clear();
     BotBrain climber, q; CPlayer ac, aq;
     Reg(2, 2, climber, ac, Vec3(2116.2f, 1880.6f, 90.2f), ladder);
@@ -166,6 +201,11 @@ def build(repo: Path, out: Path) -> int:
     m = base.method
     t = base.CPP_TEMPLATE
     t = t[:t.index('static void RegisterBot(')]   # the base fixture without its own scenarios
+    control = rd('Code/CryGame/Bots/BotBrainControl.cpp')
+    gait = control[control.index('if (m_cornerSlow'):control.index('const bool suitReady=')]
+    t = t.replace('enum ENanoMode {', 'enum ENanoMode { NANOMODE_SPEED = 0,')
+    t = t.replace('    bool m_cornerSlow = false;', '    bool m_cornerSlow = false, m_speedTravel = false;\n'
+                  '    void FinalGait() {\n' + gait + '    }')
     # Vec3 / intent / brain mock additions used by the real queue code
     t = t.replace('    float GetLengthSquared2D() const { return x * x + y * y; }',
                   '    float GetLengthSquared2D() const { return x * x + y * y; }\n'
@@ -177,7 +217,9 @@ def build(repo: Path, out: Path) -> int:
     t = t.replace('#define WBI(field, value)', '#define WBI_MOVETO(...) (m_intent.MoveTo(__VA_ARGS__), m_intent.why.move = (short)__LINE__)\n#define WBI(field, value)')
     t = t.replace('struct BotBrain;\nstruct BotInstance {',
                   'struct MockSensor { int resets = 0; void Reset() { ++resets; } };\n'
-                  'struct MockSteps { int step = 0, resets = 0; void Reset() { step = 0; ++resets; } };\n'
+                  'enum class UnstickStep { None };\n'
+                  'struct MockSteps { int step = 0, resets = 0; UnstickStep Step() const { return UnstickStep(step); }'
+                  ' void Reset() { step = 0; ++resets; } };\n'
                   'struct BotBrain;\nstruct BotInstance {')
     t = t.replace('''    unsigned long long m_subQueueRef = 0; bool m_subQueueStanding = false;   // SPEC-006a (flag OFF in this test)
     bool UpdateLadderQueue(CPlayer&, const NavPathLink&, const Vec3&, const Vec3&, float) { return false; }
