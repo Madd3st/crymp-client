@@ -18,6 +18,7 @@ assert result({}, True)[0] == "incomplete"
 assert result({}, False)[0] == "window"
 assert result(dict(native(1, 1, 25), problem="no bots"), True)[0] == "error"
 assert "лучше" in compare(dict(state="win", circles=2), dict(circles=4))
+assert compare(dict(state="win", speed=8, circles=2), dict(circles=4)) == UNKNOWN
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)

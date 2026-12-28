@@ -1,4 +1,9 @@
 #include <tracy/Tracy.hpp>
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+#include "CryCommon/WarsBotsQATime.h"
+#include <chrono>
+#include <cstdlib>
+#endif
 
 #include "CryMP/Common/Executor.h"
 #include "CryMP/Common/HTTPClient.h"
@@ -51,6 +56,17 @@ void Server::Init(IGameFramework* pGameFramework)
 	this->pGame = new CGame();
 	this->pGame->Init(pGameFramework);
 
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+	// ExecuteCommandLine (including +map) follows server initialization.
+	// Keep the per-run secret out of the logged command line.
+	if (const char* secret = std::getenv("WARSBOTS_QA_PASSWORD"))
+	{
+		if (ICVar* password = gEnv->pConsole->GetCVar("sv_password"))
+			password->Set(secret);
+		_putenv_s("WARSBOTS_QA_PASSWORD", "");
+	}
+#endif
+
 	if (hasPak) {
 		ResetGameObjectSystem();
 	}
@@ -89,10 +105,25 @@ void Server::UpdateLoop()
 	const bool haveFocus = true;
 	const unsigned int updateFlags = 0;
 
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+	using Clock = std::chrono::steady_clock;
+	Clock::time_point lastFrame{};
+#endif
 	while (this->pGame->Update(haveFocus, updateFlags))
 	{
 		Logger::GetInstance().OnUpdate();
 
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+		// Target the normal ~32 Hz game cadence. Include Update and logging
+		// in the budget and never catch up a slow frame with a tiny one.
+		const float scale = WarsBots::qaTimeScale.load();
+		if (scale > 1.f)
+		{
+			const double elapsed = std::chrono::duration<double>(Clock::now() - lastFrame).count();
+			WinAPI::Wait(1.0 / (32.0 * scale) - elapsed);
+			lastFrame = Clock::now();
+		}
+#endif
 		FrameMark;
 	}
 }

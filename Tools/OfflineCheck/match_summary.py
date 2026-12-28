@@ -36,6 +36,7 @@ def inspect(root, run, cfg):
     if not ex:
         state, label = "incomplete", UNKNOWN
     record = dict(map=cfg["map"], run=run.name, state=state, label=label, hp=hp, seconds=ex.get("elapsed"),
+                  speed=cfg.get("speed", 1), measured_speed=ex.get("measured_speed"), parallel=cfg.get("parallel", 1),
                   error=ex.get("problem"), sha=(cfg.get("ci") or {}).get("sha"), episodes=[],
                   profile=[cfg["map"], cfg.get("bots"), cfg.get("seconds"), cfg.get("full"),
                            {k:v for k,v in cfg["settings"].items() if k != "sv_port"}])
@@ -81,8 +82,13 @@ def inspect(root, run, cfg):
     return record
 
 
+def same_profile(a, b):
+    return a.get("speed", 1) == b.get("speed", 1) and a["profile"] == b["profile"]
+
+
 def compare(row, previous):
-    if previous is None or row["state"] in ("error", "incomplete"):
+    if (previous is None or row["state"] in ("error", "incomplete")
+            or row.get("speed", 1) != previous.get("speed", 1)):
         return UNKNOWN
     fields = [("circles", "эпизоды в круге", -1), ("captures", "захваты", 1),
               ("contested_exits", "выходы после спора", -1)]
@@ -102,12 +108,14 @@ def render(records, history, issues):
              "|---|---|---|---|---|---|"]
     episodes = []
     for r in records:
-        previous = next((p for p in reversed(history) if p["profile"] == r["profile"]
+        previous = next((p for p in reversed(history) if same_profile(p, r)
                          and p["state"] not in ("error", "incomplete")), None)
         delta = compare(r, previous)
         hp = " / ".join(UNKNOWN if v is None else f"{v:g}" for v in r["hp"]) if r["hp"] else UNKNOWN
         areas = " / ".join(str(r.get(k, UNKNOWN)) for k in ("approach", "entered", "present")) if "issued" in r else "—"
-        title = r["map"] + " " + r["run"]
+        title = f"{r['map']} {r['run']} · {r.get('speed', 1)}x"
+        if r.get("measured_speed") is not None:
+            title += f" (замер {r['measured_speed']:.2f}x)"
         lines.append(f"| {title} | {r['label']} | {hp} | {areas} | {r.get('captures', UNKNOWN)} | {delta} |")
         for e in r["episodes"]:
             episodes.append((e["duration"], title, e))
@@ -144,7 +152,7 @@ def main(root):
             continue
         for row in reversed(read(path)):
             if (row["map"] in missing and row["state"] not in ("error", "incomplete") and
-                    any(row["profile"] == r["profile"] for r in records)):
+                    any(same_profile(row, r) for r in records)):
                 history.append(row)
                 missing.remove(row["map"])
     (root / "summary.json").write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")

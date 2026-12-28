@@ -179,6 +179,10 @@ jobs:
           & python -B Tests/test_bot_perception_caller.py *> units/BotPerceptionCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotPerceptionCaller-run.log; throw 'UNIT FAIL: perception caller' }
           & ./Tests/Test-MatchBuild.ps1
+          & python -B Tests/test_bot_qa_time_caller.py *> units/BotQATime-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotQATime-run.log; throw 'QA time caller failed' }
+          & ./Tests/Test-MatchQueue.ps1 *> units/MatchQueue-run.log
+          if ($LASTEXITCODE) { Get-Content units/MatchQueue-run.log; throw 'Match queue failed' }
           'UNIT PASS D-064 TRAP4 series wiring guard'
           & python Tests/test_bot_sub_exit_wiring.py *> units/BotSubExitWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotSubExitWiring-run.log; throw 'UNIT FAIL: SPEC-006a sub exit wiring guard' }
