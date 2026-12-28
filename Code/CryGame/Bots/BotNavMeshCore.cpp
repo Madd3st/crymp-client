@@ -327,33 +327,29 @@ bool NavMeshCore::SwimDetour(const float* start, const float* goal, const NavQue
     const float length = std::hypot(dx, dy);
     if (length < 12.f) return false;
     const NavQueryBounds surface{0.4f, 0.6f, 0.6f};
-    // Facing a hull, reversing the side alone still points both probes
-    // into the obstacle. Try lateral and retreating legs after both diagonals.
-    // After returning to the origin, first try to clear the local loop.
-    // Keep the short probes as fallback if no long segment passes the checks.
-    for (int pass = extended ? 0 : 1; pass < 2; ++pass)
-    for (int probe=0; probe<(clear && pass==1 ? 9 : 6); ++probe)
-    {
-        // After a return, exhaust the preferred side before retrying the old one.
-        // On the first short leg retain the original forward-first ordering.
-        const int row = pass == 0 ? probe%3 : probe/2;
-        const int column = pass == 0 ? probe/3 : probe%2;
-        // A tight berth can block all diagonals even on a connected water
-        // polygon. Try backing out of its open end before giving up.
-        const bool back = probe>=6;
-        const float forward = back ? -6.f : 4.f*(1-row);
-        const float sign = column ? -1.f : 1.f;
-        const float span = back ? (probe==6 ? 0.f : 2.f) : (pass == 0 ? 14.f : 6.f);
-        const float side = (reverse ? -sign : sign) * span;
-        const float q[3] = {a[0]+(forward*dx-side*dy)/length, a[1]+(forward*dy+side*dx)/length, a[2]};
-        float b[3];
-        if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
-        if (std::hypot(b[0]-start[0], b[1]-start[1]) <= 4.f || (clear && !clear(b))) continue;
-        if (!Reachable(b, goal, 2.6f, &surface)) continue;
-        out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
-        return true;
-    }
-    return false;
+    // Both diagonals can hit a hull. With live clearance, back out of
+    // the berth before trying lateral legs that may just cross the loop.
+    struct Probe { float forward, side; };
+    constexpr Probe berth[] = {{4,6},{4,-6},{-6,0},{-6,-2},{-6,2},{0,6},{0,-6},{-4,6},{-4,-6}};
+    constexpr Probe shortLeg[] = {{4,6},{4,-6},{0,6},{0,-6},{-4,6},{-4,-6}};
+    // After a return, exhaust the preferred side before retrying the old one.
+    constexpr Probe longLeg[] = {{4,14},{0,14},{-4,14},{4,-14},{0,-14},{-4,-14}};
+    const auto tryLegs = [&](const auto& probes) {
+        for (const Probe& leg : probes)
+        {
+            const float side = reverse ? -leg.side : leg.side;
+            const float q[3] = {a[0]+(leg.forward*dx-side*dy)/length, a[1]+(leg.forward*dy+side*dx)/length, a[2]};
+            float b[3];
+            if (!StartRef(q, b, &surface) || SolidAbove(b) || !RayClear(start, b, &bounds)) continue;
+            if (std::hypot(b[0]-start[0], b[1]-start[1]) <= 4.f || (clear && !clear(b))) continue;
+            if (!Reachable(b, goal, 2.6f, &surface)) continue;
+            out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+            return true;
+        }
+        return false;
+    };
+    if (extended && tryLegs(longLeg)) return true;
+    return clear ? tryLegs(berth) : tryLegs(shortLeg);
 }
 
 bool NavMeshCore::RayClear(const float* a, const float* b, const NavQueryBounds* startBounds) const

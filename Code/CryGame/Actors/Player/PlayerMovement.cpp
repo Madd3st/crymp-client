@@ -821,9 +821,19 @@ void CPlayerMovement::ProcessSwimming()
 				desiredLocalNormalizedVelocity.z -= 1.0f;
 		}
 
-		float backwardMultiplier = (m_movement.desiredVelocity.y < 0.0f) ? g_pGameCVars->pl_swimBackSpeedMul : 1.0f;
-		desiredLocalNormalizedVelocity.x = m_movement.desiredVelocity.x * g_pGameCVars->pl_swimSideSpeedMul;
-		desiredLocalNormalizedVelocity.y = m_movement.desiredVelocity.y * backwardMultiplier;
+		Vec3 swimInput = m_movement.desiredVelocity;
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+		// The controller emitted actor-local input. During a turn the bot's
+		// view can lag its body. Convert to view space before the native
+		// side/back multipliers. Keep explicit dives and ascent unchanged.
+		if ((m_actions & ACTION_MOVE) && !(m_actions & (ACTION_JUMP | ACTION_CROUCH)) &&
+			m_player.IsWarsBotActor() && WarsBots::BotConfig::Get().subExit == 1 &&
+			WarsBots::BotWaterAllowedFor(m_player))
+			swimInput = m_viewQuat.GetInverted() * (m_player.GetEntity()->GetWorldRotation() * swimInput);
+#endif
+		float backwardMultiplier = (swimInput.y < 0.0f) ? g_pGameCVars->pl_swimBackSpeedMul : 1.0f;
+		desiredLocalNormalizedVelocity.x = swimInput.x * g_pGameCVars->pl_swimSideSpeedMul;
+		desiredLocalNormalizedVelocity.y = swimInput.y * backwardMultiplier;
 
 		// AI can set a custom sprint value, so don't cap the movement vector
 		float sprintMultiplier = 1.0f;

@@ -181,6 +181,8 @@ jobs:
           'UNIT PASS SPEC-006a actual swim-out caller'
           & python -B Tests/test_bot_boarding_look_caller.py *> units/BotBoardingLook-run.log
           if ($LASTEXITCODE) { Get-Content units/BotBoardingLook-run.log; throw 'UNIT FAIL: boat boarding look' }
+          & python -B Tests/test_bot_swim_input_caller.py *> units/BotSwimInput-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotSwimInput-run.log; throw 'UNIT FAIL: swimmer input frames' }
           & python Tests/test_bot_lan_gate_caller.py *> units/BotLanGateCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotLanGateCaller-run.log; throw 'UNIT FAIL: actual LAN gate caller' }
           'UNIT PASS actual LAN gate caller'

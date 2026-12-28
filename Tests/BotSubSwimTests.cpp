@@ -635,6 +635,8 @@ int main(int argc, char** argv)
         CHECK(probes==0);
         const auto leg=tasks.Swim(m,10.f,origin,target,water,passage);
         CHECK(leg.attempted && leg.found && leg.point && open(leg.point));
+        // A free sideways leg still turns back into the wall. Clear its end.
+        if (leg.point) CHECK(leg.point[1] > origin[1]+4.f);
         CHECK(probes>0 && probes<=9);
         if (leg.point) CHECK(m.RayClear(origin,leg.point,&water) && m.Reachable(leg.point,target,2.6f,&water));
         const int before=probes;
