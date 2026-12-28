@@ -1,5 +1,6 @@
 """One local page per run-set. The server owns the game result; traces explain decisions only."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -28,6 +29,65 @@ def result(execution, full):
     cause = "разрушение штаба" if reason == "1" else "время"
     text = "ничья" if winner == "0" else "победа команды " + winner
     return ("draw" if winner == "0" else "win"), text + " · " + cause, hp
+
+
+def strikes(trace, server, numbers):
+    """Track a purchased weapon through the first trigger, loss or match end."""
+    pending, lost, causes = {}, {}, Counter()
+    bought = triggers = 0
+    seen = False
+    with trace.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if "HQ PROBE " in line:
+                seen = True
+                if "HQ PROBE economy " in line:
+                    continue
+            elif not pending or not any(marker in line for marker in
+                    ("GameRules::KillPlayer ", "death observed ", "PS REVIVE SEEN ", "Match participant removed ")):
+                continue
+            f = order_report.fields(line)
+            actor = f.get("actor") or f.get("target") or f.get("EntityId")
+            if not actor or not actor.isdigit():
+                continue
+            if "HQ PROBE bought " in line:
+                bought += 1
+                pending[actor] = float(line.partition(" ")[0])
+            elif "HQ PROBE trigger " in line:
+                triggers += 1
+                pending.pop(actor, None)
+            elif actor in pending:
+                cause = UNKNOWN
+                if "GameRules::KillPlayer " in line:
+                    name = f.get("name", "").lower()
+                    cause = "гибель носителя"
+                    if "turret" in name:
+                        cause = "турель №" + f.get("killer", UNKNOWN)
+                    elif name.startswith("warsbot_"):
+                        cause = "убит другим ботом"
+                elif "HQ PROBE stop " in line:
+                    cause = {"no_firing_route": "нет пути к позиции", "deadline": "истекло время доставки",
+                             "weapon_lost": "потеря оружия"}.get(f.get("reason"), UNKNOWN)
+                elif "death observed " in line:
+                    cause = "гибель носителя"
+                elif "HQ PROBE " in line:
+                    continue
+                end = float(line.partition(" ")[0])
+                duration = end - pending.pop(actor)
+                causes[cause] += 1
+                # Show one example per cause. Repeats count in the totals above the list.
+                if cause not in lost or duration > lost[cause]["duration"]:
+                    lost[cause] = dict(t=end, bot=numbers.get(int(actor), UNKNOWN), duration=duration,
+                                       cause="потеря TACGun до спуска · " + cause, carrier=True)
+    if not seen:
+        return None, []
+    hits = None
+    if server.is_file():
+        with server.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if "PS EVENT " in line or "PS RESULT " in line:
+                    hits = (hits or 0) + int("PS EVENT hq_hit " in line)
+    return dict(bought=bought, triggers=triggers, hits=hits, pending=len(pending),
+                losses=dict(causes)), list(lost.values())
 
 
 def inspect(root, run, cfg):
@@ -62,6 +122,9 @@ def inspect(root, run, cfg):
                                        duration=e["longest"], cause=cause))
     record["circles"] = len(record["episodes"])
     if cfg["map"].startswith("PS/"):
+        if str(cfg["settings"].get("wb_qa_hq")) == "1":
+            record["strike"], losses = strikes(trace, run / "Logs/server.log", numbers)
+            record["episodes"].extend(losses)
         with trace.open(encoding="utf-8", errors="replace") as stream:
             orders = order_report.analyze(order_report.parse(stream, high), 41)
         sides = list(orders["teams"].values())
@@ -112,9 +175,21 @@ def render(records, history, issues):
         for e in r["episodes"]:
             episodes.append((e["duration"], title, e))
         history.append(r)
+    for r in records:
+        s = r.get("strike")
+        if "strike" not in r:
+            continue
+        if s is None:
+            lines += ["", f"**{r['map']} {r['run']}** · TACGun · {UNKNOWN}."]
+            continue
+        hits = UNKNOWN if s["hits"] is None else s["hits"]
+        lines += ["", f"**{r['map']} {r['run']}** · TACGun получено {s['bought']}, команд на огонь {s['triggers']}, "
+                  f"событий урона штабу {hits}. Незавершённых попыток до первого спуска {s['pending']}."]
+        if s["losses"]:
+            lines.append("Потери до спуска · " + ", ".join(f"{k} × {v}" for k, v in s["losses"].items()) + ".")
     lines += ["", "## До пяти эпизодов для разбора", ""]
-    for duration, title, e in sorted(episodes, key=lambda x: -x[0])[:5]:
-        span = f" ({duration:.1f} с)" if duration else ""
+    for duration, title, e in sorted(episodes, key=lambda x: (not x[2].get("carrier"), -x[0]))[:5]:
+        span = f" (через {duration:.1f} с после покупки)" if e.get("carrier") else (f" ({duration:.1f} с)" if duration else "")
         lines.append(f"- {title} · {e['t']:.1f} с · бот {e['bot']} · {e['cause']}{span}")
     if not episodes:
         lines.append("Нет отмеченных эпизодов." if records and all("circles" in r for r in records) else UNKNOWN)

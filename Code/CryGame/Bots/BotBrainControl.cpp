@@ -162,6 +162,8 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
 // Fixes C-042: bots looked exactly at their aim point through walls (no_route fallback aims at the far goal).
 void BotBrain::ApplyLookPolicy(CPlayer& actor)
 {
+	// No actor target owns this sightline. Keep the HQ aim through the normal turn cap.
+	if (m_hq.weapon && !m_intent.move && m_intent.combat==BotCombatIntent::Aim) return;
 	if (BotConfig::Get().botLook!=1 || m_now<m_testUntil || m_vantage.Phase()==VantagePhase::Hold) return; // a held sniper spot owns the view
 	if (m_combat.Target() && m_combat.Visible()) { m_look.Reset(); return; } // a seen target owns the view
 	const Vec3 feet=actor.GetEntity()->GetWorldPos();

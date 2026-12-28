@@ -80,11 +80,13 @@ jobs:
           if ($LASTEXITCODE) { Get-Content units/BotRegistrationCaller-run.log; throw "Bot registration caller failed" }
           & python Tests/test_bot_ps_respawn_caller.py
           if ($LASTEXITCODE) { throw "PS respawn caller failed" }
+          & python -B Tests/test_bot_hq_caller.py *> units/BotHqCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotHqCaller-run.log; throw "HQ probe caller failed" }
           & python Tests/test_bot_brain_modules.py
           if ($LASTEXITCODE) { throw "Brain module mapping failed" }
           # Engine-free tests (same list Codex builds by hand, plus new ones). Tests that need engine headers
           # (BotAimControl, BotProfile, ...) stay in Codex's full build.
-          $tests = @('BotBoatDriver','BotModePlan','BotTeamPlan','BotUpgradeGate','BotWeaponGoal','BotDecisionCommit','BotAuditFixes','BotProbeRunner','BotSniperReach','BotPSCapture','BotPSBuy','BotDoorPath','BotFireLane','BotLootClaim','BotGameMode','BotAimInterp','BotNetCompat','BotGoalArbiter','BotLookPolicy','BotWeaponRank','BotPerception','BotAimModel','BotSuitPolicy','BotWaterPolicy','BotCaptureArea',
+          $tests = @('BotBoatDriver','BotModePlan','BotTeamPlan','BotUpgradeGate','BotWeaponGoal','BotDecisionCommit','BotAuditFixes','BotProbeRunner','BotSniperReach','BotPSCapture','BotPSBuy','BotHqProbe','BotDoorPath','BotFireLane','BotLootClaim','BotGameMode','BotAimInterp','BotNetCompat','BotGoalArbiter','BotLookPolicy','BotWeaponRank','BotPerception','BotAimModel','BotSuitPolicy','BotWaterPolicy','BotCaptureArea',
                      'BotWeaponHandling','BotVantage','BotTactics','BotTraits','BotConfig','BotMoveTrace','BotMoveTraceEligibility','BotRemovalPolicy','BotRoamFallback',
                      'BotReplicaSmooth','BotJumpLink','BotLadder','BotNavMeshCore','BotNavMeshWater','BotCorners','BotDifficulty','BotThreatScan','BotLog','BotUnstick','BotVehicleTarget','BotTeamOrders','BotStickyOrders','BotLadderBan','BotSubSwim','BotPsHold','BotTrapWatchdog')
           $failed = @()

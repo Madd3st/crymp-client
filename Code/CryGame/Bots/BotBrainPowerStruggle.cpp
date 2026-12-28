@@ -148,6 +148,13 @@ bool RangeEnabled()
 }
 }
 
+bool BotBrain::HqProbeEnabled() const
+{
+    const auto& c=BotConfig::Get();
+    return c.qaHq==1 && c.qaDrive96==0 && c.qaMotion==0 && c.psCapture==1 &&
+        c.psBuy==1 && c.psSquads==1 && LocalShoreRange();
+}
+
 // Dedicated four-bot fixture. Use two US slots so the base defences stay
 // live without targeting the swimmers. Place once before recording. All
 // subsequent motion, including a failed recovery, uses the regular executor.

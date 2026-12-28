@@ -67,6 +67,7 @@ struct BotConfig {
  int psDoors=0;       // DS-052/DS-054: PS bots open (never close) a closed door ahead within 5 m via the stock server Door:Open, default OFF
  int qaDrive96=0;
  int qaMotion=0;
+ int qaHq=0;
  int psVehicles=0;    // PS car and boat travel, default OFF
  int psEvents=0;      // DS-052: Lua PS EVENT log lines (capture/purchase/vehicle/hq_hit), default OFF
  int corners=1;        // navmesh corners v2.1: aim outside the turn, pass when reached/crossed, slow into sharp turns (BotCorners.h), default ON (D-016)

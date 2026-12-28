@@ -105,6 +105,15 @@ private:
     bool DriveRide(CPlayer&);
     bool DriveRange(CPlayer&,float);
     bool MotionRange(CPlayer&,float);
+    bool HqProbeEnabled() const;
+    bool UpdateHqProbe(CPlayer&,float);
+    struct HqRun
+    {
+        EntityId factory=0, hq=0, weapon=0;
+        int team=0, attempts=0, route=0;
+        float check=0, until=0, retry=0, trace=0, settle=0, nextRoute=0;
+        Vec3 goal=Vec3(0,0,0);
+    } m_hq;
     int m_motionPhase=0;
     bool m_rangeStarted=false, m_rangeDone=false;
     float m_rangeTrace=0, m_rangeStopped=0;

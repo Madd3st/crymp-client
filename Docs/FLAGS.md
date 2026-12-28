@@ -56,3 +56,9 @@
 | --- | --- |
 | 0 | `wb_bot_arbiter`, `wb_bot_sniper_reach`, `wb_bot_vantage`, `wb_bot_vehicle_targets`, `wb_bot_withdraw_cover` |
 | 1 | `wb_bot_aim_model`, `wb_bot_finish`, `wb_bot_first_primary`, `wb_bot_look`, `wb_bot_perception`, `wb_bot_pro_fire`, `wb_bot_suit_policy`, `wb_bot_tactics`, `wb_bot_threat_scan`, `wb_bot_weapon_handling`, `wb_bot_weapon_rank` |
+
+## Проба удара по штабу
+
+`wb_qa_hq 1` действует только на выделенном локальном сервере PS/Shore при включённых `wb_ps_capture`, `wb_ps_buy` и `wb_bot_ps_squads`. По умолчанию 0. Не совмещать с полигонами `wb_qa_motion` и `wb_qa_drive96`.
+
+Один доброволец на команду с достаточным личным счётом идёт в свой прототип при полной энергии. Проверка не выдаёт PP, оружие или урон напрямую. В журнале ботов искать `HQ PROBE` от состояния экономики до покупки, маршрута и запроса выстрела. В `server.log` с `wb_ps_events 1` сверять попадание `PS EVENT hq_hit`, стрелка, объект и фактический остаток HP. Отдельно проверять итог матча. Одно нажатие спуска, расход снаряда или падение HP от другого стрелка сами по себе не доказывают результативность доставки.

@@ -26,6 +26,7 @@ const IntBinding kInts[]={
  {"wb_ps_doors",&BotConfig::psDoors,"DS-052/DS-054: in PowerStruggle a bot opens (never closes) a closed Door ahead within 5 m by calling the stock server handler Door:Open(user, DOOR_OPEN); Door:OnUsed is the client RMI path and fails on a bot. 2 s per-door cooldown, no client RMI. 0 OFF default."},
  {"wb_qa_drive96",&BotConfig::qaDrive96,"Loopback PS Shore driving range: 1 current, 2 original steering, 3 pedestrian, 4 parked car, 5 boat to 243. Default OFF."},
  {"wb_qa_motion",&BotConfig::qaMotion,"Dedicated loopback Shore: bank plus recovery 1=#2, 2=#14, 3=#12, 4=#14 queue order, 5=#14 rejected slot, 6=#2 hull swim. Default OFF."},
+ {"wb_qa_hq",&BotConfig::qaHq,"Dedicated loopback PS Shore: try a native TACGun purchase and HQ strike. Needs PS buy, capture and squads. Default OFF."},
  {"wb_ps_vehicles",&BotConfig::psVehicles,"PS squad transport: approach a free car or boat, drive a useful open leg and dismount. Default OFF."},
  {"wb_ps_events",&BotConfig::psEvents,"DS-052: PowerStruggle Lua logs one [WarsBots] PS EVENT line per capture start/step/captured/uncaptured, purchase, vehicle enter/exit and HQ hit. Diagnostic only. 0 OFF default."},
  {"wb_hotspot_all_nodes",&BotConfig::hotspotAllNodes,"Experimental complete hotspot scan: 0 legacy stride2 default, 1 all nodes; QA until 10min soak."},
