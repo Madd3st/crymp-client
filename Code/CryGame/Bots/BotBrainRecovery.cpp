@@ -1,7 +1,6 @@
 #include "PortIncludes.h"
 #define WB_BRAIN_BASE 18000
 #include "BotBrainInternal.h"
-#include "BotMovement.h"
 
 namespace WarsBots
 {
@@ -105,8 +104,6 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         const float a[3]={p.x,p.y,p.z};
         float snapped[3];
         const bool startOk=mesh && mesh->Project(a,snapped,0.5f,1.f,2.f);
-        m_trapResort.leg=TrapLeg::None;
-        const char* rejection=!mesh ? "no_mesh" : !startOk ? "off_mesh" : "blocked";
         int noPoly=0, noRay=0;
         float dist=0.f;
         m_trapResortJump=false;
@@ -143,47 +140,20 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
             if (dist>0.f) break;
         }
         if (dist==0.f && fallbackDist>0.f) { dist=fallbackDist; m_trapStepGoal=fallback; }
-        // A stranded dry actor can walk back to a nearby edge. The mesh ray
-        // covers only the final on-mesh piece. Physics must confirm the whole
-        // segment now and at each movement request. Entry alone never frees it.
-        if (!startOk && mesh && m_blackboard.grounded && mesh->Project(a,snapped,1.5f,.7f,.7f))
-        {
-            const float dx=snapped[0]-p.x, dy=snapped[1]-p.y;
-            const float gap=std::hypot(dx,dy);
-            if (gap>.5f && gap<=1.5f)
-            {
-                const float q[3]={snapped[0]+.2f*dx/gap,snapped[1]+.2f*dy/gap,snapped[2]};
-                float landing[3], wet[3];
-                rejection="entry_mesh";
-                if (mesh->PolyAt(q) && mesh->RayClear(snapped,q) && mesh->Project(q,landing,.1f,.2f,.2f) &&
-                    !mesh->Project(q,wet,.1f,.2f,.2f,true) && !mesh->Project(snapped,wet,.1f,.2f,.2f,true) &&
-                    std::hypot(landing[0]-q[0],landing[1]-q[1])<.05f)
-                {
-                    const Vec3 entry(q[0],q[1],landing[2]);
-                    if (BotMovement().MeshEntryClear(actor,entry,rejection))
-                    {
-                        m_trapStepGoal=entry;
-                        dist=gap+.2f;
-                        m_trapResort.leg=TrapLeg::MeshEntry;
-                    }
-                }
-            }
-        }
         if (dist>0.f)
         {
-            if (startOk) m_trapResort.leg=TrapLeg::Step;
             m_trapResort.stepX=p.x;
             m_trapResort.stepY=p.y;
             ++m_trapResort.stepsRequested;
             m_trapStepUntil=m_now+m_trapResort.attemptTime;
             WB_LOG(1,"[WarsBots] TRAP4 step actor=%u attempt=%d preferred=%s dist=%.1f to=(%.2f,%.2f,%.2f) pos=(%.2f,%.2f,%.2f) polyReject=%d rayReject=%d",
-                actor.GetEntityId(),m_trapResort.Attempt(),startOk?TrapResortName(act):"mesh_entry",dist,m_trapStepGoal.x,m_trapStepGoal.y,m_trapStepGoal.z,p.x,p.y,p.z,noPoly,noRay);
+                actor.GetEntityId(),m_trapResort.Attempt(),TrapResortName(act),dist,m_trapStepGoal.x,m_trapStepGoal.y,m_trapStepGoal.z,p.x,p.y,p.z,noPoly,noRay);
         }
         else
         {
             ++m_trapResort.rejectedSlots;
             WB_LOG(1,"[WarsBots] TRAP4 rejected actor=%u slot=%d reason=%s pos=(%.2f,%.2f,%.2f) polyReject=%d rayReject=%d",
-                actor.GetEntityId(),m_trapResort.Attempt(),rejection,p.x,p.y,p.z,noPoly,noRay);
+                actor.GetEntityId(),m_trapResort.Attempt(),!mesh ? "no_mesh" : !startOk ? "off_mesh" : "blocked",p.x,p.y,p.z,noPoly,noRay);
         }
     }
     // the request of the running attempt (held until the attempt's time is over)
@@ -193,7 +163,7 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         // A 2.125 m retreat must not stop at the ordinary 0.8 m tolerance
         // before the 2 m grounded release threshold is reached.
         m_intent.arrive=0.1f;
-        m_intent.trapLeg=m_trapResort.leg;
+        m_intent.trapStep=true;
         WBI_MOVETO(m_trapStepGoal,m_intent.aim);
     }
     else

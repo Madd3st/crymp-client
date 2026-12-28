@@ -6,8 +6,9 @@ import re
 import sys
 
 STARTS = {"ladder": (2116.212, 1879.691, 90.125), "shore": (2085.63, 1769.67, 97.61),
-          "ladder14": (2116.25, 1882.14, 89.57), "ladder12": (2115.93, 1879.69, 90.12)}
-LADDER = {1: "ladder", 2: "ladder14", 3: "ladder12"}
+          "ladder14": (2116.25, 1882.14, 89.57), "ladder12": (2115.93, 1879.69, 90.12),
+          "queue14": (2119.76, 1881.04, 90.125)}
+LADDER = {1: "ladder", 2: "ladder14", 3: "ladder12", 4: "queue14"}
 
 
 def grade(lines, mode=1):
@@ -41,6 +42,19 @@ def grade(lines, mode=1):
             case["step"] = True
         elif "TRAP4 freed " in line and case.get("step") and float(f["moved"]) >= 2:
             case["freed"] = True
+        elif (case["name"] == "queue14" and "MOVE TRACE " in line and f.get("kind") == "bot"
+              and f.get("side") == "server"):
+            pos = tuple(map(float, f["pos"].strip("()").split(",")))
+            if (not abs(pos[2] - 90.125) <= .2 or f["swim"] != "0"
+                    or not 0 <= t - case.get("sample", case["t"]) <= 1):
+                case["ended"] = True
+                continue
+            case["sample"] = t
+            if f["grounded"] == "1":
+                if math.dist(pos[:2], (2121.59, 1880.70)) <= .75:
+                    case["at_slot"] = True
+                if case.get("at_slot") and math.dist(pos[:2], (2117.6, 1880.62)) <= .75:
+                    case["seconds"] = round(elapsed, 2)
         elif ("MOVE TRACE " in line and f.get("kind") == "bot" and f.get("side") == "server"
               and f["grounded"] == "1" and f["swim"] == "0"):
             x, y, z = map(float, f["pos"].strip("()").split(","))
@@ -50,7 +64,7 @@ def grade(lines, mode=1):
                 reached = y < 1745 and z > 100  # inland beyond the observed loop
             if reached:
                 case.setdefault("seconds", round(elapsed, 2))
-        if "seconds" in case and (case["name"] == "shore" or case.get("freed")):
+        if "seconds" in case and (case["name"] in ("shore", "queue14") or case.get("freed")):
             case["passed"] = case["ended"] = True
     return {name: cases[name]["seconds"] if cases.get(name, {}).get("passed") else None
             for name in expected}

@@ -88,7 +88,7 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 				if (offset<probe && !blocked(origin+direction*offset,delta+direction*(-offset))) continue;
 			}
 			reason=height<1.f ? "knee" : height<1.5f ? "chest" : "head";
-			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion>=1 && BotConfig::Get().qaMotion<=3)
+			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion>=1 && BotConfig::Get().qaMotion<=4)
 			{
 				auto* entity=hit.pCollider ? gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider) : nullptr;
 				WB_LOG(1,"[WarsBots] MOTOR HIT actor=%u dir=(%.2f,%.2f) side=%.1f height=%.1f dist=%.3f point=(%.2f,%.2f,%.2f) normal=(%.2f,%.2f,%.2f) collider=%u part=%d",
@@ -123,36 +123,7 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 	return true;
 }
 
-// Detour cannot certify the part before the first polygon. Check the actual
-// body (including knees) and reject gaps, ledges and a floor on another level.
-bool BotMovement::MeshEntryClear(CActor& actor, const Vec3& goal, const char*& reason) const
-{
-	const Vec3 feet=actor.GetEntity()->GetWorldPos();
-	const float dx=goal.x-feet.x, dy=goal.y-feet.y, dz=goal.z-feet.z;
-	const float d=std::hypot(dx,dy);
-	reason="entry_bounds";
-	if (!(d>.05f && d<=1.75f && std::fabs(dz)<=.7f)) return false;
-	const Vec3 dir(dx/d,dy/d,0);
-	if (!SafeStep(actor,dir,d+.3f,false,dz/d,false,reason,false)) return false;
-	const int n=int(std::ceil(d/.25f));
-	float last=feet.z;
-	for (int i=1;i<=n;++i)
-	{
-		const float t=float(i)/n;
-		const Vec3 at=feet+Vec3(dx,dy,dz)*t;
-		ray_hit floor;
-		reason="entry_support";
-		if (!gEnv->pPhysicalWorld->RayWorldIntersection(at+Vec3(0,0,.4f),Vec3(0,0,-.8f),
-			ent_static|ent_terrain,rwi_stop_at_pierceable|rwi_colltype_any,&floor,1,actor.GetEntity()->GetPhysics()))
-			return false;
-		if (!(floor.n.z>=.65f && std::fabs(floor.pt.z-last)<=.3f && std::fabs(floor.pt.z-at.z)<=.3f)) return false;
-		last=floor.pt.z;
-	}
-	reason="entry_clear";
-	return true;
-}
-
-bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement, TrapLeg leg)
+bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement, bool retreat)
 {
 	auto* controller = actor.GetMovementController();
 	if (!controller) return false;
@@ -193,9 +164,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	}
 	m_avoidTime = max(0.0f, m_avoidTime - dt);
 	const char* reason=jumpTraverse ? "jump" : "avoid";
-	const bool entry=leg==TrapLeg::MeshEntry, retreat=leg==TrapLeg::Step;
-	bool safe = entry ? (!jumpTraverse && !waterMovement && MeshEntryClear(actor,destination,reason)) :
-		jumpTraverse || ((retreat || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
+	bool safe = jumpTraverse || ((retreat || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
 	float turn=0.f;
 	const char* last="none";
 	auto trace=[&](bool accepted) {
@@ -204,7 +173,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 				actor.GetEntityId(),feet.x,feet.y,feet.z,destination.x,destination.y,destination.z,reason,turn,last,int(safe),int(accepted),slope,probe,int(meshGuided));
 	};
 	m_turned = false;
-	if (!safe && !entry)
+	if (!safe)
 	{
 		// Wider fan, including backing out of corners.
 		for (float angle : {m_side * 0.8f, -m_side * 0.8f, m_side * 1.57f, -m_side * 1.57f, m_side * 2.36f, -m_side * 2.36f, 3.14159f})
@@ -216,7 +185,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	if (!safe) { trace(false); Stop(actor); Aim(actor, lookAt); return false; }
 	static_cast<CPlayer&>(actor).SetWarsBotMotion(direction,speed,lookAt,strafe);
 	CMovementRequest request;
-	request.SetMoveTarget(entry ? destination : feet + direction * 2.0f);
+	request.SetMoveTarget(feet + direction * 2.0f);
 	request.SetDesiredSpeed(speed);
 	request.SetPseudoSpeed(pseudo>=0.f?pseudo:(speed<2.0f?0.3f:0.5f));
 	request.SetStance(stance);

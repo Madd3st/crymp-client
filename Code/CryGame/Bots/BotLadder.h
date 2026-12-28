@@ -57,6 +57,17 @@ inline bool NearLinkStart(const float* p, const float* a, float r = 3.f, float d
 }
 // Queue slot distance from the ladder base by the number of bots ahead (1 = someone is climbing or at the gate).
 inline float LadderQueueOffset(int ahead) { return ahead <= 1 ? 2.5f : ahead == 2 ? 4.f : 5.5f; }
+// Radial spacing can extend beyond a narrow deck when another bot joins.
+// Keep the slot on the same floor and within half a queue interval of its
+// requested position. Project both the goal and the walk, never the actor.
+template<class Mesh>
+inline bool LadderQueueLanding(Mesh& mesh, const float* feet, const float* wanted, float* slot)
+{
+	if (!mesh.Project(wanted,slot,.75f,.4f,.4f)) return false;
+	return std::hypot(slot[0]-wanted[0],slot[1]-wanted[1])<=.75f &&
+		std::fabs(slot[2]-wanted[2])<=.4f && std::fabs(feet[2]-slot[2])<=.5f &&
+		mesh.RayClear(feet,slot);
+}
 inline bool LadderQueueTimedOut(float since, float now, float timeout = 25.f) { return now - since >= timeout; }
 
 // One bot owns a ladder link at a time. While a teammate is climbing `ref` (or waiting closer to its base inside

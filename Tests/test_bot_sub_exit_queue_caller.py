@@ -110,6 +110,23 @@ int main() {
     check(q.LadderQueued() && q.m_subQueueSince == since, "brief front keeps wait budget");
     q.m_now = q.m_subQueueSince + 25.1f; q.m_intent = BotIntent(); q.m_intent.move = true;
     check(!q.ApplyLadderExecutor(aq) && q.m_subQueueRef == 0 && q.m_subQueueCooldown > q.m_now, "timeout cancels and cools down");
+    // ridesrepeatc9 #14 at 38.70s: the third waiting slot extended beyond the deck.
+    BotBrain mid1,mid2,tail; CPlayer m1,m2,last;
+    Reg(8,8,mid1,m1,Vec3(2117,1880.62f,90.16f),ladder);
+    Reg(9,9,mid2,m2,Vec3(2118,1880.62f,90.16f),ladder);
+    for (auto* b : {&mid1,&mid2}) {
+        b->m_subQueueRef=ladder.ref; b->m_subQueueSlot=1; b->m_now=b->m_subQueueAt=7.f;
+    }
+    Reg(14,14,tail,last,Vec3(2119.76f,1881.05f,90.125f),ladder);
+    tail.m_now=7.f; tail.m_intent.move=true; g_mesh.edgeY=1880.70f;
+    tail.ApplyLadderExecutor(last);
+    check(tail.m_subQueueSlot==3 && tail.m_intent.move && tail.m_intent.arrive<.6f && tail.m_intent.destination.x>2121.5f &&
+          std::fabs(tail.m_intent.destination.y-1880.70f)<.01f, "third slot projects onto deck");
+    g_mesh.queueRay=false; tail.m_intent.move=true;
+    check(tail.ApplyLadderExecutor(last) && !tail.m_intent.move, "no straight walk: wait without pushing off the deck");
+    g_mesh.queueRay=true; g_mesh.queueProject=false; tail.m_intent.move=true;
+    check(tail.ApplyLadderExecutor(last) && !tail.m_intent.move, "missing projection: stop");
+    g_mesh.queueProject=true; g_mesh.edgeY=1e9f;
     // 4b. cold OFF never queues
     WarsBots::BotConfig::Get().subExit = 0;
     BotBrain c; CPlayer acold; Reg(7, 7, c, acold, Vec3(2111.0f, 1880.6f, 90.2f), ladder); c.m_now = 1.0f;

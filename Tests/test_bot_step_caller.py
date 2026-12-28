@@ -32,22 +32,20 @@ struct CActor {
 using IItem=CActor;
 struct BotConfig {int physicsDiagnostics=0,qaMotion=0;static BotConfig Get(){return {};}};
 #define WB_LOG(...) ((void)0)
-enum Scene {Flat,Edge,Deep,Wall,Shoulder,Second,Center,Incline,Ledge,WaterWall,Gap,Ramp,Knee,Steep} scene;
+enum Scene {Flat,Edge,Deep,Wall,Shoulder,Second,Center,Incline,Ledge,WaterWall} scene;
 struct World {
     int RayWorldIntersection(Vec3 p, Vec3 d,int mask,unsigned,ray_hit* h,int,IPhysicalEntity*,IPhysicalEntity* = nullptr){
         if(mask!=ent_all){
-            if(scene==Edge || (scene==Gap && p.x>.55f && p.x<.9f))return 0;
+            if(scene==Edge)return 0;
             float z=scene==Deep ? -3.2f : scene==Incline ? .72f*p.x : scene==Ledge ? 2.8f : 0;
-            if(scene==Ramp)z=.35f*p.x;
             if(p.z<z || p.z+d.z>z)return 0;
-            h->pt=Vec3(p.x,p.y,z);h->n=Vec3(0,0,scene==Steep?.3f:1.f);h->dist=p.z-z;return 1;
+            h->pt=Vec3(p.x,p.y,z);h->n=Vec3(0,0,1);h->dist=p.z-z;return 1;
         }
         auto hit=[&](float x,Vec3 n){
             if(x<p.x || x>p.x+d.x)return 0;
             h->dist=x-p.x;h->pt=p+Vec3(h->dist,0,0);h->n=n;return 1;
         };
         if(scene==Wall || scene==WaterWall)return hit(.18f,Vec3(-1,0,0));
-        if(scene==Knee && p.z<.6f)return hit(.25f,Vec3(-1,0,0));
         if(scene==Center && p.y==0)return hit(.18f,Vec3(1,0,0));
         if((scene==Shoulder||scene==Second) && p.y>.29f){
             if(p.x<.178f)return hit(.178f,Vec3(1,0,0));
@@ -80,18 +78,10 @@ int main(){
     check(Center,false,true);
     check(Second,false,true);
     check(WaterWall,false,false,true);
-    for (Scene s : {Flat,Gap,Ramp,Edge,Deep,Wall,Knee,Shoulder,Second,Ledge,Steep}) {
-        scene=s;
-        const char* reason="";
-        bool ok=m.MeshEntryClear(a,{1.64f,0,s==Ramp?.574f:0.f},reason);
-        if(ok!=(s==Flat || s==Ramp)){++failed;printf("FAIL entry scene=%d reason=%s\n",s,reason);}
-    }
     return failed;
 }
 '''
 signature = step[:step.index("{")].replace("BotMovement::", "")
-entry = step[step.index("bool BotMovement::MeshEntryClear("):]
-signature += ";\n" + entry[:entry.index("{")].replace("BotMovement::", "")
 source = pre + signature + ";\n};\n" + step + main.replace(" EXTRA", ",retreat" if "bool retreat" in signature else "")
 (out / "step.cpp").write_text(source, encoding="utf-8")
 subprocess.run(["cl", "/nologo", "/std:c++17", "/EHsc", "step.cpp"], cwd=out, check=True)

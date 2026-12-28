@@ -148,16 +148,18 @@ enum NavLinkKind { NavLinkDrop = 0, NavLinkJump, NavLinkStrength, NavLinkLift, N
 
 struct NavMeshCore {
     int bans = 0;
+    float edgeY = 1e9f;
+    bool queueRay = true, queueProject = true;
     unsigned long long lastBannedRef = 0;
     void BanLink(unsigned long long ref) { ++bans; lastBannedRef = ref; }
     // owner 15.11 #52: the only-exit check is covered on the real Shore mesh (BotNavMeshCoreTests); here it bans
     bool BanLinkKeepingExits(unsigned long long ref, const float*, int, const float*, int) { BanLink(ref); return true; }
     void UnbanLink(unsigned long long) {}
     bool Project(const float* q, float* s, float = 0.2f, float = 0.6f, float = 0.6f) const {
-        s[0] = q[0]; s[1] = q[1]; s[2] = q[2];
-        return true;
+        s[0] = q[0]; s[1] = q[1] > edgeY ? edgeY : q[1]; s[2] = q[2];
+        return queueProject;
     }
-    bool RayClear(const float*, const float*, const NavQueryBounds* = nullptr) const { return true; }
+    bool RayClear(const float*, const float*, const NavQueryBounds* = nullptr) const { return queueRay; }
 };
 
 namespace WarsBots {

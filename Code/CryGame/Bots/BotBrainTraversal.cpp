@@ -161,15 +161,28 @@ bool BotBrain::UpdateLadderQueue(CPlayer& actor,const NavPathLink& l,const Vec3&
 	Vec3 dir=feet-a; dir.z=0;
 	if (dir.GetLengthSquared()<0.01f) dir=Vec3(1,0,0);
 	dir.Normalize();
-	const Vec3 slot=a+dir*LadderQueueOffset(ahead);
+	const Vec3 wanted=a+dir*LadderQueueOffset(ahead);
+	const float from[3]={feet.x,feet.y,feet.z}, goal[3]={wanted.x,wanted.y,wanted.z};
+	float projected[3];
+	auto* mesh=CurrentNavMesh();
+	const bool safe=mesh && LadderQueueLanding(*mesh,from,goal,projected);
+	const Vec3 slot=safe ? Vec3(projected[0],projected[1],projected[2]) : feet;
 	if (m_subQueueSlot!=ahead)
 	{
 		m_subQueueSlot=ahead;
-		WB_LOG(1,"[WarsBots] #%d SUB QUEUE slot=%.1f ladder=%llu ahead=%d waited=%.1f actor=%u.",m_number,LadderQueueOffset(ahead),l.ref,ahead,m_now-m_subQueueSince,actor.GetEntityId());
+		WB_LOG(1,"[WarsBots] #%d SUB QUEUE slot=%.1f ladder=%llu ahead=%d waited=%.1f actor=%u safe=%d requested=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f)",
+			m_number,LadderQueueOffset(ahead),l.ref,ahead,m_now-m_subQueueSince,actor.GetEntityId(),int(safe),
+			wanted.x,wanted.y,wanted.z,slot.x,slot.y,slot.z);
 	}
 	m_unstickSensor.Reset(); m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0;   // waiting in a queue is not a stall
-	m_subQueueStanding=(slot-feet).GetLengthSquared2D()<=0.6f*0.6f;
-	if (!m_subQueueStanding) { WBI_MOVETO(slot,Vec3(a.x,a.y,a.z+1.2f)); WBI(gait,BotGait::Walk); return true; }
+	// No valid slot: wait in place under the same queue timeout. A blocked
+	// ray cannot send us into ordinary movement or reset the wait budget.
+	m_subQueueStanding=!safe || (slot-feet).GetLengthSquared2D()<=0.6f*0.6f;
+	if (!m_subQueueStanding)
+	{
+		m_intent.arrive=.5f; // the motor must reach the 0.6 m standing radius
+		WBI_MOVETO(slot,Vec3(a.x,a.y,a.z+1.2f)); WBI(gait,BotGait::Walk); return true;
+	}
 	m_combat.StopFire();
 	m_intent=BotIntent();
 	WBI(aim,Vec3(a.x,a.y,a.z+1.2f));

@@ -154,12 +154,13 @@ bool RangeEnabled()
 bool BotBrain::MotionRange(CPlayer& actor,float dt)
 {
     const int mode=BotConfig::Get().qaMotion;
-    if (mode<1 || mode>3 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
+    if (mode<1 || mode>4 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
     if (m_number!=2 && m_number!=4) return true;
     const float clock=gEnv->pTimer->GetCurrTime();
     if (clock<52.f) return true;
     const bool ladder=m_number==2;
-    const char* fixture=!ladder ? "shore" : mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
+    const bool queue=ladder && mode==4;
+    const char* fixture=!ladder ? "shore" : queue ? "queue14" : mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
     if (!m_motionPhase)
     {
         if (clock>=53.f) return true;
@@ -170,6 +171,7 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
             if (player && !player->IsWarsBotActor()) return false;
         }
         const Vec3 start=!ladder ? Vec3(2085.63f,1769.67f,97.56f) :
+            queue ? Vec3(2119.76f,1881.04f,90.125f) :
             mode==2 ? Vec3(2116.25f,1882.14f,89.57f) :
             mode==3 ? Vec3(2115.93f,1879.69f,90.12f) : Vec3(2116.212f,1879.691f,90.125f);
         actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
@@ -192,15 +194,42 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
                 actor.GetEntityId(),fixture,int(nearMesh),int(found),broad[0],broad[1],broad[2]);
         }
         m_motionPhase=2;
-        if (ladder) m_trapResort.Begin(feet.x,feet.y,m_now);
+        if (ladder && !queue) m_trapResort.Begin(feet.x,feet.y,m_now);
     }
-    else if (ladder && !m_trapResort.Active())
+    else if (ladder && !queue && !m_trapResort.Active())
     {
         m_locomotion.Stop(actor);
         m_motionPhase=3;
         return true;
     }
     Change(State::SEARCHING_ENEMY);
+    if (queue)
+    {
+        // Replay the order at ridesrepeatc9 L5487 and then release the slot.
+        // This exercises the deck and motor, not a simulated ladder grab.
+        const float wanted[3]={2121.59f,1881.27f,90.16f};
+        const float from[3]={feet.x,feet.y,feet.z};
+        float slot[3];
+        auto* mesh=CurrentNavMesh();
+        if (!mesh || !LadderQueueLanding(*mesh,from,wanted,slot))
+        {
+            m_locomotion.Stop(actor);
+            return true;
+        }
+        const Vec3 post(slot[0],slot[1],slot[2]), release(2117.6f,1880.62f,90.16f);
+        if (m_motionPhase==2 && (post-feet).GetLengthSquared2D()<=.36f)
+        {
+            WB_LOG(1,"[WarsBots] MOTION release actor=%u slot=(%.2f,%.2f,%.2f)",actor.GetEntityId(),post.x,post.y,post.z);
+            m_motionPhase=4;
+        }
+        const Vec3 dest=m_motionPhase==2 ? post : release;
+        m_intent.meshPath=true;
+        m_intent.arrive=.5f;
+        WBI_MOVETO(dest,Vec3(2116.12f,1880.62f,91.36f));
+        WBI(gait,BotGait::Walk);
+        ExecuteIntent(actor,dt);
+        return true;
+    }
     const Vec3 goal=ladder ? Vec3(2115.5f,1879.9f,90.16f) : Vec3(2135.32f,1482.51f,111.06f);
     const Vec3 step=ladder ? goal : Steer(feet,goal,344);
     m_intent.meshPath=ladder || m_meshPathActive;

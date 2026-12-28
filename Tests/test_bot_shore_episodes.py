@@ -17,6 +17,16 @@ def move(t, hp=100):
 
 
 class MotionCases(unittest.TestCase):
+    def test_queue_requires_the_slot_then_release_without_a_drop_or_gap(self):
+        start = "53 MOTION start actor=7 case=queue14 pos=(2119.76,1881.04,90.125)"
+        def at(t, x, z=90.125):
+            return f"{t} MOVE TRACE actor=7 kind=bot side=server health=100 grounded=1 swim=0 pos=({x},1880.7,{z})"
+        slot, release = at(54, 2121.3), at(55, 2117.8)
+        self.assertEqual(grade_motion([start, slot, release], 4)["queue14"], 2)
+        for rows in ([start, at(53.5, 2119.9, 89.57), slot, release], [start, slot, at(56, 2117.8)],
+                     [start, at(54, 2117.8)], [start, slot, "54.2 PS REVIVE SEEN EntityId=7", release]):
+            self.assertIsNone(grade_motion(rows, 4)["queue14"])
+
     def test_adjacent_ladder_starts_and_lives_cannot_substitute_for_each_other(self):
         for mode, name, start in [(1, "ladder", "2116.212,1879.691,90.125"),
                                   (2, "ladder14", "2116.25,1882.14,89.57"),
