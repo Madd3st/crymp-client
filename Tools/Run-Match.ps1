@@ -45,6 +45,7 @@ foreach ($b in $Bots) { if ($b -notmatch '^\d+ (beginner|normal|veteran|elite)$'
 $launch = @(); foreach ($k in $settings.Keys) { $launch += "+$k $($settings[$k])" }
 $launch += "+map multiplayer/$($Map.ToLower())"
 foreach ($b in $Bots) { $launch += "+wb_add $b" }
+$launch += '+wb_status'
 
 $root = Join-Path $Out ("$level-$Name-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -55,7 +56,8 @@ if ($LASTEXITCODE) { throw 'Cannot identify local changes' }
 [ordered]@{ schema = 2; map = $Map; name = $Name; build = $exe; server_sha256 = $pair.server_sha256
 	client_sha256 = $pair.client_sha256; ci = $pair.ci; checkout = $checkout; dirty = ($changes.Count -gt 0)
 	mesh = @($mesh | ForEach-Object { @{file=$_.Name; sha256=(Get-FileHash -LiteralPath $_.FullName).Hash} })
-	initial_memory = 'empty'; settings = $settings; bots = $Bots; seconds = $Seconds } |
+	initial_memory = 'empty'; settings = $settings; bots = $Bots; seconds = $Seconds
+	launcher_sha256 = (Get-FileHash -LiteralPath $PSCommandPath).Hash } |
 	ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$root/match.json" -Encoding utf8
 
 function Get-TraceTime([string]$path) {
@@ -108,6 +110,8 @@ for ($i = 1; $i -le $Runs; $i++) {
 	} finally { if (!$p.HasExited) { $p.Kill(); [void]$p.WaitForExit(10000) } }
 	if (Test-Path -LiteralPath $trace) {
 		Copy-Item -LiteralPath $trace -Destination "$run/Logs/server.bots.log"
+		$status = Select-String -LiteralPath $trace -Pattern 'gate=\d+ levelReady=\d+ bots=\d+/\d+' | Select-Object -First 1
+		if ($status) { Write-Host $status.Line } else { Write-Warning 'No explicit server status in bot trace' }
 		$added = (Select-String -LiteralPath $trace -Pattern ' created EntityId=').Count
 		if (!$added) { $problem = 'no bots were created' }
 	} elseif (!$problem) { $problem = 'no bot trace' }
