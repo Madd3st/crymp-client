@@ -622,6 +622,27 @@ int main(int argc, char** argv)
             CHECK(std::hypot(out[0]-pos[0],out[1]-pos[1])>4.f);
         }
     }
+    // hullRepeat run-01. Real Shore mesh, simplified physical corridor:
+    // side obstacles absent from the mesh and a closed end toward the goal.
+    {
+        const float origin[]={2087.73f,1895.19f,98.07f}, target[]={1968.99f,1535.72f,100.57f};
+        const auto water=WaterQueryBounds(99.52f-origin[2]);
+        const auto open=[](const float* q) { return q[0]>2087.68f && q[0]<2097.95f && q[1]>1893.f; };
+        BotTravelTasks tasks;
+        int probes=0;
+        auto passage=[&](const float* q) { ++probes; return open(q); };
+        for (int i=0;i<10;++i) tasks.Swim(m,float(i),origin,target,water,passage);
+        CHECK(probes==0);
+        const auto leg=tasks.Swim(m,10.f,origin,target,water,passage);
+        CHECK(leg.attempted && leg.found && leg.point && open(leg.point));
+        CHECK(probes>0 && probes<=9);
+        if (leg.point) CHECK(m.RayClear(origin,leg.point,&water) && m.Reachable(leg.point,target,2.6f,&water));
+        const int before=probes;
+        for (int i=11;i<20;++i) tasks.Swim(m,float(i),origin,target,water,passage);
+        CHECK(probes==before);
+        const auto blocked=tasks.Swim(m,20.f,origin,target,water,[&](const float*) { ++probes; return false; });
+        CHECK(blocked.attempted && !blocked.found && !blocked.point && probes>before && probes-before<=15);
+    }
     // Shore 4a896ab7, actor 130963. Repeated successful paths while oscillating.
     SwimProgress progress;
     for (int i=0;i<10;++i) CHECK(!progress.Probe(float(i),2087.75f,1894.f+i%2));

@@ -201,4 +201,16 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	trace(accepted);
 	return accepted;
 }
+
+bool BotMovement::ClearSwimLeg(CActor& actor, const float* end) const
+{
+	const Vec3 p=actor.GetEntity()->GetWorldPos();
+	const Vec3 delta(end[0]-p.x,end[1]-p.y,0);
+	const float range=delta.GetLength2D();
+	if (!(range>0.f)) return false;
+	const char* reason=nullptr;
+	// Match swim execution: the waypoint Z is the water polygon, not the
+	// swimmer's feet. Check the entire horizontal leg at all body heights.
+	return SafeStep(actor,delta*(1.f/range),range,false,0.f,true,reason);
+}
 }

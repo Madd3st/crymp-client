@@ -5,6 +5,7 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 src = (root / "Code/CryGame/Bots/BotMovement.cpp").read_text(encoding="utf-8")
 step = src[src.index("bool BotMovement::SafeStep("):src.index("bool BotMovement::Move(")]
+leg = src[src.index("bool BotMovement::ClearSwimLeg("):].split("\n}", 1)[0] + "\n}\n"
 out = root / "units/step-caller"
 out.mkdir(exist_ok=True, parents=True)
 pre = r'''
@@ -17,6 +18,7 @@ struct Vec3 {
     Vec3(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}
     Vec3 operator+(Vec3 b)const{return {x+b.x,y+b.y,z+b.z};}
     Vec3 operator*(float s)const{return {x*s,y*s,z*s};}
+    float GetLength2D()const{return std::hypot(x,y);}
     float Dot(Vec3 b)const{return x*b.x+y*b.y+z*b.z;}
 };
 enum {PE_STATIC=1,ent_all=255,ent_terrain=1,ent_static=2,ent_rigid=4,ent_sleeping_rigid=8,
@@ -32,7 +34,7 @@ struct CActor {
 using IItem=CActor;
 struct BotConfig {int physicsDiagnostics=0,qaMotion=0;static BotConfig Get(){return {};}};
 #define WB_LOG(...) ((void)0)
-enum Scene {Flat,Edge,Deep,Wall,Shoulder,Second,Center,Incline,Ledge,WaterWall} scene;
+enum Scene {Flat,Edge,Deep,Wall,Shoulder,Second,Center,Incline,Ledge,WaterWall,Hull} scene;
 struct World {
     int RayWorldIntersection(Vec3 p, Vec3 d,int mask,unsigned,ray_hit* h,int,IPhysicalEntity*,IPhysicalEntity* = nullptr){
         if(mask!=ent_all){
@@ -46,6 +48,7 @@ struct World {
             h->dist=x-p.x;h->pt=p+Vec3(h->dist,0,0);h->n=n;return 1;
         };
         if(scene==Wall || scene==WaterWall)return hit(.18f,Vec3(-1,0,0));
+        if(scene==Hull && p.y>.29f && p.z<.5f)return hit(4.5f,Vec3(-1,0,0));
         if(scene==Center && p.y==0)return hit(.18f,Vec3(1,0,0));
         if((scene==Shoulder||scene==Second) && p.y>.29f){
             if(p.x<.178f)return hit(.178f,Vec3(1,0,0));
@@ -78,11 +81,16 @@ int main(){
     check(Center,false,true);
     check(Second,false,true);
     check(WaterWall,false,false,true);
+    scene=Hull;
+    const float close[]={3,0,1.5f}, far[]={6,0,1.5f};
+    if(!m.ClearSwimLeg(a,close) || m.ClearSwimLeg(a,far)) ++failed;
     return failed;
 }
 '''
 signature = step[:step.index("{")].replace("BotMovement::", "")
-source = pre + signature + ";\n};\n" + step + main.replace(" EXTRA", ",retreat" if "bool retreat" in signature else "")
+signature = signature.replace("bool retreat)", "bool retreat=false)")
+source = (pre + signature + ";\n bool ClearSwimLeg(CActor&,const float*) const;\n};\n" + step + leg
+          + main.replace(" EXTRA", ",retreat" if "bool retreat" in signature else ""))
 (out / "step.cpp").write_text(source, encoding="utf-8")
 subprocess.run(["cl", "/nologo", "/std:c++17", "/EHsc", "step.cpp"], cwd=out, check=True)
 subprocess.run([str(out / "step.exe")], cwd=out, check=True)

@@ -83,14 +83,21 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
         (goal-feet).GetLengthSquared2D()>144.f && WaterStartBounds(m_blackboard, feet.z, swimBounds))
     {
         const float p[3]={feet.x,feet.y,feet.z}, g[3]={goal.x,goal.y,goal.z};
-        const auto detour=m_travel.Swim(*mesh,m_now,p,g,swimBounds);
+        CPlayer* swimmer=nullptr;
+        int rejected=0;
+        const auto detour=m_travel.Swim(*mesh,m_now,p,g,swimBounds,[&](const float* end) {
+            if (!swimmer) swimmer=CPlayer::FromIActor(g_pGame->GetIGameFramework()->GetIActorSystem()->GetActor(m_actorId));
+            if (swimmer && m_blackboard.waterMovement && m_locomotion.ClearSwimLeg(*swimmer,end)) return true;
+            ++rejected;
+            return false;
+        });
         if (detour.attempted)
         {
             const bool found=detour.found;
             if (found) m_nextRepath=0;
             const float* via=detour.point;
-            WB_LOG(1,"[WarsBots] #%d SWIM DETOUR actor=%u found=%d pos=(%.1f,%.1f,%.1f) leg=%.1f via=(%.1f,%.1f,%.1f)",m_number,m_actorId,int(found),feet.x,feet.y,feet.z,
-                via ? std::hypot(via[0]-feet.x,via[1]-feet.y) : 0.f,via?via[0]:0.f,via?via[1]:0.f,via?via[2]:0.f);
+            WB_LOG(1,"[WarsBots] #%d SWIM DETOUR actor=%u found=%d pos=(%.1f,%.1f,%.1f) leg=%.1f via=(%.1f,%.1f,%.1f) rejected=%d",m_number,m_actorId,int(found),feet.x,feet.y,feet.z,
+                via ? std::hypot(via[0]-feet.x,via[1]-feet.y) : 0.f,via?via[0]:0.f,via?via[1]:0.f,via?via[2]:0.f,rejected);
         }
         if (detour.point)
         {

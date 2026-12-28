@@ -12,6 +12,7 @@
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotManager.h"
 #include "CryGame/Bots/BotLadder.h"
+#include "CryGame/Bots/BotWaterPolicy.h"
 #include "CryGame/Bots/BotLog.h"
 #include "CryCommon/CryAnimation/ICryAnimation.h"
 #include <cstring>
@@ -939,6 +940,24 @@ void CPlayerMovement::ProcessSwimming()
 	// Set request type and velocity
 	m_request.type = eCMT_Fly;
 	m_request.velocity = m_velocity;
+
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	// The living entity reports the previous physics step. The new request
+	// is submitted later in Commit, so acceptance alone cannot show motion.
+	if (WarsBots::BotConfig::Get().physicsDiagnostics==1 && WarsBots::BotConfig::Get().qaMotion==6 &&
+		m_player.IsWarsBotActor() && WarsBots::BotWaterAllowedFor(m_player))
+	{
+		pe_status_living living;
+		const bool valid=pPhysEnt && pPhysEnt->GetStatus(&living)!=0;
+		const Vec3 world=m_player.GetEntity()->GetWorldRotation()*m_movement.desiredVelocity;
+		const Vec3& move=m_player.m_warsBotDirection;
+		WB_LOG(1,"[WarsBots] SWIM INPUT actor=%u move=%d dir=(%.3f,%.3f) world=(%.3f,%.3f) desired=(%.3f,%.3f) request=(%.3f,%.3f) living=%d prev=(%.3f,%.3f) actual=(%.3f,%.3f) stuck=%d",
+			m_player.GetEntityId(),int((m_actions&ACTION_MOVE)!=0),move.x,move.y,world.x,world.y,
+			desiredWorldVelocity.x,desiredWorldVelocity.y,m_request.velocity.x,m_request.velocity.y,int(valid),
+			valid?living.velRequested.x:0.f,valid?living.velRequested.y:0.f,
+			valid?living.vel.x:0.f,valid?living.vel.y:0.f,valid?living.bStuck:-1);
+	}
+#endif
 
 	// DEBUG VELOCITY
 	if (debug)

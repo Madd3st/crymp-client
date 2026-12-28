@@ -37,7 +37,8 @@ public:
         if (approach.order && (!capture || target != approach.order)) CancelApproach();
     }
 
-    Step Swim(const NavMeshCore& mesh, float now, const float* p, const float* goal, const NavQueryBounds& bounds)
+    Step Swim(const NavMeshCore& mesh, float now, const float* p, const float* goal, const NavQueryBounds& bounds,
+              const NavMeshCore::SwimClear& clear = {})
     {
         Step step;
         if (swim.Probe(now,p[0],p[1]))
@@ -46,7 +47,7 @@ public:
             // A leg that never left the original 4 m circle failed too.
             // Short forward-first probes can select the same blocked side twice.
             const bool extended = swim.returned || (!swim.departed && now<=swim.watchUntil);
-            step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint,extended);
+            step.found = mesh.SwimDetour(p,goal,bounds,swim.reverse,swim.waypoint,extended,clear);
             if (step.found)
             {
                 // Probe flips this bit on retry. Remember the side actually selected
