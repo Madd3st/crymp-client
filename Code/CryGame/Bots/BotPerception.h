@@ -1,9 +1,7 @@
-// Bot perception (D-008 roadmap step 10, D-010 Claude module). Today a bot "sees" every enemy within 80 m whose
-// eye-to-chest ray is clear - no view cone, no cloak, no time to notice (BotCombat.cpp:71-86, 142-166 @ 5ce78d8,
-// external audit). This module adds human rules that the engine ray cannot express:
+// Shared by acquisition and tracking. A clear ray is only one part of a visual observation.
 //   * a view cone (default 110 deg): outside it a target is not seen even with a clear ray;
 //   * awareness that builds up over time - faster close, in the centre of view, for moving or firing targets;
-//     skill changes only how fast (reaction), never what can be seen (BotProfile.h rule);
+//     reaction, cone, range and hearing follow the active difficulty profile;
 //   * cloak: invisible beyond ~12 m unless the target fired recently or sprints in Speed mode; slow to notice inside;
 //   * hearing: gunshots (silenced shorter) and sprint footsteps give a position, not a sighting;
 //   * damage: the bot knows roughly where the shot came from.
@@ -71,12 +69,15 @@ public:
 		m_dt = m_lastNow < 0.f ? 0.1f : o.now - m_lastNow;
 		if (m_dt < 0.f || m_dt > 1.f) m_dt = 0.1f;
 		m_lastNow = o.now; m_o = o;
-		for (int i = 0; i < m_n; ++i) m_seenThisTick[i] = false;
 	}
 
 	TargetPercept Observe(const TargetCue& t)
 	{
 		const int k = Slot(t.id);
+		// The selected actor is sampled every decision, other actors only on full scans.
+		float dt = m_lastSample[k] < 0.f ? m_dt : m_o.now - m_lastSample[k];
+		if (dt < 0.f || dt > 1.f) { dt = 0.1f; m_aw[k] = 0.f; }
+		m_lastSample[k] = m_o.now;
 		TargetPercept r; r.id = t.id; r.cloaked = t.cloaked;
 		const float dx = t.pos.x - m_o.eye.x, dy = t.pos.y - m_o.eye.y, dz = t.pos.z - m_o.eye.z;
 		const float dist = std::sqrt(dx * dx + dy * dy + dz * dz); r.distance = dist;
@@ -95,16 +96,15 @@ public:
 			float rate = centre * rangeFactor * (t.speed > 1.f ? 1.2f : 1.f) / m_p.reactionTime;
 			if (t.cloaked && !revealed) rate *= m_p.cloakRate;
 			if (t.sinceShot <= 0.3f) a = a < 0.7f ? 0.7f : a;     // muzzle flash in view
-			a += rate * m_dt;
+			a += rate * dt;
 		}
-		else a -= m_p.decay * m_dt;
+		else a -= m_p.decay * dt;
 		if (t.damagedMe && t.losClear) a = a < 0.8f ? 0.8f : a;   // turned toward the shooter
 		a = a < 0.f ? 0.f : (a > 1.f ? 1.f : a);
 		r.awareness = a;
 		r.visible = sightPossible && a >= 1.f;
 		const float hear = t.silenced ? m_p.silencedHear : m_p.gunshotHear;
 		r.heard = (t.sinceShot <= 0.2f && dist <= hear) || (t.sprintSpeedMode && dist <= m_p.sprintHear) || t.damagedMe;
-		m_seenThisTick[k] = true;
 		return r;
 	}
 
@@ -118,9 +118,9 @@ private:
 	int Slot(int id)
 	{
 		for (int i = 0; i < m_n; ++i) if (m_ids[i] == id) return i;
-		if (m_n < kMax) { m_ids[m_n] = id; m_aw[m_n] = 0.f; return m_n++; }
+		if (m_n < kMax) { m_ids[m_n] = id; m_aw[m_n] = 0.f; m_lastSample[m_n] = -1.f; return m_n++; }
 		int worst = 0; for (int i = 1; i < kMax; ++i) if (m_aw[i] < m_aw[worst]) worst = i;   // reuse the least aware
-		m_ids[worst] = id; m_aw[worst] = 0.f; return worst;
+		m_ids[worst] = id; m_aw[worst] = 0.f; m_lastSample[worst] = -1.f; return worst;
 	}
 	static const int kMax = 32;
 	PerceptionParams m_p;
@@ -128,7 +128,7 @@ private:
 	float m_dt = 0.1f, m_lastNow = -1.f;
 	int m_ids[kMax] = {};
 	float m_aw[kMax] = {};
-	bool m_seenThisTick[kMax] = {};
+	float m_lastSample[kMax] = {};
 	int m_n = 0;
 	PVec m_cue; bool m_hasCue = false;
 };

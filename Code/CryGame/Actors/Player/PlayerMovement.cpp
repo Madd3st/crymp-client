@@ -12,6 +12,7 @@
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotManager.h"
 #include "CryGame/Bots/BotLadder.h"
+#include "CryGame/Bots/BotWaterPolicy.h"
 #include "CryGame/Bots/BotLog.h"
 #include "CryCommon/CryAnimation/ICryAnimation.h"
 #include <cstring>
@@ -820,9 +821,19 @@ void CPlayerMovement::ProcessSwimming()
 				desiredLocalNormalizedVelocity.z -= 1.0f;
 		}
 
-		float backwardMultiplier = (m_movement.desiredVelocity.y < 0.0f) ? g_pGameCVars->pl_swimBackSpeedMul : 1.0f;
-		desiredLocalNormalizedVelocity.x = m_movement.desiredVelocity.x * g_pGameCVars->pl_swimSideSpeedMul;
-		desiredLocalNormalizedVelocity.y = m_movement.desiredVelocity.y * backwardMultiplier;
+		Vec3 swimInput = m_movement.desiredVelocity;
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+		// The controller emitted actor-local input. During a turn the bot's
+		// view can lag its body. Convert to view space before the native
+		// side/back multipliers. Keep explicit dives and ascent unchanged.
+		if ((m_actions & ACTION_MOVE) && !(m_actions & (ACTION_JUMP | ACTION_CROUCH)) &&
+			m_player.IsWarsBotActor() && WarsBots::BotConfig::Get().subExit == 1 &&
+			WarsBots::BotWaterAllowedFor(m_player))
+			swimInput = m_viewQuat.GetInverted() * (m_player.GetEntity()->GetWorldRotation() * swimInput);
+#endif
+		float backwardMultiplier = (swimInput.y < 0.0f) ? g_pGameCVars->pl_swimBackSpeedMul : 1.0f;
+		desiredLocalNormalizedVelocity.x = swimInput.x * g_pGameCVars->pl_swimSideSpeedMul;
+		desiredLocalNormalizedVelocity.y = swimInput.y * backwardMultiplier;
 
 		// AI can set a custom sprint value, so don't cap the movement vector
 		float sprintMultiplier = 1.0f;
@@ -939,6 +950,24 @@ void CPlayerMovement::ProcessSwimming()
 	// Set request type and velocity
 	m_request.type = eCMT_Fly;
 	m_request.velocity = m_velocity;
+
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	// The living entity reports the previous physics step. The new request
+	// is submitted later in Commit, so acceptance alone cannot show motion.
+	if (WarsBots::BotConfig::Get().physicsDiagnostics==1 && WarsBots::BotConfig::Get().qaMotion==6 &&
+		m_player.IsWarsBotActor() && WarsBots::BotWaterAllowedFor(m_player))
+	{
+		pe_status_living living;
+		const bool valid=pPhysEnt && pPhysEnt->GetStatus(&living)!=0;
+		const Vec3 world=m_player.GetEntity()->GetWorldRotation()*m_movement.desiredVelocity;
+		const Vec3& move=m_player.m_warsBotDirection;
+		WB_LOG(1,"[WarsBots] SWIM INPUT actor=%u move=%d dir=(%.3f,%.3f) world=(%.3f,%.3f) desired=(%.3f,%.3f) request=(%.3f,%.3f) living=%d prev=(%.3f,%.3f) actual=(%.3f,%.3f) stuck=%d",
+			m_player.GetEntityId(),int((m_actions&ACTION_MOVE)!=0),move.x,move.y,world.x,world.y,
+			desiredWorldVelocity.x,desiredWorldVelocity.y,m_request.velocity.x,m_request.velocity.y,int(valid),
+			valid?living.velRequested.x:0.f,valid?living.velRequested.y:0.f,
+			valid?living.vel.x:0.f,valid?living.vel.y:0.f,valid?living.bStuck:-1);
+	}
+#endif
 
 	// DEBUG VELOCITY
 	if (debug)
@@ -1657,6 +1686,9 @@ void CPlayerMovement::ProcessWarsBotLadderPhysicsExit(CPlayer& player, bool& lan
 	{
 		phase="egress"; delta=Vec3(landing.x-feet.x,landing.y-feet.y,0.f);
 	}
+	// Test the remaining distance before capping the sweep. At 60 Hz
+	// even a full-speed step is under 4 cm anywhere above the shaft.
+	const bool settle=phase[0]=='e' && delta.len()<0.04f;
 	const float dt=min(m_frameTime,0.05f), speed=1.7f;
 	if (delta.len()>speed*dt) delta=delta.GetNormalized()*speed*dt;
 	primitives::capsule body;
@@ -1678,7 +1710,7 @@ void CPlayerMovement::ProcessWarsBotLadderPhysicsExit(CPlayer& player, bool& lan
 	player.SetWarsBotLadderExitPhysics(true,false); // ordinary world-colliding mode; stock leave/cancel restores it
 	if (!player.GetAnimatedCharacter() || player.GetAnimatedCharacter()->GetPhysicalColliderMode()!=eColliderMode_Pushable) return;
 	m_request.velocity=delta/m_frameTime; // swept displacement matches the full real frame, including a slow frame
-	if (phase[0]=='e' && delta.len()<0.04f)
+	if (settle)
 	{ m_request.type=eCMT_Normal; player.SetWarsBotLadderExitPhysics(true,true); } // let gravity settle onto verified floor
 	WB_LOG(2,"[WarsBots] LADDER PHYSICAL actor=%u phase=%s floor=%.3f target=(%.3f,%.3f) radius=%.3f half=%.3f velocity=(%.3f,%.3f,%.3f).",
 		player.GetEntityId(),phase,floorZ,landing.x,landing.y,radius,body.hh,m_request.velocity.x,m_request.velocity.y,m_request.velocity.z);

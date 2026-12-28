@@ -57,6 +57,28 @@ inline bool NearLinkStart(const float* p, const float* a, float r = 3.f, float d
 }
 // Queue slot distance from the ladder base by the number of bots ahead (1 = someone is climbing or at the gate).
 inline float LadderQueueOffset(int ahead) { return ahead <= 1 ? 2.5f : ahead == 2 ? 4.f : 5.5f; }
+// Radial spacing can extend beyond a narrow deck when another bot joins.
+// Keep the slot on the same floor and within half a queue interval of its
+// requested position. Project both the goal and the walk, never the actor.
+enum class LadderQueueMove { Wait, Align, Slot };
+template<class Mesh>
+inline LadderQueueMove LadderQueueLanding(Mesh& mesh, const float* feet, const float* wanted, float* step)
+{
+	// RayClear starts at the snapped feet. In queue14 the first 34 cm were
+	// outside the mesh. Resolve that gap even when the slot itself is invalid:
+	// waiting for the queue on the lip left #14 exposed to passing actors.
+	if (std::fabs(feet[2]-wanted[2])>.5f ||
+		!mesh.Project(feet,step,.5f,.4f,.4f) || std::fabs(step[2]-feet[2])>.4f)
+		return LadderQueueMove::Wait;
+	const float gap=std::hypot(step[0]-feet[0],step[1]-feet[1]);
+	if (gap>.5f) return LadderQueueMove::Wait;
+	if (gap>.15f) return mesh.RayClear(feet,step) ? LadderQueueMove::Align : LadderQueueMove::Wait;
+	if (!mesh.Project(wanted,step,.75f,.4f,.4f) ||
+		std::hypot(step[0]-wanted[0],step[1]-wanted[1])>.75f ||
+		std::fabs(step[2]-wanted[2])>.4f || std::fabs(feet[2]-step[2])>.5f ||
+		!mesh.RayClear(feet,step)) return LadderQueueMove::Wait;
+	return LadderQueueMove::Slot;
+}
 inline bool LadderQueueTimedOut(float since, float now, float timeout = 25.f) { return now - since >= timeout; }
 
 // One bot owns a ladder link at a time. While a teammate is climbing `ref` (or waiting closer to its base inside
@@ -88,6 +110,7 @@ struct LadderOutput {
 	bool climbing = false;      // keep forward into the ladder; no sideways steer
 	bool settling = false;      // normal safe movement to the landing floor
 	LadderFail fail = LadderFail::None;
+	float arrive = 0.5f;
 };
 
 struct LadderParams {
@@ -96,8 +119,8 @@ struct LadderParams {
 	float total = 25.f;
 	float topEps = 2.5f;        // native ladderTop band (LADDER_TOP_DISTANCE 2.41 + margin)
 	float exitWait = 2.0f;      // native ladderTop band wait before BlockedTop (exit not started)
-	// DS-124: WaitExit hard failure budget. The observed human same-shaft exit is ~2.0 s and the old 2.0 s window
-	// left no headroom for the 10 Hz brain / graph handoff. This is a FAILURE bound only (never success/detach).
+	// DS-124: failure bounds only. A long-shaft crossing still making
+	// physical progress at the landing gets at most one extra second.
 	float exitBudget = 3.0f;
 	float settleTime = 4.0f;
 	float floorDz = 1.0f;
@@ -114,14 +137,14 @@ public:
 	{
 		m_phase = LadderPhase::Idle; m_fail = LadderFail::None;
 		m_start = m_phaseAt = 0.f; m_a = m_b = m_bottom = m_top = m_into = LVec();
-		m_rejectNative = false; m_nativeValid=false; m_atTopSince = -1.f;
+		m_rejectNative = false; m_nativeValid=false; m_closingGrab=false; m_atTopSince = -1.f;
 	}
 	void Start(float now, const LVec& a, const LVec& b)
 	{
 		m_a = a; m_b = b; m_bottom = a; m_top = b;
 		m_into = Horiz(b.x - a.x, b.y - a.y);
 		m_start = m_phaseAt = now; m_phase = LadderPhase::Approach;
-		m_fail = LadderFail::None; m_rejectNative = false; m_nativeValid=false; m_atTopSince = -1.f;
+		m_fail = LadderFail::None; m_rejectNative = false; m_nativeValid=false; m_closingGrab=false; m_atTopSince = -1.f;
 	}
 	// Called only before the grab. Returns false when the native ladder frame is not the requested UP edge.
 	bool SetNative(const LVec& bottom, const LVec& top, const LVec& orientation)
@@ -143,6 +166,20 @@ public:
 	const LVec& Base() const { return m_a; }
 	const LVec& Top() const { return m_b; }
 	const LVec& Into() const { return m_into; }
+
+	// The approach stops within 0.5 m of the base. From the far side,
+	// looking back at that point can face away from the ladder indefinitely.
+	// Try the baked climb direction only after the normal look failed.
+	LVec GrabLook(const LVec& feet, float now) const
+	{
+		// Momentum can carry the last short step past the base. Reacquire
+		// the material from this new side before the grab deadline expires.
+		const bool crossed = m_closingGrab && ForwardGap(feet) < -.05f;
+		if (!crossed && m_phase == LadderPhase::Grab && !m_nativeValid && now - m_phaseAt >= 1.f &&
+		    Dist2D(feet, m_a) <= 0.5f && Dist2D(m_a, m_b) >= 0.5f)
+			return {feet.x + m_into.x * 1.5f, feet.y + m_into.y * 1.5f, feet.z + 1.5f};
+		return {m_a.x, m_a.y, m_a.z + 1.2f};
+	}
 
 	LadderOutput Update(const LadderInput& in)
 	{
@@ -175,6 +212,15 @@ private:
 		case LadderPhase::Grab:
 			o.moveTo = m_a;
 			o.grab = in.canGrab && m_nativeValid;
+			// After both look attempts, let grounded bots close the last half metre
+			// from the approach side. Never step past the base or force attachment.
+			if (!m_nativeValid && !in.onLadder && in.grounded && in.now-m_phaseAt >= 2.f &&
+			    Dist2D(in.feet,m_a) <= .5f && Dist2D(m_a,m_b) >= .5f &&
+			    ForwardGap(in.feet) > 0.f)
+			{
+				m_closingGrab = true;
+				o.arrive = .15f;
+			}
 			if (in.onLadder && !m_nativeValid) return Fail(o,LadderFail::WrongLadder);
 			if (in.onLadder) Enter(LadderPhase::Climb, in.now);
 			else if (m_rejectNative) return Fail(o, LadderFail::WrongLadder);
@@ -184,7 +230,12 @@ private:
 			o.climbing = true;
 			// Keep the real forward climb while attached; never steer sideways or inject z.
 			o.moveTo = LVec{ in.feet.x + m_into.x * 2.f, in.feet.y + m_into.y * 2.f, in.feet.z };
-			if (in.exiting) Enter(LadderPhase::WaitExit, in.now);
+			if (in.exiting)
+			{
+				m_exitGap = Dist2D(in.feet,m_b);
+				m_exitAdvance = -1.f;
+				Enter(LadderPhase::WaitExit, in.now);
+			}
 			else if (!in.onLadder)
 			{
 				// A native detach below the top band is a lost climb, never success.
@@ -204,8 +255,24 @@ private:
 			// Native root motion owns the exit; stop bot steering and wait for the native completion.
 			o.moveTo = in.feet;
 			if (!in.onLadder && !in.exiting) Enter(LadderPhase::Settle, in.now);
-			// Failure budget only: success stays the native detach plus the physical/grounded settle below.
-			else if (in.now - m_phaseAt > m_p.exitBudget) return Fail(o, LadderFail::BlockedTop);
+			else
+			{
+				const float gap = Dist2D(in.feet,m_b);
+				const bool crossing = in.onLadder && in.exiting && m_nativeValid &&
+					gap <= m_p.floorDist && std::fabs(in.feet.z-m_b.z) <= .3f &&
+					NativeLadderExitPhysicalReady(in.feet,m_bottom,m_top);
+				// Count only net movement toward this landing, never jitter or
+				// a requested velocity. The hard deadline cannot slide.
+				if (crossing && gap <= m_exitGap-.05f)
+				{
+					m_exitGap = gap;
+					m_exitAdvance = in.now;
+				}
+				const float over = in.now - m_phaseAt - m_p.exitBudget;
+				if (over > 0.f && (!crossing || over > 1.f || m_exitAdvance < 0.f ||
+					in.now - m_exitAdvance > .5f || gap > m_exitGap+.05f))
+					return Fail(o, LadderFail::BlockedTop);
+			}
 			break;
 		case LadderPhase::Settle:
 			if (in.onLadder || in.exiting) return Fail(o,LadderFail::Lost);
@@ -232,6 +299,10 @@ private:
 		const float l = std::sqrt(x * x + y * y);
 		return l > 1e-4f ? LVec{ x / l, y / l, 0.f } : LVec{ 0.f, 1.f, 0.f };
 	}
+	float ForwardGap(const LVec& feet) const
+	{
+		return (m_a.x-feet.x)*m_into.x + (m_a.y-feet.y)*m_into.y;
+	}
 	static float Dist2D(const LVec& a, const LVec& b)
 	{
 		const float dx = a.x - b.x, dy = a.y - b.y;
@@ -250,7 +321,9 @@ private:
 	LadderFail m_fail = LadderFail::None;
 	LVec m_a, m_b, m_bottom, m_top, m_into;
 	float m_start = 0.f, m_phaseAt = 0.f, m_atTopSince = -1.f;
+	float m_exitGap = 0.f, m_exitAdvance = -1.f;
 	bool m_rejectNative = false;
+	bool m_closingGrab = false;
 	bool m_nativeValid=false;
 };
 

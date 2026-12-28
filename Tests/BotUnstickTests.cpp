@@ -12,6 +12,48 @@ static UnstickSteps Legacy() { UnstickSteps s; s.sprintTime = s.jumpTime = s.str
 
 int main()
 {
+	{
+		UnstickSteps st;
+		UnstickInput in;
+		in.stuck=true; in.canJump=false; in.canStrength=false; in.transition=73;
+		st.Update(598.5f,in); st.Update(600.f,in);
+		st.Reset(); // respawn keeps the same clock
+		assert(st.Closed(73,600.1f) && !st.Closed(73,631.f));
+		st.ResetClock(); // restart at zero
+		assert(!st.Closed(73,1.f));
+	}
+	{
+		TrafficRetry r;
+		assert(!r.Consume(1,1,false,0,0));
+		r.Arm(1,1,false);
+		assert(r.Consume(3.1f,1,false,0,4));
+		assert(!r.Consume(3.2f,1,false,0,4));
+		r.Arm(1,1,false); assert(!r.Consume(3,2,false,0,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,true,0,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,false,17,0));
+		r.Arm(1,1,false); assert(!r.Consume(3,1,false,0,145));
+		r.Arm(1,1,false); assert(!r.Consume(7,1,false,0,0));
+		r.Arm(1,1,false); assert(r.Consume(6.1f,1,false,16,144));
+	}
+	// f541fdaf #9, order 654: keep the successful retry cost for one
+	// nearby refresh, then restore traffic even after another success.
+	{
+		TrafficRetry r;
+		r.Arm(598.38f,1,false);
+		assert(r.Consume(600.40f,1,false,0,49));
+		r.Succeeded(600.40f);
+		assert(r.Consume(605.51f,1,false,0,74,true));
+		r.Succeeded(605.51f);
+		assert(!r.Consume(610.60f,1,false,0,74,true));
+		r.Arm(620,1,false);
+		assert(r.Consume(622,1,false,0,49));
+		r.Succeeded(622);
+		assert(!r.Consume(627,2,false,0,74,true));
+		r.Arm(630,1,false);
+		assert(r.Consume(632,1,false,0,49));
+		r.Succeeded(632);
+		assert(!r.Consume(633,1,false,0,74)); // reset, not a refresh
+	}
 	// --- remaining path: same sum as the old inline wb_bot_path_progress code (row 20 keeps the weapon goal) ---
 	std::vector<V> path{{0, 0, 0}, {10, 0, 0}, {10, 10, 0}};
 	V feet{0, -3, 0};
@@ -112,7 +154,8 @@ int main()
 		assert(st.Update(20.f, in) == UnstickStep::Wait);        // row 15: two failed back-offs -> wait aside
 		assert(st.Update(24.9f, in) == UnstickStep::Wait);
 		assert(st.Update(25.f, in) == UnstickStep::None);
-		assert(st.Closed(42, 1000.f));                          // strength-closed stays closed
+		st.ResetClock();
+		assert(st.StrengthUsed(42) && st.Closed(42, 1000.f));                          // strength-closed stays closed
 	}
 	{   // row 12: ceiling and no energy -> straight to back off, without repeats
 		UnstickSteps st = Legacy(); UnstickInput in; in.stuck = true; in.canJump = false; in.canStrength = false; in.transition = 7;
@@ -192,6 +235,8 @@ int main()
 		auto up = [&](float deg) { return ClimbCostMultiplier(0, 0, 0, h, 0, h * std::tan(deg / 57.29578f)); };
 		assert(Near(up(30.f), 1.f) && Near(up(38.f), 1.f) && Near(up(45.f), 3.f, 0.01f) && up(41.f) > 1.5f && up(41.f) < 2.f);
 		assert(Near(up(60.f), 5.f));
+		assert(Near(up(37.99f),1.f) && up(38.01f)>1.f);
+		assert(ClimbCostMultiplier(0,0,0,1,0,.7f,30.f)>1.f);
 		assert(Near(ClimbCostMultiplier(h, 0, h, 0, 0, 0), 1.f));                  // same slope downhill: base cost
 		assert(Near(ClimbCostMultiplier(0, 0, 0, 0, 0, 0), 1.f));
 	}

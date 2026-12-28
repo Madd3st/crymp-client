@@ -5,6 +5,7 @@ not prove engine pickup or firing. --expect old requires known late-exhaustion f
 while compiler errors always fail. Intended controls: episode timing, bounded pursuit,
 one fallback attempt per life, throttle, rearm, QA exclusion, and actor isolation.
 """
+from brain_sources import brain_source, local_brain
 from pathlib import Path
 import argparse
 import re
@@ -159,8 +160,8 @@ def main():
     ap.add_argument('--expect',choices=['new','old'],default='new')
     a=ap.parse_args();root=a.repo.resolve();out=(a.out or root/'units/weapon-search-caller').resolve();out.mkdir(parents=True,exist_ok=True)
     if a.revision:
-        source=subprocess.check_output(['git','-C',str(root),'show',a.revision+':Code/CryGame/Bots/BotBrain.cpp']).decode('utf-8-sig')
-    else:source=(root/'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+        source=brain_source(lambda path: subprocess.check_output(['git','-C',str(root),'show',a.revision+':'+path]).decode('utf-8-sig'))
+    else:source=local_brain(root/'Code/CryGame/Bots/BotBrain.cpp')
     resets=re.findall(r'\bm_(?:weaponTarget|fallbackGiven|weaponSearch\w*|nextSearch)\s*=\s*[^;]+;',method(source,'void BotBrain::ResetLife()'))
     assert len(resets)>=4,'Missing actual reset statements'
     cpp=CPP.replace('@ACTUAL@',method(source,'bool BotBrain::UpdateWeaponSeek(')).replace('@RESET@','\n'.join(resets))

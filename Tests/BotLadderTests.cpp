@@ -16,6 +16,15 @@ int main()
 	const LVec a{ 0, 0, 10 }, b{ 1, 0, 20 };
 	const LVec bottom{ 0.2f, 0.1f, 10.4f }, top{ 0.2f, 0.1f, 20.3f }, orientation{ 0, 1, 0 };
 
+	{
+		BotLadder L; L.Start(0,a,b);
+		L.Update(At(0,-.28f,.09f,10));
+		assert(L.Update(At(2.1f,-.28f,.09f,10,false)).arrive==.5f);
+		assert(L.Update(At(2.2f,.28f,.09f,10)).arrive==.5f);
+		assert(L.Update(At(2.3f,-.28f,.09f,10)).arrive<.28f);
+		assert(L.Update(At(3.2f,-.28f,.09f,10)).fail==LadderFail::NoGrab);
+	}
+
 	// 1. Native frame validation: a short/wrong ladder is rejected; the real UP edge is accepted.
 	{
 		BotLadder L; L.Start(0, a, b);
@@ -29,6 +38,44 @@ int main()
 		LadderOutput o = L.Update(At(0, 0, 3, 10)); assert(o.phase == LadderPhase::Approach && o.moveTo.z == 10.f);
 		o = L.Update(At(0.2f, 0, 0.5f, 10)); assert(o.phase == LadderPhase::Grab && !o.grab);
 		o = L.Update(At(3.4f, 0, 0.5f, 10)); assert(o.fail == LadderFail::NoGrab && !L.Active());
+	}
+	// From just beyond a base the old aim points backwards. Reorient once,
+	// with no forced attachment or synthetic success. Rotate the test frame too.
+	for (const LVec& dest : {b, LVec{0, -1, 20}})
+	{
+		BotLadder L; L.Start(0, a, dest);
+		const LVec feet{0.35f*dest.x, 0.35f*dest.y, 10};
+		L.Update(At(0,feet.x,feet.y,feet.z));
+		assert(L.GrabLook(feet,.9f).x==0 && L.GrabLook(feet,.9f).y==0);
+		const LVec aim=L.GrabLook(feet,1.1f);
+		assert((aim.x-feet.x)*dest.x+(aim.y-feet.y)*dest.y>1.f);
+		assert(!L.Update(At(1.1f,feet.x,feet.y,feet.z)).grab);
+		assert(L.Update(At(3.2f,feet.x,feet.y,feet.z)).fail==LadderFail::NoGrab);
+	}
+	{
+		BotLadder L; L.Start(0,a,{0,0,20});
+		L.Update(At(0,.35f,0,10));
+		assert(L.GrabLook({.35f,0,10},2).x==0);
+	}
+	// motion15 #14 crossed the base on the final approach step. The first
+	// retry looked back and got a native grab at the same position.
+	{
+		const LVec base{2116.125f,1880.625f,90.16f}, end{2117.5f,1880.6f,99.76f};
+		const LVec before{2115.915f,1880.697f,90.125f}, past{2116.345f,1880.883f,90.125f};
+		BotLadder L;
+		L.Start(258.82f,base,end);
+		L.Update(At(258.82f,before.x,before.y,before.z));
+		assert(L.GrabLook(before,260.25f).x > before.x);
+		assert(L.Update(At(261.02f,before.x,before.y,before.z)).arrive==.15f);
+		const LVec look=L.GrabLook(past,261.51f);
+		assert(look.x==base.x && look.y==base.y);
+		const auto pending=L.Update(At(261.51f,past.x,past.y,past.z));
+		assert(!pending.grab && pending.phase==LadderPhase::Grab && pending.arrive==.5f);
+		assert(L.Update(At(262.02f,past.x,past.y,past.z)).fail==LadderFail::NoGrab);
+		// Starting beyond the base still tries the baked direction.
+		L.Start(263.f,base,end);
+		L.Update(At(263.f,past.x,past.y,past.z));
+		assert(L.GrabLook(past,265.5f).x > past.x);
 	}
 	// 3. Grab -> Climb; the bot keeps forward into the ladder, no sideways steer, no exit request.
 	{
@@ -58,6 +105,32 @@ int main()
 		assert(o.phase == LadderPhase::Settle && o.settling && o.moveTo.x == b.x);
 		o = L.Update(At(8.4f, 0.5f, 0.1f, 19.5f, true, false, false));
 		assert(o.phase == LadderPhase::Done && !L.Active());
+	}
+	// deckBrake run-03 #12. Still crossing the top at the exit deadline.
+	{
+		const LVec base{2116.125f,1880.625f,90.16f}, landing{2117.5f,1880.6f,99.76f};
+		BotLadder L;
+		auto exitAt = [](float t,float x) { return At(t,x,1880.61f,99.9f,true,true,true); };
+		auto climb = [&] {
+			L.Start(60.93f,base,landing);
+			assert(L.SetNative(base,{base.x,base.y,100.f},orientation));
+			L.Update(At(61.f,base.x,base.y,base.z,true,true));
+			L.Update(At(72.59f,base.x,base.y,97.984f,true,true,true));
+		};
+		climb();
+		L.Update(exitAt(74.98f,2116.71f));
+		L.Update(exitAt(75.24f,2116.979f));
+		assert(L.Update(exitAt(75.71f,2117.038f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(exitAt(76.f,2117.46f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(At(76.2f,2117.49f,1880.61f,99.75f,false)).phase==LadderPhase::Settle);
+		assert(L.Update(At(76.3f,2117.49f,1880.61f,99.75f,true)).phase==LadderPhase::Done);
+		climb();
+		L.Update(exitAt(74.f,2117.038f));
+		assert(L.Update(exitAt(75.71f,2117.039f)).fail==LadderFail::BlockedTop);
+		climb();
+		L.Update(exitAt(75.5f,2117.038f));
+		assert(L.Update(exitAt(76.1f,2117.27f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(exitAt(76.61f,2117.43f)).fail==LadderFail::BlockedTop);
 	}
 	// 6. Blocked top: native exiting never completes -> BlockedTop (no fake ReachedEnd).
 	{

@@ -3,6 +3,7 @@
 Engine boundaries are mocked; movement/clearance/landing decisions are extracted from production.
 This proves refusal contracts and requested displacements, not real engine collision or route success.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -23,7 +24,7 @@ CPP = r'''
 #include <cmath>
 #include <cstdio>
 #include <algorithm>
-#include "@HEADER@"
+#include "CryGame/Bots/BotLadder.h"
 #define WB_LOG(...) ((void)0)
 using std::min; using std::max;
 float fabs_tpl(float v){return std::fabs(v);}
@@ -117,6 +118,16 @@ int main(){
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"position alone never completes");p.m_stats.onGround=.2f;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(landed,"real upper floor plus unchanged physical egress plus grounded");}
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};p.m_stats.onGround=.2f;world.floor=false;CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"stale grounded at missing floor never completes");}
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};p.m_stats.onGround=.2f;p.m_warsBotLadderExitSettling=true;p.ac.mode=0;CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"foreign collider override never completes from stale grounded");}
+ // A slow frame and a fast frame at the same spot must agree about settling.
+ for(float dt : {.016f,.033f,.12f}){
+  reset();CPlayer p;CPlayerMovement m(p);m.m_frameTime=dt;bool landed=true;
+  p.entity.pos={.64f,0,9.67f};m.ProcessWarsBotLadderPhysicsExit(p,landed);
+  check(!landed && !p.WarsBotLadderExitSettling() && m.m_request.type==eCMT_Fly && m.m_request.velocity.x>0,
+        "46 cm left: a short per-frame sweep is not arrival");
+  p.entity.pos={1.08f,0,9.67f};m.ProcessWarsBotLadderPhysicsExit(p,landed);
+  check(!landed && p.WarsBotLadderExitSettling() && m.m_request.type==eCMT_Normal,
+        "2 cm left: let gravity settle, still require real support");
+ }
  std::printf("Actual physics exit caller: failures=%d\n",failures);return failures?1:0;
 }
 '''
@@ -131,8 +142,8 @@ def main():
     move = (root / 'Code/CryGame/Actors/Player/PlayerMovement.cpp').read_text(encoding='utf-8-sig')
     restore = method(player, 'void CPlayer::RestoreWarsBotLadderGraph()')
     assert restore.index('SetWarsBotLadderExitPhysics(false,false)') < restore.index('if (!m_warsBotLadderGraphOverride)')
-    cpp = CPP.replace('@HEADER@', (root / 'Code/CryGame/Bots/BotLadder.h').as_posix())
-    brain = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+    cpp = CPP
+    brain = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
     cpp = cpp.replace('@BIND_TARGET@', method(brain, 'if (m_ladderNativeLocked && in.onLadder)'))
     cpp = cpp.replace('@CLEANUP_PREFIX@', restore[restore.index('{')+1:restore.index('ClearWarsBotLadderExitRetry();')])
     for token, source, signature in [('@SET_TARGET@', player, 'void CPlayer::SetWarsBotLadderExitTarget('),
@@ -148,7 +159,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     unit, exe = out / 'caller.cpp', out / 'caller.exe'
     unit.write_text(cpp, encoding='utf-8')
-    comp = subprocess.run(['cl', '/nologo', '/std:c++17', '/EHsc', str(unit), '/Fo:' + str(out) + '/', '/Fe:' + str(exe)], capture_output=True)
+    comp = subprocess.run(['cl', '/nologo', '/std:c++17', '/EHsc', '/I', str(root / 'Code'), str(unit), '/Fo:' + str(out) + '/', '/Fe:' + str(exe)], capture_output=True)
     (out / 'compile.log').write_bytes(comp.stdout + comp.stderr)
     if comp.returncode:
         print((comp.stdout + comp.stderr).decode(errors='replace'))

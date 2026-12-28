@@ -1,0 +1,261 @@
+#pragma once
+#include "CryGame/Bots/BotNavMeshCore.h"
+#include <array>
+#include <cmath>
+
+namespace WarsBots {
+using RidePoint = std::array<float,3>;
+
+inline float RideDistance(const RidePoint& a, const RidePoint& b)
+{
+    return std::hypot(a[0]-b[0],a[1]-b[1]);
+}
+
+// A ride covers an open section of a longer trip. Never drive a pedestrian
+// path through doors, ladders or jump links. Native movement owns steering.
+struct RidePlan
+{
+    RidePoint board{}, end{};
+    float saving = 0.f;
+    bool boat = false;
+    RidePoint turn{};
+    bool bent=false;
+    RidePoint second{};
+    bool extended=false;
+    float Tail() const
+    {
+        return extended ? RideDistance(turn,second)+RideDistance(second,end) : RideDistance(turn,end);
+    }
+    float Length() const
+    {
+        return bent ? RideDistance(board,turn)+Tail() : RideDistance(board,end);
+    }
+};
+
+inline float RideSaving(float direct, float approach, float driven, float finish, bool boat)
+{
+    const float foot = boat ? 3.5f : 5.f;
+    return direct/foot - (approach/foot + 4.f + driven/(boat ? 11.f : 10.f) + finish/foot);
+}
+
+// Require a continuous drivable strip, a place to board, and a foot or swim
+// route from the drop-off to the actual objective. Probe a few headings only.
+template<class Deep>
+RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoint& origin,
+                  const RidePoint& goal, bool boat, float sea, Deep deep, float forwardX=0.f, float forwardY=0.f)
+{
+    RidePlan best;
+    const float direct=RideDistance(feet,goal), dist=RideDistance(origin,goal);
+    if (direct<90.f || dist<70.f || RideDistance(feet,origin)>36.f) return best;
+    RidePoint base;
+    const float anchor[3]={origin[0],origin[1],boat ? sea : origin[2]};
+    if (!mesh.Project(anchor,base.data(),2.f,2.f,3.f,boat)) return best;
+    if (boat && (!deep(base) || mesh.SolidAbove(base.data()))) return best;
+    if (!boat && base[2]<sea+0.25f) return best;
+    const float approach=RideDistance(feet,base);
+    const auto water=WaterQueryBounds(sea-feet[2]);
+    if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return best;
+    const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
+    float bestScore=0.f;
+    // Evaluate the complete journey, including the distance already driven to a bend.
+    auto scan=[&](RidePoint start,float bearing,float prefix,const RidePoint* first=nullptr)
+    {
+        const float dx=std::cos(bearing), dy=std::sin(bearing);
+        RidePoint last=start;
+        for (float d=5.f; d<=160.f && d<RideDistance(start,goal); d+=5.f)
+        {
+            RidePoint q={start[0]+dx*d,start[1]+dy*d,last[2]}, p;
+            if (!mesh.Project(q.data(),p.data(),0.8f,2.f,2.f,boat) ||
+                !mesh.RayClear(last.data(),p.data()) || RideDistance(q,p)>0.8f) break;
+            if (boat ? (mesh.SolidAbove(p.data()) || !deep(p))
+                     : (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) break;
+            bool wide=true;
+            for (float side : {-1.35f,1.35f})
+            {
+                RidePoint shoulder={p[0]-dy*side,p[1]+dx*side,p[2]}, edge;
+                if (!mesh.Project(shoulder.data(),edge.data(),0.45f,0.8f,0.8f,boat) ||
+                    !mesh.RayClear(p.data(),edge.data()) || (!boat && edge[2]<sea+0.25f)) { wide=false; break; }
+            }
+            if (!wide) break;
+            last=p;
+            const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f)
+                // A short exit leg spends most of its length turning and braking.
+                -(prefix>0.f && d<40.f ? (40.f-d)*0.12f : 0.f);
+            // Account for foot detours beyond the last validated drivable point.
+            const float score=saving-(boat ? 0.f : 0.025f*RideDistance(p,goal));
+            if (saving>3.f && (!best.saving || score>bestScore) && mesh.Reachable(p.data(),goal.data()))
+            {
+                bestScore=score;
+                best={base,p,saving,boat,first ? *first : start,prefix>0.f};
+                if (first) { best.second=start; best.extended=true; }
+            }
+        }
+        return last;
+    };
+    for (float angle : {0.f,0.38f,-0.38f,0.75f,-0.75f})
+    {
+        const float bearing=yaw+angle;
+        if (!boat && (forwardX || forwardY) && std::cos(bearing)*forwardX+std::sin(bearing)*forwardY<0.25f) continue;
+        const RidePoint last=scan(base,bearing,0.f);
+        const float length=RideDistance(base,last);
+        if (boat || length<30.f || RideDistance(last,goal)<35.f) continue;
+        // Start turning before the end of the first clear strip.
+        RidePoint bend={base[0]+(length-10.f)*std::cos(bearing),base[1]+(length-10.f)*std::sin(bearing),last[2]};
+        RidePoint snapped;
+        if (!mesh.Project(bend.data(),snapped.data(),0.8f,4.f,4.f) || snapped[2]<sea+0.25f) continue;
+        for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
+            scan(snapped,bearing+delta,RideDistance(base,snapped));
+        // Long approaches can turn before a narrow end of the strip.
+        if (length>=120.f)
+        {
+            RidePoint early={base[0]+(length-40.f)*std::cos(bearing),
+                             base[1]+(length-40.f)*std::sin(bearing),snapped[2]};
+            RidePoint pivot;
+            if (mesh.Project(early.data(),pivot.data(),0.8f,4.f,4.f) && pivot[2]>=sea+0.25f)
+                for (float delta : {0.42f,-0.42f})
+                    scan(pivot,bearing+delta,RideDistance(base,pivot));
+        }
+    }
+    // Extend only the winning strip, limiting the additional fan to five scans.
+    if (best.bent && RideDistance(best.turn,best.end)>30.f && RideDistance(best.end,goal)>35.f)
+    {
+        const auto initial=best;
+        const float bearing=std::atan2(initial.end[1]-initial.turn[1],initial.end[0]-initial.turn[0]);
+        for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
+            scan(initial.end,bearing+delta,initial.Length(),&initial.turn);
+    }
+    return best;
+}
+
+// Project relative motion into the car's forward and lateral axes.
+inline bool PedestrianConflict(float ahead,float lateral,float height,float speed,
+                               float alongSpeed,float crossSpeed)
+{
+    if (std::fabs(height)>2.5f || ahead<0.f || ahead>5.f+speed*0.7f+speed*speed/9.f) return false;
+    const float closing=speed-alongSpeed;
+    const float eta=closing>0.5f ? (ahead-2.5f)/closing : 0.f;
+    const float look=eta<0.f ? 0.f : eta>1.5f ? 1.5f : eta;
+    return std::fabs(lateral)<1.9f || std::fabs(lateral+look*crossSpeed)<2.f;
+}
+
+struct RideState
+{
+    float yieldSince=0, brakeUntil=0, brakeSpeed=0;
+    bool BrakeForPedestrian(float now,bool danger)
+    {
+        if (danger) brakeUntil=now+0.45f;
+        if (now>=brakeUntil) { yieldSince=brakeSpeed=0; return false; }
+        if (!yieldSince) yieldSince=now;
+        reverseUntil=bypassUntil=0;
+        if (now-yieldSince>6.f) { stopping=true; return false; }
+        progressAt=now;
+        return true;
+    }
+    float boardBest=1e9f, boardProgress=0;
+    const char* ApproachRefusal(float now,float distance)
+    {
+        if (distance+1.f<boardBest) { boardBest=distance; boardProgress=now; }
+        if (!(now-boardProgress<5.f)) return "no_progress";
+        if (!(now-since<20.f)) return "timeout";
+        return nullptr;
+    }
+    unsigned vehicle=0, driver=0;
+    bool passedTurn=false, passedSecond=false;
+    RidePoint bypass{};
+    float bypassUntil=0, reverseUntil=0;
+    bool reversed=false;
+    bool Reverse(float now,float speed,bool clear)
+    {
+        if (stopping || driver || plan.boat || !clear) { reverseUntil=0; return false; }
+        if (!reversed && speed<0.7f && now-progressAt>2.5f && bestDistance>10.f)
+        {
+            reversed=true;
+            reverseUntil=now+2.f;
+            bypassUntil=0;
+            side=side>0 ? -1 : 1;
+            keepSideUntil=reverseUntil+2.f;
+        }
+        return now<reverseUntil;
+    }
+    RidePoint LookAhead(const RidePoint& pos,float speed) const
+    {
+        const auto end=Aim();
+        const auto start=passedSecond ? plan.second : passedTurn ? plan.turn : plan.board;
+        const float length=RideDistance(start,end);
+        if (length<1.f) return end;
+        const float dx=(end[0]-start[0])/length, dy=(end[1]-start[1])/length;
+        const float along=(pos[0]-start[0])*dx+(pos[1]-start[1])*dy;
+        const float lead=9.f+0.6f*speed;
+        const float d=along+lead;
+        if (d>=length || d<0.f) return end;
+        return {start[0]+dx*d,start[1]+dy*d,start[2]+(end[2]-start[2])*d/length};
+    }
+    RidePoint Aim() const
+    {
+        if (plan.bent && !passedTurn) return plan.turn;
+        return plan.extended && !passedSecond ? plan.second : plan.end;
+    }
+    int side=0;
+    float keepSideUntil=0;
+    float Remaining(const RidePoint& pos)
+    {
+        if (plan.bent && !passedTurn)
+        {
+            const float toTurn=RideDistance(pos,plan.turn);
+            if (toTurn>7.f) return toTurn+plan.Tail();
+            passedTurn=true;
+        }
+        if (plan.extended && !passedSecond)
+        {
+            const float d=RideDistance(pos,plan.second);
+            if (d>7.f) return d+RideDistance(plan.second,plan.end);
+            passedSecond=true;
+        }
+        return RideDistance(pos,plan.end);
+    }
+    bool CanMeet(float driverToSeat,float toSeat,float now) const
+    {
+        if (toSeat<=12.f) return true;
+        // Estimate arrival skew at 5 m/s within the driver's 2.5 s wait budget.
+        return !boarded && toSeat<=36.f && toSeat<=driverToSeat+12.5f && now-since<2.5f;
+    }
+    bool CanShare(int order,float now) const
+    {
+        return vehicle && !driver && target==order && !stopping && (!boarded || now-since<2.5f);
+    }
+    int target=0;
+    RidePlan plan;
+    float since=0, progressAt=0, bestDistance=0, nextExit=0;
+    float launchAlignment=1.f;
+    bool launchTurn=false;
+    bool boarded=false, stopping=false, arrived=false, exitRequested=false;
+
+    void Begin(unsigned id, int order, const RidePlan& route, float now)
+    {
+        *this={}; vehicle=id; target=order; plan=route; since=now;
+    }
+    void Board(float now, float remaining, float alignment=1.f)
+    {
+        boarded=true; since=progressAt=now; bestDistance=remaining;
+        launchAlignment=alignment; launchTurn=false;
+    }
+    void Observe(float now, float remaining, bool valid, float alignment=1.f, float speed=0.f)
+    {
+        if (stopping) return;
+        if (remaining+2.f<bestDistance) { bestDistance=remaining; progressAt=now; reversed=false; reverseUntil=0; }
+        // A boat facing across or away from its course first describes an arc.
+        // Only a moving, aligning launch earns extra time. Never refresh the
+        // distance watchdog on heading alone or extend later stalls.
+        if (valid && plan.boat && !driver && progressAt==since && now-since<=6.f &&
+            launchAlignment<0.5f && alignment>0.5f && alignment-launchAlignment>=0.5f && speed>1.f)
+            launchTurn=true;
+        arrived=valid && remaining<=6.f;
+        const bool turning=launchTurn && progressAt==since;
+        stopping=arrived || !valid || now-progressAt>((reversed || turning) ? 10.f : 6.f) || now-since>50.f;
+    }
+    bool CanExit(float now, float speed) const
+    {
+        return stopping && speed<1.5f && now>=nextExit;
+    }
+};
+}

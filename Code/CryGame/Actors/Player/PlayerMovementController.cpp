@@ -15,6 +15,11 @@
 #include "CryGame/GameCVars.h"
 #include "CryGame/NetInputChainDebug.h"
 #include "CryGame/Items/Item.h"
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+#include "CryGame/Bots/BotConfig.h"
+#include "CryGame/Bots/BotLog.h"
+#include "CryGame/Bots/BotWaterPolicy.h"
+#endif
 
 #define ENABLE_NAN_CHECK
 
@@ -845,6 +850,20 @@ bool CPlayerMovementController::UpdateNormal(float frameTime, SActorFrameMovemen
 			}
 
 			float stanceSpeed = m_pPlayer->GetStanceMaxSpeed(m_pPlayer->GetStance());
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+			// A blocked stance transition can leave an actual swimmer in RELAXED
+			// with its default 0.001 cap. Normalize against the requested swim
+			// stance without forcing a capsule change or bypassing speed modifiers.
+			if (stanceSpeed <= 0.001f && m_pPlayer->GetStance() == STANCE_RELAXED &&
+				m_state.HasStance() && m_state.GetStance() == STANCE_SWIM &&
+				m_pPlayer->IsWarsBotActor() && WarsBots::BotConfig::Get().subExit == 1 &&
+				WarsBots::BotWaterAllowedFor(*m_pPlayer) && m_pPlayer->ShouldSwim())
+			{
+				stanceSpeed = m_pPlayer->GetStanceMaxSpeed(STANCE_SWIM);
+				if (WarsBots::BotConfig::Get().physicsDiagnostics == 1 && WarsBots::BotConfig::Get().qaMotion == 6)
+					WB_LOG(1,"[WarsBots] SWIM STANCE actor=%u speed=%.3f cap=%.3f",m_pPlayer->GetEntityId(),desiredSpeed,stanceSpeed);
+			}
+#endif
 			NETINPUT_TRACE(m_pPlayer->GetEntityId(), desiredSpeed);
 			NETINPUT_TRACE(m_pPlayer->GetEntityId(), stanceSpeed);
 			NETINPUT_TRACE(m_pPlayer->GetEntityId(), desiredMovement);

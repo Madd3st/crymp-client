@@ -308,7 +308,9 @@ private:
         std::vector<BoatVec2> out; out.push_back(in.front());
         for (size_t i = 1; i < in.size(); ++i)
         {
-            const BoatVec2& a = out.back(); const BoatVec2& b = in[i];
+            // Appending samples may reallocate out before the next interpolation.
+            const BoatVec2 a = out.back();
+            const BoatVec2& b = in[i];
             const float d = BoatDist(a, b);
             const int n = std::max(1, int(d / step));
             for (int k = 1; k <= n; ++k)

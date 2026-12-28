@@ -10,6 +10,7 @@ class BotLocomotion
 public:
 	void Reset();
 	void Stop(CPlayer& actor);
+	bool ClearSwimLeg(CActor& actor, const float* end) const { return m_movement.ClearSwimLeg(actor,end); }
 	void Observe(CPlayer& actor, BotBlackboard& state, float now);
 	BotJump Obstacle(CPlayer& actor, const Vec3& direction) const;
 	bool Execute(CPlayer& actor, const BotIntent& intent, BotBlackboard& state, float now, float dt);

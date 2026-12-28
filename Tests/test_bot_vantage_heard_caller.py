@@ -11,6 +11,7 @@ in UpdateRoam using the real C++ methods extracted from Code/CryGame/Bots/BotBra
   4. After Vantage finishes or is cancelled (ineligible/expired, travel timeout, or hold end),
      Heard gunshot investigation is available again.
 """
+from brain_sources import brain_source, local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -613,11 +614,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     if args.revision:
-        source = subprocess.check_output(
-            ['git', '-C', str(root), 'show', args.revision + ':Code/CryGame/Bots/BotBrain.cpp']
-        ).decode('utf-8-sig')
+        source = brain_source(lambda path: subprocess.check_output(
+            ['git', '-C', str(root), 'show', args.revision + ':' + path]
+        ).decode('utf-8-sig'))
     else:
-        source = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+        source = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
 
     roam_code = method(source, 'void BotBrain::UpdateRoam(')
     vantage_code = method(source, 'bool BotBrain::UpdateVantage(')

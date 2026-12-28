@@ -1,12 +1,13 @@
 """SPEC-006a step 1 (Codex b2a0a02 p. 5): NAV fallback keeps the original Detour cause next to the sparse-graph one.
 Source wiring guard plus the SteelmillTriage parsers on the new line format. Engine-free; not a game test.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import re
 import sys
 
 root = Path(__file__).resolve().parents[1]
-src = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+src = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
 start = src.index('Vec3 BotBrain::Steer(')
 body = src[start:src.index('if (m_path.empty())', start)]
 

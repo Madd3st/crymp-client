@@ -3,11 +3,12 @@ the start of every decision tick, before any branch that can own the tick and re
 first primary, upgrade), and both readers go through the tested helpers. BotAuditFixesTests.cpp covers the logic.
 Not a game test.
 """
+from brain_sources import local_brain
 from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-brain = (root / 'Code/CryGame/Bots/BotBrain.cpp').read_text(encoding='utf-8-sig')
+brain = local_brain(root / 'Code/CryGame/Bots/BotBrain.cpp')
 code = re.sub(r'//[^\n]*', '', brain)
 checks = []
 def check(name, ok): checks.append((name, bool(ok)))

@@ -14,6 +14,8 @@ struct BotConfig {
  int demoHz=20;
  int trapRecovery=0;
  int physicsDiagnostics=0;
+ int trafficRetry=0;
+ int pathTrace=0;
  int moveTrace=0;
  int spawnExclude195=1;
  int reviveGuard=1;
@@ -55,7 +57,7 @@ struct BotConfig {
  int sniperReach=0;    // DS-046: sniper-mind upgrade searches the roof (32 m vertical box) and only DSG1/Gauss first, default OFF
  int probeRunner=0;    // DS-047: engine adapter for BotProbeRunner.h (wb_probe_load/start/...), default OFF
  int linkFailFast=1;   // DS-048: blocked jump link fails fast + goal does not age while a link runs, default ON (D-036)
- int psHold=0;         // SPEC-005b/D-059: commander defender budget + prototype until TAC (needs psSquads), default OFF
+ int psHold=0;         // SPEC-005b: defender ring positions and contested-zone entry (needs psSquads), default OFF
  int psReachDest=0;    // playtest 09.11: PS zone destination = most interior sample with a navmesh path from both team bases, default OFF
  int psSquads=0;       // SPEC-005 stage 1: team commander (pairs, bunkers/prototype, defender, reachability gate), default OFF
  int ladderBan=0;      // SPEC-009 (owner 11.11): wb_bot_ladder_ban - first ladder failure avoids the link for that bot only (BotLadderBan.h), default OFF
@@ -63,7 +65,9 @@ struct BotConfig {
  int psCapture=0;      // DS-048: PS-1 capture goal (nearest uncaptured point, hold, next), default OFF
  int psBuy=0;         // DS-049: PS-2 revive buy (one primary by style/range, cheap ammo) via server-side Lua, default OFF
  int psDoors=0;       // DS-052/DS-054: PS bots open (never close) a closed door ahead within 5 m via the stock server Door:Open, default OFF
- int psVehicles=0;    // DS-052: PS bots enter a free car driver seat within 10 m and exit after 3 s, default OFF
+ int qaDrive96=0;
+ int qaMotion=0;
+ int psVehicles=0;    // PS car and boat travel, default OFF
  int psEvents=0;      // DS-052: Lua PS EVENT log lines (capture/purchase/vehicle/hq_hit), default OFF
  int corners=1;        // navmesh corners v2.1: aim outside the turn, pass when reached/crossed, slow into sharp turns (BotCorners.h), default ON (D-016)
  static BotConfig& Get(){static BotConfig config;return config;}

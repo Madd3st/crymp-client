@@ -1,6 +1,7 @@
 #include "PortIncludes.h"
 #include "CryGame/Bots/BotLog.h"
 #include "CryGame/Bots/BotCombat.h"
+#include "CryGame/Bots/BotPsHold.h"
 #include "CryGame/Bots/BotAuditFixes.h"
 #include "CryGame/Bots/BotWeapons.h"
 #include "CryGame/Bots/BotFireControl.h"
@@ -16,6 +17,7 @@
 #include "CryCommon/CryAction/IActorSystem.h"
 #include "CryCommon/CryAction/IItemSystem.h"
 #include "CryCommon/CryAction/IWeapon.h"
+#include "CryGame/Items/Weapons/Weapon.h"
 #include "CryCommon/CryAction/IMovementController.h"
 #include "CryCommon/CryAction/IVehicleSystem.h"
 #include "CryGame/GameRules.h"
@@ -37,7 +39,7 @@ bool Enemy(IActor* target, CActor& self)
 unsigned BotCombat::TakeRayCount() { const unsigned n = g_rayCount; g_rayCount = 0; return n; }
 unsigned BotCombat::TakeScanCount() { const unsigned n = g_scanCount; g_scanCount = 0; return n; }
 
-void BotCombat::Reset() { StopFire(); m_nextAimChoice=0; m_preferHead=false; m_avoid=0; m_avoidUntil=0; m_lastBurstRequest=-100.0f; m_retaliator=0; m_retaliatorUntil=m_selectedAt=m_nextScan=0; m_visibleEnemies=0; m_shotBlocked = false; m_target = 0; m_visible = false; m_sampleTime = m_nextDiagnostic = 0; m_lastPosition.zero(); m_lastAim.zero(); m_lastSeen = 0; m_nextBurst = 0; m_heardAt = 0; m_heardPos.zero(); m_perception.Reset(); m_dmgTarget = 0; m_dmgDealt = m_dmgLastHp = 0; m_dmgAt = m_finishStart = -100.0f; m_friendlyUntil = -100.0f; }
+void BotCombat::Reset() { StopFire(); m_nextAimChoice=0; m_preferHead=false; m_avoid=0; m_avoidUntil=0; m_lastBurstRequest=-100.0f; m_retaliator=m_hitCue=0; m_retaliatorUntil=m_selectedAt=m_nextScan=0; m_visibleEnemies=0; m_shotBlocked = false; m_target = 0; m_visible = false; m_sampleTime = m_nextDiagnostic = 0; m_lastPosition.zero(); m_lastAim.zero(); m_lastSeen = 0; m_nextBurst = 0; m_heardAt = 0; m_heardPos.zero(); m_perception.Reset(); m_dmgTarget = 0; m_dmgDealt = m_dmgLastHp = 0; m_dmgAt = m_finishStart = -100.0f; m_friendlyUntil = -100.0f; }
 
 void BotCombat::StopFire()
 {
@@ -174,15 +176,13 @@ bool BotCombat::CanSee(CActor& actor, IActor& target)
 	EntityId obstruction = 0;
 	return Sight(actor, target, obstruction);
 	}
-bool BotCombat::Observe(CActor& actor, IActor& target, float now, bool verbose)
+bool BotCombat::Observe(CActor& actor, IActor& target, float now, bool verbose, Observation sample)
 {
-	EntityId obstruction = 0;
+	EntityId obstruction = sample.obstruction;
 	m_sampleTime = now;
 	const bool wasVisible=m_visible;
-	// Chest first; if only the head shows over cover, aim there (what a player does).
-	const bool chest = gEnv->pPhysicalWorld && ClearRay(actor, target, Eyes(actor), AimPoint(target), obstruction);
-	const bool head = !chest && gEnv->pPhysicalWorld && ClearRay(actor, target, Eyes(actor), Eyes(target), obstruction);
-	m_visible = chest || head;
+	const bool chest=sample.chest;
+	m_visible = sample.visible;
 	if (m_visible)
 	{
 		// A meaningful visual loss needs a fresh reaction, but brief cover flicker can be
@@ -210,7 +210,7 @@ bool BotCombat::Observe(CActor& actor, IActor& target, float now, bool verbose)
         const bool preferredHeadClear=m_preferHead && ClearRay(actor,target,Eyes(actor),headPoint,obstruction);
         m_lastAim=preferredHeadClear?headPoint:(chest?AimPoint(target):Eyes(target));
 	}
-	else if (verbose && now >= m_nextDiagnostic)
+	else if (verbose && obstruction && now >= m_nextDiagnostic)
 	{
 		const Vec3 from = Eyes(actor), to = AimPoint(target);
 		WB_LOG(2, "[WarsBots] LOS blocked target=%u obstruction=%u eyes=(%.2f,%.2f,%.2f) chest=(%.2f,%.2f,%.2f) sample=%.2f.",
@@ -220,15 +220,74 @@ bool BotCombat::Observe(CActor& actor, IActor& target, float now, bool verbose)
 	return m_visible;
 }
 
-IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
+IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contested)
 {
 	auto* actors = g_pGame->GetIGameFramework()->GetIActorSystem();
 	IActor* old = actors->GetActor(m_target);
 	const Vec3 origin=actor.GetEntity()->GetWorldPos();
 	const bool oldValid = Enemy(old, actor);
 	const float sight2=m_profile.sightRange*m_profile.sightRange; // 80 m unless wb_bot_difficulty
+	SMovementState movement;
+	actor.GetMovementController()->GetMovementState(movement);
+	const bool perception=BotConfig::Get().botPerception==1;
+	const Vec3 eye=Eyes(actor);
+	if (perception)
+	{
+		ObserverState o; o.now=now;
+		const Vec3 fwd=movement.eyeDirection.GetNormalizedSafe(actor.GetEntity()->GetWorldRotation().GetColumn1());
+		o.eye=PVec{eye.x,eye.y,eye.z}; o.forward=PVec{fwd.x,fwd.y,fwd.z};
+		m_perception.BeginTick(o);
+	}
+	float heardDistance=1e9f;
+	// Collect once per candidate. Neither target lock nor finish grants a fresh visual sample.
+	auto sense=[&](IActor& candidate, float distance) {
+		Observation sample;
+		const Vec3 chest=AimPoint(candidate);
+		sample.chest=gEnv->pPhysicalWorld && ClearRay(actor,candidate,eye,chest,sample.obstruction);
+		sample.visible=sample.chest || (gEnv->pPhysicalWorld && ClearRay(actor,candidate,eye,Eyes(candidate),sample.obstruction));
+		if (!perception) return sample;
+		TargetCue cue; cue.id=int(candidate.GetEntityId());
+		cue.pos=PVec{chest.x,chest.y,chest.z};
+		cue.losClear=sample.visible;
+		CPlayer* player=CPlayer::FromIActor(&candidate);
+		CNanoSuit* suit=player ? player->GetNanoSuit() : nullptr;
+		cue.cloaked=suit && suit->IsActive() && suit->GetMode()==NANOMODE_CLOAK;
+		if (IPhysicalEntity* phys=candidate.GetEntity()->GetPhysics())
+		{
+			pe_status_dynamics dyn;
+			if (phys->GetStatus(&dyn))
+			{
+				cue.speed=Vec3(dyn.v.x,dyn.v.y,0).GetLength();
+				cue.sprintSpeedMode=suit && suit->IsActive() && suit->GetMode()==NANOMODE_SPEED && cue.speed>6.0f;
+			}
+		}
+		IItem* theirs=candidate.GetCurrentItem();
+		IWeapon* weapon=theirs ? theirs->GetIWeapon() : nullptr;
+		IFireMode* fire=weapon ? weapon->GetFireMode(weapon->GetCurrentFireMode()) : nullptr;
+		if (fire && fire->IsFiring())
+		{
+			cue.sinceShot=0.f;
+			cue.silenced=static_cast<CWeapon*>(weapon)->IsSilencerAttached();
+		}
+		// Retaliation affects target priority for 3 s. Only a fresh hit is a sensory cue.
+		cue.damagedMe=candidate.GetEntityId()==m_hitCue && now<m_hitCueUntil;
+		const TargetPercept seen=m_perception.Observe(cue);
+		sample.visible=seen.visible;
+		if (seen.heard && !seen.visible && distance<heardDistance)
+		{
+			heardDistance=distance;
+			const Vec3 p=candidate.GetEntity()->GetWorldPos();
+			m_heardPos=Vec3(4.f*roundf(p.x/4.f),4.f*roundf(p.y/4.f),p.z);
+			m_heardAt=now;
+		}
+		return sample;
+	};
+	Observation current;
 	if (oldValid && (old->GetEntity()->GetWorldPos()-origin).GetLengthSquared()<sight2)
-		Observe(actor,*old,now,verbose);
+	{
+		current=sense(*old,(old->GetEntity()->GetWorldPos()-origin).GetLength());
+		Observe(actor,*old,now,verbose,current);
+	}
 	else m_visible=false;
 	// wb_bot_finish: health drop of the target seen while this bot was firing at it = own damage (a player sees the hits)
 	if (oldValid && m_visible)
@@ -242,30 +301,20 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
 		}
 		m_dmgLastHp=hp;
 	}
-	const bool remembered=oldValid && now-m_lastSeen<=3.0f && (m_lastPosition-origin).GetLengthSquared()<sight2;
+	const float lastDistance2=(m_lastPosition-origin).GetLengthSquared();
+	const bool remembered=oldValid && lastDistance2<sight2 && SearchLastContact(contested,now-m_lastSeen,lastDistance2);
 	// Same scan cadence/range and LOS rules at every skill. Hidden targets only use cached memory.
-	if (remembered && now<m_nextScan) return old;
+	if (remembered && now<m_nextScan && (!m_hitCue || m_hitCue==m_target)) { m_hitCue=0; return old; }
 	m_nextScan=now+0.6f;
 	++g_scanCount;
 	IItem* held=actor.GetCurrentItem();
 	IWeapon* weapon=BotWeapons::Current(actor);
 	const bool hasAmmo=weapon && BotWeapons::HasAmmunition(actor,*weapon);
 	const float desired=m_profile.WeaponRange(held?held->GetEntity()->GetClass()->GetName():nullptr,actor.GetEntityId());
-	SMovementState movement;
-	actor.GetMovementController()->GetMovementState(movement);
 	IActor* best=nullptr;
+	Observation selected;
 	float bestScore=-1e9f, oldScore=-1e9f;
 	m_visibleEnemies=0;
-	// C-037: a new target must be noticed (view cone + time to notice + cloak); the LOS ray alone is not enough.
-	const bool perception=BotConfig::Get().botPerception==1;
-	if (perception)
-	{
-		ObserverState o; o.now=now;
-		const Vec3 eye=Eyes(actor), fwd=movement.eyeDirection.GetNormalizedSafe(actor.GetEntity()->GetWorldRotation().GetColumn1());
-		o.eye=PVec{eye.x,eye.y,eye.z}; o.forward=PVec{fwd.x,fwd.y,fwd.z};
-		m_perception.BeginTick(o);
-	}
-	float heardDistance=1e9f; // closest heard-but-unseen enemy this scan
 	IActorIteratorPtr iterator=actors->CreateActorIterator();
 	while (IActor* candidate=iterator->Next())
 	{
@@ -273,35 +322,9 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
 		const Vec3 delta=candidate->GetEntity()->GetWorldPos()-origin;
 		const float distance=delta.GetLength();
 		if (!(distance<m_profile.sightRange)) continue; // Also reject non-finite candidate positions.
+		const Observation sample=candidate==old ? current : sense(*candidate,distance);
+		if (!sample.visible) continue;
 		EntityId obstruction=0;
-		// Unlike Observe, this does not overwrite selected-target memory while scanning.
-		const bool los=Sight(actor,*candidate,obstruction);
-		if (perception)
-		{
-			TargetCue cue; cue.id=int(candidate->GetEntityId());
-			const Vec3 chest=AimPoint(*candidate); cue.pos=PVec{chest.x,chest.y,chest.z};
-			cue.losClear=los;
-			CPlayer* player=CPlayer::FromIActor(candidate);
-			CNanoSuit* suit=player ? player->GetNanoSuit() : nullptr;
-			cue.cloaked=suit && suit->IsActive() && suit->GetMode()==NANOMODE_CLOAK;
-			// O-026 P1: Speed-mode sprint is loud (footsteps 12 m) and shows through cloak; was never set
-			if (IPhysicalEntity* phys=candidate->GetEntity()->GetPhysics())
-			{
-				pe_status_dynamics dyn;
-				if (phys->GetStatus(&dyn)) { cue.speed=Vec3(dyn.v.x,dyn.v.y,0).GetLength(); cue.sprintSpeedMode=suit && suit->IsActive() && suit->GetMode()==NANOMODE_SPEED && cue.speed>6.0f; }
-			}
-			IItem* theirs=candidate->GetCurrentItem();
-			IWeapon* theirWeapon=theirs ? theirs->GetIWeapon() : nullptr;
-			IFireMode* theirMode=theirWeapon ? theirWeapon->GetFireMode(theirWeapon->GetCurrentFireMode()) : nullptr;
-			if (theirMode && theirMode->IsFiring()) cue.sinceShot=0.f; // muzzle flash / gunshot reveals
-			cue.damagedMe=candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil;
-			const TargetPercept seen=m_perception.Observe(cue);
-			const bool tracked=candidate==old && m_visible; // an acquired, still visible target is kept by LOS
-			if (seen.heard && !seen.visible && distance<heardDistance)
-			{ heardDistance=distance; m_heardPos=candidate->GetEntity()->GetWorldPos(); m_heardAt=now; }
-			if (!seen.visible && !tracked) continue;
-		}
-		else if (!los) continue;
 		++m_visibleEnemies;
 		const bool muzzle=movement.weaponPosition.IsValid() &&
 			(ClearRay(actor,*candidate,movement.weaponPosition,AimPoint(*candidate),obstruction) ||
@@ -312,8 +335,9 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
 			candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil,float(actor.GetHealth()),hasAmmo);
 		if (candidate==old) oldScore=score;
 		if (score>bestScore || (score==bestScore && best && candidate->GetEntityId()<best->GetEntityId()))
-		{ best=candidate; bestScore=score; }
+		{ best=candidate; bestScore=score; selected=sample; }
 	}
+	m_hitCue=0;
 	if (remembered && m_visible && best && best!=old &&
 		!m_profile.CanSwitchTarget(now-m_selectedAt,oldScore,bestScore)) best=old;
 	if (BotConfig::Get().finish==1 && remembered && best && best!=old)
@@ -340,7 +364,7 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose)
 		WB_LOG(2,"[WarsBots] Bot %u acquired enemy id=%u name=%s kind=%s.",actor.GetEntityId(),m_target,
 			best->GetEntity()->GetName(),BotTargeting::Name(BotTargeting::Kind(best)));
 	}
-	Observe(actor,*best,now,false);
+	if (best!=old) Observe(actor,*best,now,false,selected);
 	return best;
 }
 
@@ -369,7 +393,8 @@ bool BotCombat::FriendlyHold(CActor& actor, IActor& target, IWeapon& weapon, con
 bool BotCombat::Attack(CActor& actor, IActor& target, float now, bool verbose)
 {
 	IWeapon* weapon = BotWeapons::Current(actor);
-	if (!weapon || !Enemy(&target, actor) || !CanSee(actor, target)) { StopFire(); return false; }
+	if (!weapon || !m_visible || target.GetEntityId()!=m_target || !Enemy(&target, actor) || !CanSee(actor, target))
+	{ StopFire(); return false; }
 	// Detection can use eyes; shooting must also have a clear muzzle-to-chest ray.
 	SMovementState muzzleState;
 	actor.GetMovementController()->GetMovementState(muzzleState);

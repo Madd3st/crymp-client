@@ -1,4 +1,5 @@
 """Compile and execute REAL small Brain methods in a mocked world, not copied decision logic."""
+from brain_sources import local_brain
 from pathlib import Path
 import argparse
 import subprocess
@@ -9,7 +10,7 @@ def main():
     ap.add_argument('--source-file', type=Path, default=ROOT/'Code/CryGame/Bots/BotBrain.cpp')
     ap.add_argument('--out', type=Path, default=ROOT/'units/weapon-goal-caller')
     args = ap.parse_args()
-    source = args.source_file.read_text(encoding='utf-8-sig')
+    source = local_brain(args.source_file)
     out = args.out.resolve()
     out.relative_to(ROOT)  # Never write generated files outside the explicit repository workspace.
     out.mkdir(parents=True, exist_ok=True)

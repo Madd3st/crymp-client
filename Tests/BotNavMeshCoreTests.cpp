@@ -147,7 +147,11 @@ int main(int argc, char** argv)
 		}
 		const int walkParts = L.Components();
 		std::vector<float> p2; std::vector<NavPathLink> links;
-		assert(L.FindPathLinks(s289, s176, p2, links, &why) && links.empty());    // walk only: no links on the path
+		int nodes=-1;
+		assert(L.FindPathLinks(s289, s176, p2, links, &why, nullptr, &nodes) && links.empty());
+		assert(nodes>0);
+		L.FindPathLinks(s289, s289, p2, links, &why, nullptr, &nodes);
+		assert(nodes==0);    // walk only: no links on the path
 		L.SetLinkMask(NavLinkFlag(NavLinkDrop) | NavLinkFlag(NavLinkJump) | NavLinkFlag(NavLinkStrength));
 		assert(L.Components() < walkParts);                                       // links join parts
 		// every spawn-to-spawn path that uses links reports them on consecutive corners
@@ -347,6 +351,24 @@ int main(int argc, char** argv)
 			2216.32f, 1334.99f, 124.51f, 1794.54f, 1690.64f, 101.53f};
 		const int pointCount = 5;
 		const float bay[3] = {2116.1f, 1880.6f, 90.25f}, top[3] = {2117.50f, 1880.60f, 99.77f};
+		// ridesrepeatc9 #14. The old 5.5 m wait order at line 5487
+		// pointed 57 cm out of bounds just before the actor dropped.
+		const float waiting[3]={2119.76f,1881.04f,90.125f}, rawSlot[3]={2121.59f,1881.27f,90.16f};
+		const float fallen[3]={2116.25f,1882.14f,89.575f};
+		float onDeck[3];
+		assert(LadderQueueLanding(S,waiting,rawSlot,onDeck)==LadderQueueMove::Align);
+		assert(std::fabs(onDeck[1]-1880.70f)<.02f && std::fabs(onDeck[0]-waiting[0])<.02f);
+		const float centered[3]={2119.76f,1880.74f,90.125f};
+		assert(LadderQueueLanding(S,centered,rawSlot,onDeck)==LadderQueueMove::Slot);
+		assert(std::fabs(onDeck[1]-1880.70f)<.02f && std::fabs(onDeck[0]-rawSlot[0])<.02f);
+		assert(LadderQueueLanding(S,fallen,rawSlot,onDeck)==LadderQueueMove::Wait);
+		// boardC0 726-1369: rejected slot, standing 33 cm outside the mesh.
+		const float edge[3]={2115.418f,1881.034f,90.125f}, invalid[3]={2113.84f,1881.63f,90.16f};
+		const float aligned[3]={2115.418f,1880.70f,90.125f};
+		assert(LadderQueueLanding(S,edge,invalid,onDeck)==LadderQueueMove::Align);
+		assert(std::fabs(onDeck[0]-aligned[0])<.02f && std::fabs(onDeck[1]-aligned[1])<.02f);
+		assert(LadderQueueLanding(S,aligned,invalid,onDeck)==LadderQueueMove::Wait);
+		assert(LadderQueueLanding(S,fallen,invalid,onDeck)==LadderQueueMove::Wait);
 		std::vector<float> p; std::vector<NavPathLink> links; const char* why = nullptr;
 		assert(S.FindPathLinks(bay, top, p, links, &why));
 		unsigned long long ladder = 0;

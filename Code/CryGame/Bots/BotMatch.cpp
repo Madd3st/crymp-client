@@ -65,10 +65,14 @@ bool BotMatch::Register(CGameRules& rules, IActor& actor)
         }
         // C-117: hooks were fetched only for the first bot; the second Register used an empty table and crashed.
         if (!hooks.GetPtr() && (!gEnv->pScriptSystem->GetGlobalValue("WarsBotsPS",hooks) || !hooks.GetPtr())) return false;
-        // PS-0 #3: create the PS player entry (PP/CP/score/revive) for the channel-0 actor.
-        if (!Script::CallMethod(hooks.GetPtr(),"Register",ScriptHandle(actor.GetEntityId()),rules.GetTeam(actor.GetEntityId()))) return false;   // C-117: team is a number in Lua
-        WB_LOG(1, "[WarsBots] PS participant registered EntityId=%u team=%d channelId=0 nativeIsPlayer=0 matchCount=%d.",
-            actor.GetEntityId(),rules.GetTeam(actor.GetEntityId()),rules.GetMatchParticipantCount(true));
+        // CallMethod discards Lua's result. Require both a successful call and explicit acceptance.
+        auto* script=gEnv->pScriptSystem;
+        if (!script->BeginCall(hooks.GetPtr(),"Register")) return false;
+        script->PushFuncParam(hooks.GetPtr());
+        script->PushFuncParam(ScriptHandle(actor.GetEntityId()));
+        script->PushFuncParam(rules.GetTeam(actor.GetEntityId()));
+        bool accepted=false;
+        if (!script->EndCall(accepted) || !accepted) return false;
     }
     else
     {
@@ -82,12 +86,16 @@ bool BotMatch::Register(CGameRules& rules, IActor& actor)
             rulesTable->GetValue("warsBotsIAAttached",attached);
             if (!attached) return false;
         }
+        // PS resets the score in Lua before publishing its participant flags.
+        if (!Script::CallMethod(rulesTable,"ResetScore",ScriptHandle(actor.GetEntityId()))) return false;
+    }
+    actorTable->SetValue("warsBotParticipant",true);
+    if (ps)
+        WB_LOG(1, "[WarsBots] PS participant registered EntityId=%u team=%d channelId=0 nativeIsPlayer=0 matchCount=%d.",
+            actor.GetEntityId(),rules.GetTeam(actor.GetEntityId()),rules.GetMatchParticipantCount(true));
+    else
         WB_LOG(1, "[WarsBots] IA participant registered EntityId=%u channelId=0 nativeIsPlayer=0 matchCount=%d.",
             actor.GetEntityId(),rules.GetMatchParticipantCount(true));
-    }
-    // Reset first: a failed call must not leave a half-registered participant flag.
-    if (!Script::CallMethod(rulesTable,"ResetScore",ScriptHandle(actor.GetEntityId()))) return false;
-    actorTable->SetValue("warsBotParticipant",true);
     // Ping is a display field, not evidence of a connection.
     int pingKey=0;
     if (rulesTable->GetValue("SCORE_PING_KEY",pingKey)) rules.SetSynchedEntityValue(actor.GetEntityId(),TSynchedKey(pingKey),0);
@@ -114,6 +122,12 @@ void BotMatch::Unregister(EntityId id)
     if (!rules || !IsBotMode(*rules)) return;
     IScriptTable* table=rules->GetEntity()->GetScriptTable();
     if (!table) return;
+    // ENTITY_EVENT_DONE can also arrive after the entity has disappeared.
+    if (gEnv->pEntitySystem->GetEntity(id) && !g_pGame->GetBotManager().Owns(id)) return;
+    bool attached=false;
+    if (table->GetValue("warsBotsPSAttached",attached) && attached &&
+        !Script::CallMethod(table,"WarsBotsUnregister",ScriptHandle(id)))
+        WB_LOG(0,"[WarsBots] PS unregister failed EntityId=%u.",id);
     for (const char* name : {"SCORE_KILLS_KEY","SCORE_DEATHS_KEY","SCORE_HEADSHOTS_KEY","SCORE_PING_KEY"})
     {
         int key=0;
@@ -121,7 +135,7 @@ void BotMatch::Unregister(EntityId id)
     }
     if (IEntity* entity=gEnv->pEntitySystem->GetEntity(id))
         if (IScriptTable* actorTable=entity->GetScriptTable()) actorTable->SetToNull("warsBotParticipant");
-    WB_LOG(0, "[WarsBots] IA participant removed EntityId=%u (scores cleared, no channel removed).",id);
+    WB_LOG(0, "[WarsBots] Match participant removed EntityId=%u (scores cleared, no channel removed).",id);
 }
 void BotMatch::LogScores(EntityId target, EntityId shooter)
 {
