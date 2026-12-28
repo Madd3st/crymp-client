@@ -60,7 +60,7 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
 	// wb_bot_jump_sanity: on a navmesh path the mesh already proved the way (jumps come from baked links); the low
 	// obstacle rays read stair steps as a wall and asked for Strength jumps at every staircase (149 of 364, owner
 	// playtest 25.10). Trap recovery still jumps (level 3) when stuck.
-	const bool obstacleJumps=!(BotConfig::Get().jumpSanity==1 && m_intent.meshPath && m_trap.Level()<2);
+	const bool obstacleJumps=!m_intent.queueAlign && !(BotConfig::Get().jumpSanity==1 && m_intent.meshPath && m_trap.Level()<2);
 	if (obstacleJumps && !m_trapResort.Active() && !m_link.Active() && m_unstickSteps.Step()==UnstickStep::None && m_intent.move && m_blackboard.grounded && m_now>=m_blackboard.nextJump && m_now>=m_testUntil &&
         !(m_trap.Level()>=2 && m_now<m_trapStepUntil))
 	{

@@ -132,6 +132,20 @@ int main() {
     check(tail.ApplyLadderExecutor(last) && !tail.m_intent.move, "no straight walk: wait without pushing off the deck");
     g_mesh.queueRay=true; g_mesh.queueProject=false; tail.m_intent.move=true;
     check(tail.ApplyLadderExecutor(last) && !tail.m_intent.move, "missing projection: stop");
+    // boardC0 #14: even when the requested radial slot is off the deck,
+    // come in from the edge before waiting, without restarting the budget.
+    g_mesh.queueProject=true; g_mesh.edgeY=1880.70f;
+    mid1.m_running=mid2.m_running=false;
+    const float budget=tail.m_subQueueSince;
+    last.e.p=tail.m_blackboard.position=Vec3(2115.418f,1881.034f,90.125f);
+    tail.m_now+=.12f; tail.m_intent.move=true;
+    check(!tail.ApplyLadderExecutor(last) && tail.m_intent.move && tail.m_intent.queueAlign && tail.m_intent.arrive<.15f &&
+          std::fabs(tail.m_intent.destination.x-2115.418f)<.01f &&
+          std::fabs(tail.m_intent.destination.y-1880.70f)<.01f, "unsafe slot: return to the deck first");
+    last.e.p=tail.m_blackboard.position=Vec3(2115.418f,1880.70f,90.125f);
+    tail.m_now+=.12f; tail.m_intent.move=true;
+    tail.ApplyLadderExecutor(last);
+    check(tail.m_subQueueSince==budget && !tail.m_intent.queueAlign, "alignment ends and preserves timeout");
     g_mesh.queueProject=true; g_mesh.edgeY=1e9f;
     // 4b. cold OFF never queues
     WarsBots::BotConfig::Get().subExit = 0;
@@ -158,7 +172,7 @@ def build(repo: Path, out: Path) -> int:
                   '    float GetLengthSquared() const { return x * x + y * y + z * z; }\n'
                   '    void Normalize() { const float l = len(); if (l > 0) { x /= l; y /= l; z /= l; } }')
     t = t.replace('    bool linkJump = false, meshPath = false;',
-                  '    bool linkJump = false, meshPath = false, unstickStrength = false, unstickClimb = false;\n'
+                  '    bool linkJump = false, meshPath = false, unstickStrength = false, unstickClimb = false, queueAlign = false;\n'
                   '    void MoveTo(const Vec3& d, const Vec3& l) { move = true; destination = d; aim = l; }')
     t = t.replace('#define WBI(field, value)', '#define WBI_MOVETO(...) (m_intent.MoveTo(__VA_ARGS__), m_intent.why.move = (short)__LINE__)\n#define WBI(field, value)')
     t = t.replace('struct BotBrain;\nstruct BotInstance {',

@@ -27,7 +27,7 @@ struct Vec3 {
     Vec3(float x=0,float y=0,float z=0):x(x),y(y),z(z){}
 };
 struct Intent {
-    bool move=false,swimToBoard=false;
+    bool move=false,swimToBoard=false,queueAlign=false;
     Vec3 destination,aim;
     const char* psAction=nullptr;
     @WRITE@

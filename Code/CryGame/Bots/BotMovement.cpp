@@ -123,7 +123,7 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 	return true;
 }
 
-bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement, bool retreat)
+bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed, EStance stance, float probe, bool jumpTraverse, bool strafe, float pseudo, bool meshGuided, float arrive, bool waterMovement, Step step)
 {
 	auto* controller = actor.GetMovementController();
 	if (!controller) return false;
@@ -132,7 +132,8 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	direction.z = 0;
 	// Height differences are not a reason to stop: walking horizontally toward a target on another
 	// level is how ramps and stairs get found without a pathfinder. Only arrival stops here.
-	(void)jumpTraverse;
+	const bool retreat=step==Step::Retreat;
+	const bool align=step==Step::QueueAlign;
 	if (direction.GetLengthSquared() < arrive * arrive)
 	{
 		Stop(actor);
@@ -164,7 +165,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	}
 	m_avoidTime = max(0.0f, m_avoidTime - dt);
 	const char* reason=jumpTraverse ? "jump" : "avoid";
-	bool safe = jumpTraverse || ((retreat || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
+	bool safe = (jumpTraverse && !align) || ((retreat || align || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
 	float turn=0.f;
 	const char* last="none";
 	auto trace=[&](bool accepted) {
@@ -173,7 +174,9 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 				actor.GetEntityId(),feet.x,feet.y,feet.z,destination.x,destination.y,destination.z,reason,turn,last,int(safe),int(accepted),slope,probe,int(meshGuided));
 	};
 	m_turned = false;
-	if (!safe)
+	// A blocked step back onto the deck must wait. A fan turn could walk
+	// out over the edge or push through another bot waiting for the ladder.
+	if (!safe && !align)
 	{
 		// Wider fan, including backing out of corners.
 		for (float angle : {m_side * 0.8f, -m_side * 0.8f, m_side * 1.57f, -m_side * 1.57f, m_side * 2.36f, -m_side * 2.36f, 3.14159f})

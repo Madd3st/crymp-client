@@ -17,6 +17,16 @@ def move(t, hp=100):
 
 
 class MotionCases(unittest.TestCase):
+    def test_rejected_slot_requires_inward_motion_and_continuous_support(self):
+        start = "53 MOTION start actor=7 case=wait14 pos=(2115.418,1881.034,90.125)"
+        def at(t, y):
+            return f"{t} MOVE TRACE actor=7 kind=bot side=server health=100 grounded=1 swim=0 pos=(2115.42,{y},90.125)"
+        good = [start] + [at(t, 1880.72) for t in range(54, 59)]
+        self.assertEqual(grade_motion(good, 5)["wait14"], 5)
+        for bad in (at(56, 1881.034), at(56, 1880.72).replace("grounded=1", "grounded=0"),
+                    "56 PS REVIVE SEEN EntityId=7", ""):
+            self.assertIsNone(grade_motion(good[:3]+[bad]+good[4:], 5)["wait14"])
+
     def test_queue_requires_the_slot_then_release_without_a_drop_or_gap(self):
         start = "53 MOTION start actor=7 case=queue14 pos=(2119.76,1881.04,90.125)"
         def at(t, x, z=90.125):

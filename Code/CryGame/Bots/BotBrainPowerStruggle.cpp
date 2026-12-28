@@ -154,13 +154,14 @@ bool RangeEnabled()
 bool BotBrain::MotionRange(CPlayer& actor,float dt)
 {
     const int mode=BotConfig::Get().qaMotion;
-    if (mode<1 || mode>4 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
+    if (mode<1 || mode>5 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
     if (m_number!=2 && m_number!=4) return true;
     const float clock=gEnv->pTimer->GetCurrTime();
     if (clock<52.f) return true;
     const bool ladder=m_number==2;
-    const bool queue=ladder && mode==4;
-    const char* fixture=!ladder ? "shore" : queue ? "queue14" : mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
+    const bool queue=ladder && (mode==4 || mode==5);
+    const char* fixture=!ladder ? "shore" : mode==5 ? "wait14" : mode==4 ? "queue14" :
+        mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
     if (!m_motionPhase)
     {
         if (clock>=53.f) return true;
@@ -171,7 +172,8 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
             if (player && !player->IsWarsBotActor()) return false;
         }
         const Vec3 start=!ladder ? Vec3(2085.63f,1769.67f,97.56f) :
-            queue ? Vec3(2119.76f,1881.04f,90.125f) :
+            mode==5 ? Vec3(2115.418f,1881.034f,90.125f) :
+            mode==4 ? Vec3(2119.76f,1881.04f,90.125f) :
             mode==2 ? Vec3(2116.25f,1882.14f,89.57f) :
             mode==3 ? Vec3(2115.93f,1879.69f,90.12f) : Vec3(2116.212f,1879.691f,90.125f);
         actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
@@ -205,14 +207,16 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
     Change(State::SEARCHING_ENEMY);
     if (queue)
     {
-        // Replay the order at ridesrepeatc9 L5487 and then release the slot.
-        // This exercises the deck and motor, not a simulated ladder grab.
-        const float wanted[3]={2121.59f,1881.27f,90.16f};
+        // ridesrepeatc9 L5487 (walk and release), or boardC0 L752
+        // (keep the rejected slot to isolate alignment and waiting).
+        const float walk[3]={2121.59f,1881.27f,90.16f};
+        const float rejected[3]={2113.84f,1881.63f,90.16f};
+        const float* wanted=mode==5 ? rejected : walk;
         const float from[3]={feet.x,feet.y,feet.z};
         float slot[3];
         auto* mesh=CurrentNavMesh();
         const auto move=mesh ? LadderQueueLanding(*mesh,from,wanted,slot) : LadderQueueMove::Wait;
-        if (move==LadderQueueMove::Wait)
+        if (move==LadderQueueMove::Wait || (mode==5 && move!=LadderQueueMove::Align))
         {
             m_locomotion.Stop(actor);
             return true;
@@ -227,6 +231,7 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
         m_intent.meshPath=true;
         m_intent.arrive=move==LadderQueueMove::Align ? .10f : .5f;
         WBI_MOVETO(dest,Vec3(2116.12f,1880.62f,91.36f));
+        m_intent.queueAlign=move==LadderQueueMove::Align;
         WBI(gait,BotGait::Walk);
         ExecuteIntent(actor,dt);
         return true;

@@ -64,21 +64,20 @@ enum class LadderQueueMove { Wait, Align, Slot };
 template<class Mesh>
 inline LadderQueueMove LadderQueueLanding(Mesh& mesh, const float* feet, const float* wanted, float* step)
 {
+	// RayClear starts at the snapped feet. In queue14 the first 34 cm were
+	// outside the mesh. Resolve that gap even when the slot itself is invalid:
+	// waiting for the queue on the lip left #14 exposed to passing actors.
+	if (std::fabs(feet[2]-wanted[2])>.5f ||
+		!mesh.Project(feet,step,.5f,.4f,.4f) || std::fabs(step[2]-feet[2])>.4f)
+		return LadderQueueMove::Wait;
+	const float gap=std::hypot(step[0]-feet[0],step[1]-feet[1]);
+	if (gap>.5f) return LadderQueueMove::Wait;
+	if (gap>.15f) return mesh.RayClear(feet,step) ? LadderQueueMove::Align : LadderQueueMove::Wait;
 	if (!mesh.Project(wanted,step,.75f,.4f,.4f) ||
 		std::hypot(step[0]-wanted[0],step[1]-wanted[1])>.75f ||
 		std::fabs(step[2]-wanted[2])>.4f || std::fabs(feet[2]-step[2])>.5f ||
 		!mesh.RayClear(feet,step)) return LadderQueueMove::Wait;
-
-	// RayClear starts at the snapped feet. In queue14 the first 34 cm were
-	// outside the mesh. Walking parallel to the edge there dropped the actor.
-	float nearFeet[3];
-	if (!mesh.Project(feet,nearFeet,.5f,.4f,.4f) || std::fabs(nearFeet[2]-feet[2])>.4f)
-		return LadderQueueMove::Wait;
-	const float gap=std::hypot(nearFeet[0]-feet[0],nearFeet[1]-feet[1]);
-	if (gap>.5f) return LadderQueueMove::Wait;
-	if (gap<=.15f) return LadderQueueMove::Slot;
-	for (int i=0;i<3;++i) step[i]=nearFeet[i];
-	return LadderQueueMove::Align;
+	return LadderQueueMove::Slot;
 }
 inline bool LadderQueueTimedOut(float since, float now, float timeout = 25.f) { return now - since >= timeout; }
 

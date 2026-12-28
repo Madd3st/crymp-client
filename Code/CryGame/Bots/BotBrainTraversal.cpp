@@ -183,7 +183,9 @@ bool BotBrain::UpdateLadderQueue(CPlayer& actor,const NavPathLink& l,const Vec3&
 	{
 		m_intent.meshPath=true;
 		m_intent.arrive=move==LadderQueueMove::Align ? .10f : .5f;
-		WBI_MOVETO(slot,Vec3(a.x,a.y,a.z+1.2f)); WBI(gait,BotGait::Walk); return true;
+		WBI_MOVETO(slot,Vec3(a.x,a.y,a.z+1.2f));
+		m_intent.queueAlign=move==LadderQueueMove::Align;
+		WBI(gait,BotGait::Walk); return true;
 	}
 	m_combat.StopFire();
 	m_intent=BotIntent();

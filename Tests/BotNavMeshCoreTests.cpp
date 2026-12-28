@@ -362,6 +362,13 @@ int main(int argc, char** argv)
 		assert(LadderQueueLanding(S,centered,rawSlot,onDeck)==LadderQueueMove::Slot);
 		assert(std::fabs(onDeck[1]-1880.70f)<.02f && std::fabs(onDeck[0]-rawSlot[0])<.02f);
 		assert(LadderQueueLanding(S,fallen,rawSlot,onDeck)==LadderQueueMove::Wait);
+		// boardC0 726-1369: rejected slot, standing 33 cm outside the mesh.
+		const float edge[3]={2115.418f,1881.034f,90.125f}, invalid[3]={2113.84f,1881.63f,90.16f};
+		const float aligned[3]={2115.418f,1880.70f,90.125f};
+		assert(LadderQueueLanding(S,edge,invalid,onDeck)==LadderQueueMove::Align);
+		assert(std::fabs(onDeck[0]-aligned[0])<.02f && std::fabs(onDeck[1]-aligned[1])<.02f);
+		assert(LadderQueueLanding(S,aligned,invalid,onDeck)==LadderQueueMove::Wait);
+		assert(LadderQueueLanding(S,fallen,invalid,onDeck)==LadderQueueMove::Wait);
 		std::vector<float> p; std::vector<NavPathLink> links; const char* why = nullptr;
 		assert(S.FindPathLinks(bay, top, p, links, &why));
 		unsigned long long ladder = 0;
