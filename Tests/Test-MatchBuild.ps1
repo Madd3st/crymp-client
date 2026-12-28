@@ -23,6 +23,24 @@ Assert-Rejected 'Duplicate checksum'
 $client,$server | Set-Content -LiteralPath $m
 @{sha=$sha; run=12; manifest_sha256=(Get-FileHash $m).Hash} | ConvertTo-Json | Set-Content -LiteralPath $meta
 if ((& $read $d $sha).ci.sha -ne $sha) { throw 'Incorrect revision' }
+# Stop at the launcher's busy-game check, after it has written match.json.
+# -Set must not overwrite the pair used for the manifest and the next run.
+& {
+    function Get-Process { [pscustomobject]@{ ProcessName='CryMP-Test'; Id=42 } }
+    New-Item -ItemType Directory -Force -Path "$d/Game/Levels/Multiplayer/PS/Shore" | Out-Null
+    $trial = Join-Path $d ([guid]::NewGuid().ToString('N'))
+    try {
+        & "$PSScriptRoot/../Tools/Run-Match.ps1" -Map PS/Shore -Build $d -ExpectedSha $sha -Game $d -Out $trial -Runs 2 -Set 'wb_ps_vehicles=1','wb_bot_ps_sticky=1'
+        throw 'Expected a simulated busy game'
+    } catch { if ($_.Exception.Message -notlike '*already running (pid 42)*') { throw } }
+    $file = Get-ChildItem -LiteralPath $trial -Recurse -File -Filter match.json
+    $saved = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json
+    if ($saved.ci.sha -ne $sha -or $saved.ci.run -ne 12 -or
+        $saved.server_sha256 -ne (Get-FileHash $s).Hash -or $saved.client_sha256 -ne (Get-FileHash $c).Hash -or
+        $saved.settings.wb_ps_vehicles -ne 1 -or $saved.settings.wb_bot_ps_sticky -ne 1) {
+        throw 'Launcher lost the verified pair or settings in match.json'
+    }
+}
 Assert-Rejected 'revision' ('2' * 40)
 'wrong' | Set-Content -LiteralPath $s
 Assert-Rejected 'Checksum mismatch for CryMP-Server'

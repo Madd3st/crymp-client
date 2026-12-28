@@ -37,8 +37,8 @@ $settings = [ordered]@{ sv_bind = '127.0.0.1'; sv_lanonly = 1; sv_port = $Port; 
 foreach ($line in Get-Content -LiteralPath "$PSScriptRoot/Matches/$($mode.ToLower()).cfg") {
 	if ($line -match '^(\w+)\s+(\S+)$') { $settings[$Matches[1]] = $Matches[2] }
 }
-foreach ($pair in $Set) {
-	if ($pair -notmatch '^(wb_\w+)=(-?[\d.]+)$') { throw "-Set expects wb_name=number, got '$pair'" }
+foreach ($setting in $Set) {
+	if ($setting -notmatch '^(wb_\w+)=(-?[\d.]+)$') { throw "-Set expects wb_name=number, got '$setting'" }
 	$settings[$Matches[1]] = $Matches[2]
 }
 foreach ($b in $Bots) { if ($b -notmatch '^\d+ (beginner|normal|veteran|elite)$') { throw "Bad -Bots entry '$b'" } }
