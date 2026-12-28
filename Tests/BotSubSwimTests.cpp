@@ -65,12 +65,17 @@ int main(int argc, char** argv)
         CHECK(!PlanRide(m,car,car,car,false,99.5f,deep).saving);
         RideState ride;
         ride.Begin(10,344,water,1.f);
-        CHECK(ride.Approach(1.f,32.f));
-        CHECK(ride.Approach(5.f,20.f));
-        CHECK(ride.Approach(9.f,12.f));
-        CHECK(ride.Approach(13.f,8.f));
-        CHECK(ride.Approach(16.f,4.f));
-        CHECK(!ride.Approach(22.f,4.f));
+        CHECK(!ride.ApproachRefusal(1.f,32.f));
+        CHECK(!ride.ApproachRefusal(5.f,20.f));
+        CHECK(!ride.ApproachRefusal(9.f,12.f));
+        CHECK(!ride.ApproachRefusal(13.f,8.f));
+        CHECK(!ride.ApproachRefusal(16.f,4.f));
+        const char* stalled=ride.ApproachRefusal(22.f,4.f);
+        CHECK(stalled && std::string(stalled)=="no_progress");
+        ride.Begin(10,344,water,1.f);
+        CHECK(!ride.ApproachRefusal(20.9f,6.f));
+        const char* late=ride.ApproachRefusal(21.f,4.f);
+        CHECK(late && std::string(late)=="timeout");
         CHECK(!PlanRide(m,car,car,energy,false,99.5f,deep,-1.f,-1.f).saving);
         // Shore at 63.07: bots #3 and #15 were 1.75 m apart, both ~20 m from the car.
         CHECK(ride.CanMeet(20.f,20.f,1.f));

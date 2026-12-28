@@ -152,10 +152,12 @@ struct RideState
         return true;
     }
     float boardBest=1e9f, boardProgress=0;
-    bool Approach(float now,float distance)
+    const char* ApproachRefusal(float now,float distance)
     {
         if (distance+1.f<boardBest) { boardBest=distance; boardProgress=now; }
-        return now-boardProgress<5.f && now-since<20.f;
+        if (!(now-boardProgress<5.f)) return "no_progress";
+        if (!(now-since<20.f)) return "timeout";
+        return nullptr;
     }
     unsigned vehicle=0, driver=0;
     bool passedTurn=false, passedSecond=false;

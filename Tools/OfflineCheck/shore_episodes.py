@@ -12,7 +12,8 @@ import sys
 EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
-EVENTS = ("death observed ", "PS REVIVE SEEN ", "Match participant removed ", "PS ORDER team=", "PS HOLD ", "PS OWN ", "RIDE detached ",
+EVENTS = ("death observed ", "PS REVIVE SEEN ", "Match participant removed ", "PS ORDER team=", "PS HOLD ", "PS OWN ",
+          "RIDE approach ", "RIDE rendezvous ", "RIDE cancel ", "RIDE driving ", "RIDE passenger ", "RIDE detached ",
           "PS AREA ", "POST SCAN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
@@ -192,8 +193,11 @@ def parse(lines):
             # A wave can happen entirely between two positive-health samples.
             close_life(actor)
             event["life"] = lives[actor]-1
-        elif tag == "RIDE detached":
-            event.update(target=int(f.get("target", 0)), delivered=f.get("arrived") == f.get("requested") == "1")
+        elif tag.startswith("RIDE "):
+            event.update(target=int(f.get("target", 0)), vehicle=int(f.get("vehicle", 0)),
+                         type={"0": "car", "1": "boat"}.get(f.get("boat"), UNKNOWN),
+                         gap=float(f["gap"]) if "gap" in f else None,
+                         delivered=f.get("arrived") == f.get("requested") == "1")
         elif tag == "PS AREA":
             event.update(target=int(f["target"]), role=f["role"], shape=int(f["shape"]), inside=int(f["inside"]),
                          owner=int(f["owner"]), teams=int(f["teams"]))
@@ -398,6 +402,40 @@ def observe_defense(a, e):
                     alert.update(command_line=e["line"], delay_s=round(e["t"]-alert["t"], 3))
 
 
+def observe_boarding(active, e):
+    """Include trips that never started. Enter() alone does not confirm a seat."""
+    rows = active["boarding"]
+    tag = e["tag"]
+    if tag in ("RIDE approach", "RIDE rendezvous"):
+        if e["target"] == active["target"] and e["vehicle"]:
+            rows.append(dict(t=e["t"], line=e["line"], vehicle=e["vehicle"], type=e["type"],
+                             role="driver" if tag == "RIDE approach" else "passenger", wait_s=None,
+                             cancel_line=None, seated_line=None, delivery_line=None, zone_line=None,
+                             reason=UNKNOWN, gap=None))
+        return
+    if not rows:
+        return
+    row = rows[-1]
+    if row["delivery_line"]:
+        if (tag == "PS AREA" and e["target"] == active["target"] and e["role"] == active["role"]
+                and e["inside"] == 1 and not row["zone_line"]):
+            row["zone_line"] = e["line"]
+        return
+    if row["cancel_line"] or e.get("vehicle") != row["vehicle"]:
+        return
+    if tag == "RIDE detached":
+        if e["delivered"] and e["target"] == active["target"] and row["seated_line"]:
+            row["delivery_line"] = e["line"]
+    elif not row["seated_line"]:
+        if tag == "RIDE cancel":
+            row.update(cancel_line=e["line"], reason=e["reason"], gap=e["gap"])
+        elif tag == ("RIDE driving" if row["role"] == "driver" else "RIDE passenger"):
+            row.update(seated_line=e["line"], type=e["type"])
+        else:
+            return
+        row["wait_s"] = round(e["t"]-row["t"], 3)
+
+
 def assignments(events, low, high):
     """Diagnostic timeline. A native entry or a dismount is not a capture credit."""
     attempts = []
@@ -423,7 +461,9 @@ def assignments(events, low, high):
                 if end:
                     active.update(outcome=end, end_line=e["line"], end=e["t"], end_reason=e.get("reason", UNKNOWN))
                     active = None
-                elif e.get("target") == active["target"]:
+                elif tag.startswith("RIDE ") or tag == "PS AREA":
+                    observe_boarding(active, e)
+                if active and e.get("target") == active["target"]:
                     if active["role"] == "hold":
                         observe_defense(active, e)
                     if tag == "RIDE detached" and e["delivered"] and not active["delivery_line"]:
@@ -439,7 +479,7 @@ def assignments(events, low, high):
                 active = dict(actor=actor, life=e["life"], target=e["target"], role=e["role"], team=e["team"],
                               line=e["line"], start=e["t"], carried_in=e["t"] < low, outcome="open",
                               delivery_line=None, inside_line=None, native_inside_line=None, area_samples=[],
-                              posts=[], incursions=[], end_line=None, end=None)
+                              boarding=[], posts=[], incursions=[], end_line=None, end=None)
                 attempts.append(active)
     attempts = [a for a in attempts if a["end"] is None or a["end"] >= low]
     return dict(attempts=attempts, outcomes=Counter(a["outcome"] for a in attempts))

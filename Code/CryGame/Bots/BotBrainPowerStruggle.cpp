@@ -636,19 +636,29 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
         }
 
     }
-    if (seat && !seat->IsLocked() && !seat->GetPassenger() && !v->IsDestroyed() &&
-        m_ride.target==point.id && m_ride.Approach(m_now,RideDistance(feet,m_ride.plan.board)))
+    const float gap=RideDistance(feet,m_ride.plan.board);
+    const char* refusal=nullptr;
+    if (!v) refusal="vehicle_missing";
+    else if (!seat) refusal="seat_unavailable";
+    else if (seat->IsLocked()) refusal="locked";
+    else if (seat->GetPassenger()) refusal="occupied";
+    else if (v->IsDestroyed()) refusal="destroyed";
+    else if (m_ride.target!=point.id) refusal="order_changed";
+    else refusal=m_ride.ApproachRefusal(m_now,gap);
+    if (!refusal)
     {
         const Vec3 p=v->GetEntity()->GetWorldPos();
         const auto& b=m_ride.plan.board;
         if ((p-pos).GetLength()<4.5f)
         {
-            if (DriverAllowed(rules,*v->GetEntity(),id) && seat->Enter(id,false))
+            if (!DriverAllowed(rules,*v->GetEntity(),id)) refusal="denied";
+            else if (seat->Enter(id,false))
             {
                 m_combat.StopFire();
                 WB_LOG(1,"[WarsBots] RIDE enter actor=%u vehicle=%u",id,m_ride.vehicle);
                 return true;
             }
+            else refusal="enter_failed";
         }
         else if (RideDistance({p.x,p.y,p.z},b)<3.f)
         {
@@ -660,8 +670,9 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             ExecuteIntent(actor,dt);
             return true;
         }
+        else refusal="vehicle_moved";
     }
-    WB_LOG(1,"[WarsBots] RIDE cancel actor=%u vehicle=%u",id,m_ride.vehicle);
+    WB_LOG(1,"[WarsBots] RIDE cancel actor=%u vehicle=%u reason=%s gap=%.2f",id,m_ride.vehicle,refusal,gap);
     m_ride={}; m_nextVehicle=m_now+12.f;
     return false;
 }

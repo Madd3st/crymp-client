@@ -122,6 +122,43 @@ class Episodes(unittest.TestCase):
         self.assertEqual(a["native_inside_line"], 5)
         self.assertEqual([(r["shape"], r["inside"]) for r in a["area_samples"]], [(330, -1), (323, 1)])
 
+    def test_boarding_cancel_retry_and_presence_after_exit(self):
+        area = " PS AREA actor=7 target=96 role=capture shape=5 inside=1 owner=1 teams=3"
+        lines = ["1 PS ORDER team=2 bot=7 target=96 role=capture reason=start", move(1),
+                 "2 RIDE approach actor=7 vehicle=10 target=96 boat=1",
+                 "3 RIDE cancel actor=7 vehicle=11", "7.1 RIDE cancel actor=7 vehicle=10 reason=no_progress gap=31.6",
+                 "8 RIDE approach actor=7 vehicle=11 target=96 boat=0",
+                 "9 RIDE enter actor=7 vehicle=11", "10 RIDE driving actor=7 vehicle=11 boat=0",
+                 "11"+area, "12 RIDE detached actor=7 vehicle=11 target=96 arrived=1 requested=1",
+                 "13"+area, move(14)]
+        a, = analyze(parse(lines), dict(window=[1, 14]))["assignments"]["attempts"]
+        boat, car = a["boarding"]
+        self.assertEqual((boat["type"], boat["cancel_line"], boat["wait_s"]), ("boat", 5, 5.1))
+        self.assertEqual((boat["reason"], boat["gap"]), ("no_progress", 31.6))
+        self.assertIsNone(boat["seated_line"])
+        self.assertEqual((car["type"], car["seated_line"], car["wait_s"]), ("car", 8, 2))
+        self.assertEqual((car["delivery_line"], car["zone_line"]), (10, 11))
+        self.assertEqual(a["native_inside_line"], 9)
+
+    def test_passenger_does_not_inherit_driver_or_next_life_events(self):
+        lines = ["1 PS ORDER team=2 bot=7 target=344 role=capture reason=start", move(1),
+                 "2 RIDE rendezvous actor=7 driver=9 vehicle=10 target=344",
+                 "3 RIDE driving actor=9 vehicle=10 boat=1", "4 RIDE enter actor=7 vehicle=10",
+                 "5 PS REVIVE SEEN EntityId=7", "6 RIDE passenger actor=7 vehicle=10 boat=1", move(7)]
+        a, = analyze(parse(lines), dict(window=[1, 7]))["assignments"]["attempts"]
+        row, = a["boarding"]
+        self.assertEqual(row["role"], "passenger")
+        self.assertIsNone(row["seated_line"])
+        self.assertIsNone(row["wait_s"])
+
+    def test_legacy_cancel_has_no_inferred_reason_or_distance(self):
+        lines = ["1 PS ORDER team=2 bot=7 target=344 role=capture reason=start", move(1),
+                 "2 RIDE approach actor=7 vehicle=10 target=344 boat=1",
+                 "22 RIDE cancel actor=7 vehicle=10", move(23)]
+        a, = analyze(parse(lines), dict(window=[1, 23]))["assignments"]["attempts"]
+        row, = a["boarding"]
+        self.assertEqual((row["wait_s"], row["reason"], row["gap"]), (20, "unknown", None))
+
     def test_assignment_outcomes_include_prior_context_and_separate_delivery(self):
         lines = ["1 PS ORDER team=2 bot=7 target=344 role=capture reason=start",
                  "3 RIDE detached actor=7 target=344 vehicle=1 arrived=1 requested=1",
