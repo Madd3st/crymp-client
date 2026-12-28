@@ -118,6 +118,16 @@ int main(){
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"position alone never completes");p.m_stats.onGround=.2f;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(landed,"real upper floor plus unchanged physical egress plus grounded");}
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};p.m_stats.onGround=.2f;world.floor=false;CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"stale grounded at missing floor never completes");}
  {reset();CPlayer p;p.entity.pos={1.1f,0,9.6f};p.m_stats.onGround=.2f;p.m_warsBotLadderExitSettling=true;p.ac.mode=0;CPlayerMovement m(p);bool landed=true;m.ProcessWarsBotLadderPhysicsExit(p,landed);check(!landed,"foreign collider override never completes from stale grounded");}
+ // A slow frame and a fast frame at the same spot must agree about settling.
+ for(float dt : {.016f,.033f,.12f}){
+  reset();CPlayer p;CPlayerMovement m(p);m.m_frameTime=dt;bool landed=true;
+  p.entity.pos={.64f,0,9.67f};m.ProcessWarsBotLadderPhysicsExit(p,landed);
+  check(!landed && !p.WarsBotLadderExitSettling() && m.m_request.type==eCMT_Fly && m.m_request.velocity.x>0,
+        "46 cm left: a short per-frame sweep is not arrival");
+  p.entity.pos={1.08f,0,9.67f};m.ProcessWarsBotLadderPhysicsExit(p,landed);
+  check(!landed && p.WarsBotLadderExitSettling() && m.m_request.type==eCMT_Normal,
+        "2 cm left: let gravity settle, still require real support");
+ }
  std::printf("Actual physics exit caller: failures=%d\n",failures);return failures?1:0;
 }
 '''

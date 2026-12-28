@@ -119,8 +119,8 @@ struct LadderParams {
 	float total = 25.f;
 	float topEps = 2.5f;        // native ladderTop band (LADDER_TOP_DISTANCE 2.41 + margin)
 	float exitWait = 2.0f;      // native ladderTop band wait before BlockedTop (exit not started)
-	// DS-124: WaitExit hard failure budget. The observed human same-shaft exit is ~2.0 s and the old 2.0 s window
-	// left no headroom for the 10 Hz brain / graph handoff. This is a FAILURE bound only (never success/detach).
+	// DS-124: failure bounds only. A long-shaft crossing still making
+	// physical progress at the landing gets at most one extra second.
 	float exitBudget = 3.0f;
 	float settleTime = 4.0f;
 	float floorDz = 1.0f;
@@ -224,7 +224,12 @@ private:
 			o.climbing = true;
 			// Keep the real forward climb while attached; never steer sideways or inject z.
 			o.moveTo = LVec{ in.feet.x + m_into.x * 2.f, in.feet.y + m_into.y * 2.f, in.feet.z };
-			if (in.exiting) Enter(LadderPhase::WaitExit, in.now);
+			if (in.exiting)
+			{
+				m_exitGap = Dist2D(in.feet,m_b);
+				m_exitAdvance = -1.f;
+				Enter(LadderPhase::WaitExit, in.now);
+			}
 			else if (!in.onLadder)
 			{
 				// A native detach below the top band is a lost climb, never success.
@@ -244,8 +249,24 @@ private:
 			// Native root motion owns the exit; stop bot steering and wait for the native completion.
 			o.moveTo = in.feet;
 			if (!in.onLadder && !in.exiting) Enter(LadderPhase::Settle, in.now);
-			// Failure budget only: success stays the native detach plus the physical/grounded settle below.
-			else if (in.now - m_phaseAt > m_p.exitBudget) return Fail(o, LadderFail::BlockedTop);
+			else
+			{
+				const float gap = Dist2D(in.feet,m_b);
+				const bool crossing = in.onLadder && in.exiting && m_nativeValid &&
+					gap <= m_p.floorDist && std::fabs(in.feet.z-m_b.z) <= .3f &&
+					NativeLadderExitPhysicalReady(in.feet,m_bottom,m_top);
+				// Count only net movement toward this landing, never jitter or
+				// a requested velocity. The hard deadline cannot slide.
+				if (crossing && gap <= m_exitGap-.05f)
+				{
+					m_exitGap = gap;
+					m_exitAdvance = in.now;
+				}
+				const float over = in.now - m_phaseAt - m_p.exitBudget;
+				if (over > 0.f && (!crossing || over > 1.f || m_exitAdvance < 0.f ||
+					in.now - m_exitAdvance > .5f || gap > m_exitGap+.05f))
+					return Fail(o, LadderFail::BlockedTop);
+			}
 			break;
 		case LadderPhase::Settle:
 			if (in.onLadder || in.exiting) return Fail(o,LadderFail::Lost);
@@ -290,6 +311,7 @@ private:
 	LadderFail m_fail = LadderFail::None;
 	LVec m_a, m_b, m_bottom, m_top, m_into;
 	float m_start = 0.f, m_phaseAt = 0.f, m_atTopSince = -1.f;
+	float m_exitGap = 0.f, m_exitAdvance = -1.f;
 	bool m_rejectNative = false;
 	bool m_nativeValid=false;
 };

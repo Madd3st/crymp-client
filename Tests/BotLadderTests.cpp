@@ -86,6 +86,32 @@ int main()
 		o = L.Update(At(8.4f, 0.5f, 0.1f, 19.5f, true, false, false));
 		assert(o.phase == LadderPhase::Done && !L.Active());
 	}
+	// deckBrake run-03 #12. Still crossing the top at the exit deadline.
+	{
+		const LVec base{2116.125f,1880.625f,90.16f}, landing{2117.5f,1880.6f,99.76f};
+		BotLadder L;
+		auto exitAt = [](float t,float x) { return At(t,x,1880.61f,99.9f,true,true,true); };
+		auto climb = [&] {
+			L.Start(60.93f,base,landing);
+			assert(L.SetNative(base,{base.x,base.y,100.f},orientation));
+			L.Update(At(61.f,base.x,base.y,base.z,true,true));
+			L.Update(At(72.59f,base.x,base.y,97.984f,true,true,true));
+		};
+		climb();
+		L.Update(exitAt(74.98f,2116.71f));
+		L.Update(exitAt(75.24f,2116.979f));
+		assert(L.Update(exitAt(75.71f,2117.038f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(exitAt(76.f,2117.46f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(At(76.2f,2117.49f,1880.61f,99.75f,false)).phase==LadderPhase::Settle);
+		assert(L.Update(At(76.3f,2117.49f,1880.61f,99.75f,true)).phase==LadderPhase::Done);
+		climb();
+		L.Update(exitAt(74.f,2117.038f));
+		assert(L.Update(exitAt(75.71f,2117.039f)).fail==LadderFail::BlockedTop);
+		climb();
+		L.Update(exitAt(75.5f,2117.038f));
+		assert(L.Update(exitAt(76.1f,2117.27f)).phase==LadderPhase::WaitExit);
+		assert(L.Update(exitAt(76.61f,2117.43f)).fail==LadderFail::BlockedTop);
+	}
 	// 6. Blocked top: native exiting never completes -> BlockedTop (no fake ReachedEnd).
 	{
 		BotLadder L; L.Start(0, a, b); assert(L.SetNative(bottom, top, orientation));

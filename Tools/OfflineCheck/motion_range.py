@@ -10,6 +10,54 @@ STARTS = {"ladder": (2116.212, 1879.691, 90.125), "shore": (2085.63, 1769.67, 97
           "queue14": (2119.76, 1881.04, 90.125), "wait14": (2115.418, 1881.034, 90.125),
           "hull": (2087.774, 1895.64, 98.09)}
 PRIMARY = {1: "ladder", 2: "ladder14", 3: "ladder12", 4: "queue14", 5: "wait14", 6: "hull"}
+HULL_GOAL = (1968.99, 1535.72)
+
+
+def hull_input(lines):
+    """Diagnostic counters only. A physics frame is never proof of escape."""
+    actor = None
+    counts = dict(move_frames=0, zero_world=0, zero_request=0, turned_gt45=0,
+                  living=0, still=0, stance_fallback=0)
+    for line in lines:
+        if not any(k in line for k in ("MOTION start ", "SWIM INPUT ", "SWIM STANCE ", "MOVE TRACE ",
+                                       "death observed ", "PS REVIVE SEEN ", "TRAP4 kill ")):
+            continue
+        f = dict(re.findall(r"(\w+)=(\S+)", line))
+        current = f.get("actor", f.get("EntityId", "")).rstrip(".")
+        t = float(line.split()[0])
+        if actor is None:
+            if "MOTION start " in line and f["case"] == "hull":
+                actor, start = current, t
+                origin = tuple(map(float, f["pos"].strip("()").split(",")))
+            continue
+        if current != actor:
+            continue
+        if not 0 <= t - start <= 60 or any(k in line for k in ("death observed ", "PS REVIVE SEEN ", "TRAP4 kill ")):
+            break
+        if "MOVE TRACE " in line and f["side"] == "server" and f["kind"] == "bot":
+            if float(f["health"]) <= 0:
+                break
+            pos = tuple(map(float, f["pos"].strip("()").split(",")))
+            counts["last_s"] = round(t-start, 2)
+            counts["gain_m"] = round(math.dist(origin[:2], HULL_GOAL)-math.dist(pos[:2], HULL_GOAL), 1)
+        if "SWIM STANCE " in line:
+            counts["stance_fallback"] += 1
+        if "SWIM INPUT " not in line or f["move"] != "1":
+            continue
+        counts["move_frames"] += 1
+        world, desired, request, actual = [tuple(map(float, f[k].strip("()").split(",")))
+                                           for k in ("world", "desired", "request", "actual")]
+        counts["zero_world"] += math.hypot(*world) == 0
+        counts["zero_request"] += math.hypot(*request) == 0
+        # Compare directions only when both inputs are measurable. The
+        # living entity reports a previous step, so count it independently.
+        scale = math.hypot(*world)*math.hypot(*desired)
+        if scale and sum(a*b for a, b in zip(world, desired)) < math.sqrt(.5)*scale:
+            counts["turned_gt45"] += 1
+        if f["living"] == "1":
+            counts["living"] += 1
+            counts["still"] += math.hypot(*actual) < .05
+    return counts if actor is not None else None
 
 
 def grade(lines, mode=1):
@@ -49,9 +97,8 @@ def grade(lines, mode=1):
                 continue
             case["sample"] = t
             case["swimming"] = f.get("swim") == "1"
-            goal = (1968.99, 1535.72)
             pos = tuple(map(float, f["pos"].strip("()").split(",")))
-            gain = math.dist(case["start"][:2], goal) - math.dist(pos[:2], goal)
+            gain = math.dist(case["start"][:2], HULL_GOAL) - math.dist(pos[:2], HULL_GOAL)
             if case.get("detour") and gain >= 20:
                 case.setdefault("clear", t)
                 if t - case["clear"] >= 2:
@@ -108,8 +155,16 @@ if __name__ == "__main__":
     args = parser.parse_args()
     failed = False
     for folder in args.folders:
-        with (folder / "Logs/server.bots.log").open(errors="replace") as log:
-            result = grade(log, args.mode)
+        try:
+            with (folder / "Logs/server.bots.log").open(errors="replace") as log:
+                result = grade(log, args.mode)
+                if args.mode == 6:
+                    log.seek(0)
+                    print(folder.name, "hull diagnostics", hull_input(log))
+        except (OSError, ValueError, KeyError) as error:
+            print(folder.name, "invalid motion run", error)
+            failed = True
+            continue
         print(folder.name, "motion seconds", result)
         failed |= None in result.values()
     sys.exit(int(failed))

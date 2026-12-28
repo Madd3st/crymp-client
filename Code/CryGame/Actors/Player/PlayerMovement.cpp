@@ -1686,6 +1686,9 @@ void CPlayerMovement::ProcessWarsBotLadderPhysicsExit(CPlayer& player, bool& lan
 	{
 		phase="egress"; delta=Vec3(landing.x-feet.x,landing.y-feet.y,0.f);
 	}
+	// Test the remaining distance before capping the sweep. At 60 Hz
+	// even a full-speed step is under 4 cm anywhere above the shaft.
+	const bool settle=phase[0]=='e' && delta.len()<0.04f;
 	const float dt=min(m_frameTime,0.05f), speed=1.7f;
 	if (delta.len()>speed*dt) delta=delta.GetNormalized()*speed*dt;
 	primitives::capsule body;
@@ -1707,7 +1710,7 @@ void CPlayerMovement::ProcessWarsBotLadderPhysicsExit(CPlayer& player, bool& lan
 	player.SetWarsBotLadderExitPhysics(true,false); // ordinary world-colliding mode; stock leave/cancel restores it
 	if (!player.GetAnimatedCharacter() || player.GetAnimatedCharacter()->GetPhysicalColliderMode()!=eColliderMode_Pushable) return;
 	m_request.velocity=delta/m_frameTime; // swept displacement matches the full real frame, including a slow frame
-	if (phase[0]=='e' && delta.len()<0.04f)
+	if (settle)
 	{ m_request.type=eCMT_Normal; player.SetWarsBotLadderExitPhysics(true,true); } // let gravity settle onto verified floor
 	WB_LOG(2,"[WarsBots] LADDER PHYSICAL actor=%u phase=%s floor=%.3f target=(%.3f,%.3f) radius=%.3f half=%.3f velocity=(%.3f,%.3f,%.3f).",
 		player.GetEntityId(),phase,floorZ,landing.x,landing.y,radius,body.hh,m_request.velocity.x,m_request.velocity.y,m_request.velocity.z);

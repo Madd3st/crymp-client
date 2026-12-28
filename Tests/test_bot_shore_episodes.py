@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/OfflineCheck"))
 from shore_episodes import Sample, analyze, circles, parse, wave_orders
-from motion_range import grade as grade_motion
+from motion_range import grade as grade_motion, hull_input
 
 
 def sample(t, x=0, life=0):
@@ -17,6 +17,19 @@ def move(t, hp=100):
 
 
 class MotionCases(unittest.TestCase):
+    def test_hull_input_counts_only_first_life_and_requested_movement(self):
+        frame = ("54 SWIM INPUT actor=7 move=1 world=(0,1) desired=(-2,0) "
+                 "request=(1,0) living=1 actual=(0,0)")
+        rows = [frame, "53 MOTION start actor=7 case=hull pos=(2087.774,1895.64,98.09)",
+                "53.2 SWIM STANCE actor=7 speed=2.5 cap=2.5", frame,
+                frame.replace("actor=7", "actor=8"), frame.replace("move=1", "move=0"),
+                frame.replace("(0,1)", "(0,0)").replace("(1,0)", "(0,0)").replace("living=1", "living=0"),
+                "55 death observed EntityId=7.", frame.replace("54 ", "56 ")]
+        self.assertEqual(hull_input(rows), dict(move_frames=2, zero_world=1, zero_request=1,
+                                                turned_gt45=1, living=1, still=1, stance_fallback=1))
+        self.assertIsNone(grade_motion(rows, 6)["hull"])
+        self.assertIsNone(hull_input([frame]))
+
     def test_hull_needs_own_swim_detour_and_sustained_goal_progress(self):
         start = "53 MOTION start actor=7 case=hull pos=(2087.774,1895.64,98.09)"
         def at(t, y):
