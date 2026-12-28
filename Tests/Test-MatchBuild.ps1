@@ -30,14 +30,14 @@ if ((& $read $d $sha).ci.sha -ne $sha) { throw 'Incorrect revision' }
     New-Item -ItemType Directory -Force -Path "$d/Game/Levels/Multiplayer/PS/Shore" | Out-Null
     $trial = Join-Path $d ([guid]::NewGuid().ToString('N'))
     try {
-        & "$PSScriptRoot/../Tools/Run-Match.ps1" -Map PS/Shore -Build $d -ExpectedSha $sha -Game $d -Out $trial -Runs 2 -Set 'wb_ps_vehicles=1','wb_bot_ps_sticky=1'
+        & "$PSScriptRoot/../Tools/Run-Match.ps1" -Map PS/Shore -Build $d -ExpectedSha $sha -Game $d -Out $trial -Runs 2 -Set 'wb_ps_vehicles=1','wb_bot_pace=0'
         throw 'Expected a simulated busy game'
     } catch { if ($_.Exception.Message -notlike '*already running (pid 42)*') { throw } }
     $file = Get-ChildItem -LiteralPath $trial -Recurse -File -Filter match.json
     $saved = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json
     if ($saved.ci.sha -ne $sha -or $saved.ci.run -ne 12 -or
         $saved.server_sha256 -ne (Get-FileHash $s).Hash -or $saved.client_sha256 -ne (Get-FileHash $c).Hash -or
-        $saved.settings.wb_ps_vehicles -ne 1 -or $saved.settings.wb_bot_ps_sticky -ne 1) {
+        $saved.settings.wb_ps_vehicles -ne 1 -or $saved.settings.wb_bot_pace -ne 0) {
         throw 'Launcher lost the verified pair or settings in match.json'
     }
 }

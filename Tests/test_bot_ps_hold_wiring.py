@@ -25,7 +25,7 @@ check('BotPsHold.h is engine-free', not re.search(r'#include\s+"', hold) and 'gE
 # sync with dev (D-059): the prototype-until-TAC rule is the D-059 planner under the same flag, the SPEC-005b p. 8
 # prototypeHoldFrom duplicate is gone
 check('no duplicate p. 8 planner rule (D-059 owns it)', 'prototypeHoldFrom' not in orders and 'prototypeHoldFrom' not in cap)
-check('planner gets the D-059 cfg (flag + TAC)', 'PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));' in cap)
+check('planner gets the TAC state', 'PlanStickyOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr),' in cap)
 check('hold scan only with the flag', 'if (BotConfig::Get().psHold == 1 && now >= c.nextHoldScan) HoldScan(c, rules, now);' in cap)
 check('TAC from the stock inventory class', 'GetCountOfClass("TACGun")' in cap)
 check('claims dropped for bots off the roster', 'tr.holdPos.erase(h)' in cap)

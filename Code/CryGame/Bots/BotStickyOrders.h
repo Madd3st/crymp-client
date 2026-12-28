@@ -1,9 +1,8 @@
-// wb_bot_ps_sticky: commander that lets a pair finish its task. PlanTeamOrders matches pairs to targets by list index, so
-// every captured point shifted everybody: 45 % of 5137 capture orders in 29 Shore runs were cancelled by "rebalance" after
-// a median walk of 150 m, 28 % arrived. Here an order ends only for a reason of its own:
+// Team commander: a pair finishes its task. Matching pairs to targets by list index shifted everybody after each captured
+// point: 45 % of 5137 capture orders in 29 Shore runs were cancelled, 28 % arrived. Here an order ends only for a reason:
 //   taken / lost / unreachable target, prototype guard duty, two pairs on one point while another is open,
-//   or cfg.giveUp seconds without taking it and nobody in the capture area. The owner rules (D-057, D-059, sole-prototype reserve) are unchanged.
-// Pure logic, no engine types. Tests/BotStickyOrdersTests.cpp.
+//   or cfg.giveUp seconds without taking it and nobody in the capture area. Owner rules: D-057, D-059, sole-prototype reserve.
+// Pure logic, no engine types. Tests/BotStickyOrdersTests.cpp, Tests/BotTeamOrdersTests.cpp.
 #pragma once
 #include "CryGame/Bots/BotTeamOrders.h"
 #include <functional>

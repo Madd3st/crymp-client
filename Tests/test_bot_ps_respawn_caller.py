@@ -71,8 +71,7 @@ struct Clock {
     float now = 296.20f;
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
-int sticky = 0;
-struct BotConfig { int psHold = 1, psSticky = sticky, psVehicles = 1; static BotConfig Get() { return {}; } };
+struct BotConfig { int psHold = 1, psVehicles = 1; static BotConfig Get() { return {}; } };
 int snapshots;
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;
@@ -122,10 +121,10 @@ int run() {
         PsCapturePoint p; p.id=344; p.areaId=323; p.boundAreas={323,330}; p.ownerTeam=1;
         TeamOrder prev; prev.bot=1; prev.target=344; prev.kind=PsKind::Prototype;
         insideMask=1u<<1;
-        if (!InsideOrderedArea(Vec3(1),1,&prev,{p},true,false)) return 81;
-        if (InsideOrderedArea(Vec3(2),1,&prev,{p},true,false)) return 82;
+        if (!InsideOrderedArea(Vec3(1),1,&prev,{p},false)) return 81;
+        if (InsideOrderedArea(Vec3(2),1,&prev,{p},false)) return 82;
         p.boundAreas={323};
-        if (InsideOrderedArea(Vec3(1),1,&prev,{p},true,false)) return 83;
+        if (InsideOrderedArea(Vec3(1),1,&prev,{p},false)) return 83;
         insideMask=0;
     }
     for (float last : {296.10f, 295.90f}) { // global throttle and team throttle alone
@@ -192,7 +191,7 @@ int run() {
         CHECK(c.dead ? !partner : partner && !partner->hold && partner->target != 344);
     }
     // Shore: #4 entered 344 at 273.10, then the 240 s timeout pulled the pair off at 274.60.
-    if (sticky) {
+    {
         contest = true;
         struct Contest { unsigned mask; bool stay, missing = false, dead = false; };
         const Contest scenarios[] = {
@@ -231,7 +230,7 @@ int run() {
     return 0;
 }
 }
-int main() { if (int bad = WarsBots::run()) return bad; WarsBots::sticky = 1; WarsBots::handover = false; return WarsBots::run(); }
+int main() { return WarsBots::run(); }
 """
 
 out = ROOT / 'units'

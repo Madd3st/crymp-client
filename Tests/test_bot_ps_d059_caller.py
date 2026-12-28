@@ -1,13 +1,12 @@
 """D-059 actual-caller regression (Codex BLOCK 1588030a, item 3: teamHasTac must be a real native signal).
 
-Compiles the real D059Scan and PlanConfig from Code/CryGame/Bots/BotPSCapture.cpp with the real BotTeamOrders.h and
+Compiles the real D059Scan and PlanConfig from Code/CryGame/Bots/BotPSCapture.cpp with the real BotStickyOrders.h and
 small engine mocks (actor iterator, inventory, game rules), then feeds the resulting config into the real
-PlanTeamOrders and checks:
+PlanStickyOrders and checks:
   1. a living team member with a TACGun in the native inventory sets the team's TAC (sticky for the level): the other
      team, a dead holder and other classes do not; a later plan with that config frees the prototype defender;
   2. TAC stays after the holder loses the gun or dies (sticky, PS ORDER tac logged once);
-  3. wb_bot_ps_hold 0: PlanConfig is stage 1 (d059 false, teamHasTac false) even with TAC seen;
-  4. an enemy within 40 m of an owned point refreshes its contact time, a team mate or an enemy at 41 m does not.
+  3. an enemy within 40 m of an owned point refreshes its contact time, a team mate or an enemy at 41 m does not.
 Engine boundaries are mocked; this is not a game test.
 """
 from pathlib import Path
@@ -27,7 +26,7 @@ PRE = r'''
 #include <set>
 #include <string>
 #include <vector>
-#include "CryGame/Bots/BotTeamOrders.h"
+#include "CryGame/Bots/BotStickyOrders.h"
 using namespace WarsBots;
 struct Vec3 { float x = 0, y = 0, z = 0; Vec3() {} Vec3(float a, float b, float c) : x(a), y(b), z(c) {}
     Vec3 operator-(const Vec3& b) const { return Vec3(x - b.x, y - b.y, z - b.z); }
@@ -70,20 +69,17 @@ int main() {
     std::vector<TeamTarget> t(2); t[0].id = 344; t[0].kind = PsKind::Prototype; t[0].owner = 1; t[0].reachable = true;
     t[1].id = 96; t[1].kind = PsKind::Bunker; t[1].owner = 0; t[1].reachable = true;
     std::vector<TeamBot> bots(4); for (unsigned i = 0; i < 4; ++i) bots[i].id = 100 + i;
-    auto holds = [&](const TeamPlanConfig& cfg) { int h = 0; for (const TeamOrder& o : PlanTeamOrders(t, bots, 1, 0.f, TeamEvent::None, {}, cfg)) h += o.hold; return h; };
-    check(holds(PlanConfig(c.teams[1], 1)) == 1, "no TAC yet: the prototype keeps one defender");
+    auto holds = [&](const TeamPlanConfig& cfg) { int h = 0; for (const TeamOrder& o : PlanStickyOrders(t, bots, 1, 0.f, TeamEvent::None, {}, cfg, {})) h += o.hold; return h; };
+    check(holds(PlanConfig(c.teams[1])) == 1, "no TAC yet: the prototype keeps one defender");
     // 2. a living team-1 member buys/picks up a TACGun: TAC, the prototype defender is free
     g_actors[0].inv.items["TACGun"] = 1;
     D059Scan(c, rules, points, 2.f);
     check(c.teams[1].tac && g_tacLogs == 2, "living member with a TACGun: TAC for team 1, logged once");
-    check(PlanConfig(c.teams[1], 1).teamHasTac && holds(PlanConfig(c.teams[1], 1)) == 0, "with TAC: no prototype defender");
+    check(PlanConfig(c.teams[1]).teamHasTac && holds(PlanConfig(c.teams[1])) == 0, "with TAC: no prototype defender");
     g_actors[0].inv.items.clear(); g_actors[0].health = 0;
     D059Scan(c, rules, points, 3.f);
     check(c.teams[1].tac && g_tacLogs == 2, "TAC is sticky for the level, no second log");
-    // 3. wb_bot_ps_hold 0: stage 1 config even with TAC seen
-    const TeamPlanConfig off = PlanConfig(c.teams[1], 0);
-    check(!off.d059 && !off.teamHasTac, "flag OFF: stage 1 config");
-    // 4. contact time: an enemy within 40 m refreshes, a mate or an enemy at 41 m does not
+    // 3. contact time: an enemy within 40 m refreshes, a mate or an enemy at 41 m does not
     Commander k;
     g_actors = {A(5, 1, Vec3(10, 0, 0)), A(6, 2, Vec3(41, 0, 0))};
     D059Scan(k, rules, points, 5.f);
@@ -101,7 +97,7 @@ int main() {
 def build(repo: Path, out: Path) -> int:
     cap = (repo / 'Code/CryGame/Bots/BotPSCapture.cpp').read_text(encoding='utf-8-sig')
     t = (PRE + method(cap, 'void D059Scan(Commander& c, CGameRules& rules,') + '\n'
-         + method(cap, 'TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)') + '\n' + MAIN)
+         + method(cap, 'TeamPlanConfig PlanConfig(const TeamRuntime& tr)') + '\n' + MAIN)
     out.mkdir(parents=True, exist_ok=True)
     unit, exe = out / 'ps_d059_caller.cpp', out / 'ps_d059_caller.exe'
     unit.write_text(t, encoding='utf-8')

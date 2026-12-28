@@ -20,7 +20,7 @@
 
 | Значение | Переменные |
 | --- | --- |
-| 0 | `wb_ps_capture`, `wb_ps_buy`, `wb_ps_doors`, `wb_ps_vehicles`, `wb_ps_events`, `wb_bot_ps_squads`, `wb_bot_ps_sticky`, `wb_bot_ps_reach_dest` |
+| 0 | `wb_ps_capture`, `wb_ps_buy`, `wb_ps_doors`, `wb_ps_vehicles`, `wb_ps_events`, `wb_bot_ps_squads`, `wb_bot_ps_reach_dest` |
 
 ## Движение и восстановление
 

@@ -1,4 +1,4 @@
-// wb_bot_ps_sticky: rules, random states, and a toy match that plays the old and the new commander side by side.
+// Team commander: how a pair keeps its task, deaths and respawns, random states and a toy match.
 #include "CryGame/Bots/BotStickyOrders.h"
 #include <cmath>
 #include <cstdio>
@@ -37,7 +37,7 @@ struct Score { int captures = 0, given = 0, cancelled = 0; float wasted = 0; };
 
 // Two teams, 5 m/s, straight lines, 15 s in the zone to take a point, a random death now and then, respawn after 10 s.
 // Not a forecast for the game: it only shows what the planner itself does to otherwise equal matches.
-static Score Play(bool sticky, unsigned seed)
+static Score Play(unsigned seed)
 {
 	g_seed = seed;
 	const P base[3] = {{0, 0}, {0, 0}, {500, 500}};
@@ -68,10 +68,9 @@ static Score Play(bool sticky, unsigned seed)
 				t[i].path = Dist(base[team], kPos[i]);
 				for (int j = 0; j < 9; ++j) if (j != i && map[j].owner == team) t[i].path = std::min(t[i].path, Dist(kPos[i], kPos[j]));
 			}
-			TeamPlanConfig cfg; cfg.d059 = true;
+			const TeamPlanConfig cfg;
 			const auto cost = [&](unsigned bot, int id) { for (int i = 0; i < 9; ++i) if (kIds[i] == id) return Dist(units[team][bot - 100].p, kPos[i]); return 1e9f; };
-			orders[team] = sticky ? PlanStickyOrders(t, bots, team, now, pending[team], orders[team], cfg, cost)
-				: PlanTeamOrders(t, bots, team, now, pending[team], orders[team], cfg);
+			orders[team] = PlanStickyOrders(t, bots, team, now, pending[team], orders[team], cfg, cost);
 			pending[team] = TeamEvent::None;
 			for (const TeamOrder& o : orders[team])
 			{
@@ -111,7 +110,7 @@ static Score Play(bool sticky, unsigned seed)
 
 int main()
 {
-	TeamPlanConfig cfg; cfg.d059 = true;
+	const TeamPlanConfig cfg;
 	const TeamPathCost none;
     // Shore: #96 is still open when #689 needs a guard. Do not recall
     // someone already aboard if an equally suitable foot bot is close.
@@ -168,11 +167,6 @@ int main()
 		CHECK(next.size() == 1);
 		const Orders b = PlanStickyOrders(t, bots, 1, 90, TeamEvent::None, a, cfg, none);
 		for (const TeamOrder& o : a) CHECK(Same(&o, Of(b, o.bot)));
-		int oldMoves = 0;
-		const Orders was = PlanTeamOrders(Map(), bots, 1, 0, TeamEvent::None, {}, cfg);
-		const Orders event = PlanTeamOrders(t, bots, 1, 10, TeamEvent::Captured, was, cfg);
-		for (const TeamOrder& o : PlanTeamOrders(t, bots, 1, 40, TeamEvent::None, event, cfg)) oldMoves += o.target != taken && !Same(&o, Of(event, o.bot));
-		CHECK(oldMoves > 0);
 		t = Map();
 	}
 	// 3. The next target is the one near the pair, not the one near the base (same class: bunkers and energy).
@@ -284,18 +278,17 @@ int main()
 			prev = o;
 		}
 	}
-	// 9. Toy matches, same seeds: far fewer orders dropped before the point falls, and not fewer captures.
-	Score was, is;
+	// 9. Toy matches: most orders are carried through. The removed list-index planner took 979 points on the same seeds
+	//    and dropped 5719 of its 8374 orders.
+	Score sum;
 	for (unsigned seed = 1; seed <= 40; ++seed)
 	{
-		const Score a = Play(false, seed), b = Play(true, seed);
-		was.captures += a.captures; was.given += a.given; was.cancelled += a.cancelled; was.wasted += a.wasted;
-		is.captures += b.captures; is.given += b.given; is.cancelled += b.cancelled; is.wasted += b.wasted;
+		const Score s = Play(seed);
+		sum.captures += s.captures; sum.given += s.given; sum.cancelled += s.cancelled; sum.wasted += s.wasted;
 	}
-	std::printf("toy match x40  old: captures %d, orders %d, cancelled %d, %.0f km wasted | sticky: captures %d, orders %d, cancelled %d, %.0f km wasted\n",
-		was.captures, was.given, was.cancelled, was.wasted / 1000, is.captures, is.given, is.cancelled, is.wasted / 1000);
-	CHECK(is.cancelled * 4 < was.cancelled);
-	CHECK(is.captures >= was.captures);
+	std::printf("toy match x40: captures %d, orders %d, cancelled %d, %.0f km wasted\n", sum.captures, sum.given, sum.cancelled, sum.wasted / 1000);
+	CHECK(sum.cancelled * 3 < sum.given);
+	CHECK(sum.captures >= 979);
 	std::printf(failures ? "BotStickyOrdersTests FAIL %d\n" : "BotStickyOrdersTests PASS\n", failures);
 	return failures ? 1 : 0;
 }

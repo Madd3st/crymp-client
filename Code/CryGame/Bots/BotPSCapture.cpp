@@ -301,7 +301,7 @@ void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules& rules,const
 
 
 // ---------------------------------------------------------------------------------------------------------------
-// SPEC-005 stage 1: team commander runtime (wb_bot_ps_squads 1). Pure planning lives in BotTeamOrders.h; here: the
+// SPEC-005 stage 1: team commander runtime (wb_bot_ps_squads 1). Pure planning lives in BotStickyOrders.h; here: the
 // path-length cache built once per level/navmesh, ownership/energy/roster/respawn events, PS ORDER and PS OWN logs.
 namespace {
 
@@ -477,25 +477,24 @@ void D059Scan(Commander& c, CGameRules& rules, const std::vector<PsCapturePoint>
 	}
 }
 
-// The commander config of one team plan: D-059 only with wb_bot_ps_hold 1 (OFF: stage 1), TAC from D059Scan.
-TeamPlanConfig PlanConfig(const TeamRuntime& tr, int psHold)
+// The commander config of one team plan: TAC from D059Scan.
+TeamPlanConfig PlanConfig(const TeamRuntime& tr)
 {
 	TeamPlanConfig cfg;
-	cfg.d059 = psHold == 1;
-	cfg.teamHasTac = cfg.d059 && tr.tac;
+	cfg.teamHasTac = tr.tac;
 	return cfg;
 }
 
-// Use the same native area as capture, both for guard handover and the sticky order timeout.
+// Use the same native area as capture, both for guard handover and the order timeout.
 bool InsideOrderedArea(const Vec3& pos, int team, const TeamOrder* previous,
-                       const std::vector<PsCapturePoint>& points, bool sticky, bool teamHasTac)
+                       const std::vector<PsCapturePoint>& points, bool teamHasTac)
 {
 	if (!previous || previous->hold || previous->kind == PsKind::Spawn) return false;
 	for (const PsCapturePoint& p : points)
 	{
 		if (p.id != previous->target || !p.areaId) continue;
 		const bool handover = p.ownerTeam == team;
-		if (handover ? (teamHasTac || previous->kind != PsKind::Prototype) : !sticky) return false;
+		if (handover && (teamHasTac || previous->kind != PsKind::Prototype)) return false;
 		const bool inside = PSInsideCapture(p,pos);
 		if (handover)
 			WB_LOG(2, "[WarsBots] PS GUARD team=%d candidate=%u target=%d inside=%d", team,
@@ -505,7 +504,7 @@ bool InsideOrderedArea(const Vec3& pos, int team, const TeamOrder* previous,
 	return false;
 }
 
-// wb_bot_ps_sticky: how far a bot is from a target. No path query: straight to the nearest known place (own base or any
+// How far a bot is from a target. No path query: straight to the nearest known place (own base or any
 // point), then the cached walk from there. Unknown bot or no cached walk: huge, the planner falls back to TeamTarget::path.
 float TravelCost(const Commander& c, int team, const std::vector<PsCapturePoint>& points, const std::map<unsigned, Vec3>& where,
 	unsigned bot, int target)
@@ -589,8 +588,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		c.nextOwnLog = now + 60.f;
 	}
 
-	const int psHold = BotConfig::Get().psHold == 1 ? 1 : 0;
-	if (psHold) D059Scan(c, rules, points, now);
+	D059Scan(c, rules, points, now);
 
 	for (int team = 1; team <= 2; ++team)
 	{
@@ -647,21 +645,14 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		for (auto h = tr.holdPos.begin(); h != tr.holdPos.end();) h = roster.count(h->first) ? std::next(h) : tr.holdPos.erase(h);
 		if (now < tr.nextPlan && tr.pending == TeamEvent::None && !anyRespawn) continue;
 		tr.nextPlan = now + 5.f;
-		const bool sticky = psHold && BotConfig::Get().psSticky == 1;
-		if (psHold && (sticky || !tr.tac))
+		for (TeamBot& b : bots)
 		{
-			for (TeamBot& b : bots)
-			{
-				const auto pos = where.find(b.id);
-				if (pos == where.end() || b.respawned) continue;
-				b.insideCapture = InsideOrderedArea(pos->second, team, TeamOrdersDetail::FindPrev(tr.orders, b.id),
-					points, sticky, tr.tac);
-			}
+			const auto pos = where.find(b.id);
+			if (pos == where.end() || b.respawned) continue;
+			b.insideCapture = InsideOrderedArea(pos->second, team, TeamOrdersDetail::FindPrev(tr.orders, b.id), points, tr.tac);
 		}
-		std::vector<TeamOrder> next = sticky
-			? PlanStickyOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold),
-				[&](unsigned bot, int target) { return TravelCost(c, team, points, where, bot, target); })
-			: PlanTeamOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr, psHold));
+		std::vector<TeamOrder> next = PlanStickyOrders(targets, bots, team, now, tr.pending, tr.orders, PlanConfig(tr),
+			[&](unsigned bot, int target) { return TravelCost(c, team, points, where, bot, target); });
 		for (const TeamOrder& o : next)
 		{
 			if (o.since != now) continue;   // unchanged task: no line

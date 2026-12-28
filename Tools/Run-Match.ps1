@@ -1,7 +1,7 @@
 <#
 Headless bot matches on this PC, any map, then the order report. One script instead of a copy per QA archive.
 
-  ./Tools/Run-Match.ps1 -Build E:/WarsBots/Builds/<sha> -Map PS/Shore -Runs 3 -Name sticky -Set wb_bot_ps_sticky=1
+  ./Tools/Run-Match.ps1 -Build E:/WarsBots/Builds/<sha> -Map PS/Shore -Runs 3 -Name rides -Set wb_ps_vehicles=1
   ./Tools/Run-Match.ps1 -Build E:/WarsBots/Builds/<sha> -Map IA/Steelmill -Runs 1
 
 -Build: extracted CI pair with sha256.txt. Use -ExpectedSha <40 hex> to require its exact source.json.
