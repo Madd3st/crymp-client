@@ -17,6 +17,22 @@ def move(t, hp=100):
 
 
 class MotionCases(unittest.TestCase):
+    def test_hull_needs_own_swim_detour_and_sustained_goal_progress(self):
+        start = "53 MOTION start actor=7 case=hull pos=(2087.774,1895.64,98.09)"
+        def at(t, y):
+            return f"{t} MOVE TRACE actor=7 kind=bot side=server health=100 swim=1 pos=(2087.77,{y},98.1)"
+        prefix = [start] + [at(t, 1895.6) for t in range(54, 64)]
+        detour = "63.1 SWIM DETOUR actor=7 found=1"
+        away = [at(t, 1895.6 - min(8, t-63)*3) for t in range(64, 74)]
+        good = prefix + [detour] + away
+        self.assertEqual(grade_motion(good, 6)["hull"], 20)
+        for bad in ([], [detour.replace("actor=7", "actor=8")], [detour.replace("found=1", "found=0")],
+                    [detour, "63.5 death observed actor=7"]):
+            self.assertIsNone(grade_motion(prefix+bad+away, 6)["hull"])
+        for rows in (good[:-1], good[:-2]+[good[-1]], good[:-1]+[at(73, 1895.6)],
+                     [s.replace("side=server", "side=client") for s in good]):
+            self.assertIsNone(grade_motion(rows, 6)["hull"])
+
     def test_rejected_slot_requires_inward_motion_and_continuous_support(self):
         start = "53 MOTION start actor=7 case=wait14 pos=(2115.418,1881.034,90.125)"
         def at(t, y):

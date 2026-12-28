@@ -154,13 +154,14 @@ bool RangeEnabled()
 bool BotBrain::MotionRange(CPlayer& actor,float dt)
 {
     const int mode=BotConfig::Get().qaMotion;
-    if (mode<1 || mode>5 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
+    if (mode<1 || mode>6 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
     if (m_number!=2 && m_number!=4) return true;
     const float clock=gEnv->pTimer->GetCurrTime();
     if (clock<52.f) return true;
-    const bool ladder=m_number==2;
+    const bool hull=m_number==2 && mode==6;
+    const bool ladder=m_number==2 && !hull;
     const bool queue=ladder && (mode==4 || mode==5);
-    const char* fixture=!ladder ? "shore" : mode==5 ? "wait14" : mode==4 ? "queue14" :
+    const char* fixture=hull ? "hull" : !ladder ? "shore" : mode==5 ? "wait14" : mode==4 ? "queue14" :
         mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
     if (!m_motionPhase)
     {
@@ -171,7 +172,7 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
             auto* player=CPlayer::FromIActor(other);
             if (player && !player->IsWarsBotActor()) return false;
         }
-        const Vec3 start=!ladder ? Vec3(2085.63f,1769.67f,97.56f) :
+        const Vec3 start=hull ? Vec3(2087.774f,1895.64f,98.09f) : !ladder ? Vec3(2085.63f,1769.67f,97.56f) :
             mode==5 ? Vec3(2115.418f,1881.034f,90.125f) :
             mode==4 ? Vec3(2119.76f,1881.04f,90.125f) :
             mode==2 ? Vec3(2116.25f,1882.14f,89.57f) :
@@ -236,8 +237,10 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
         ExecuteIntent(actor,dt);
         return true;
     }
-    const Vec3 goal=ladder ? Vec3(2115.5f,1879.9f,90.16f) : Vec3(2135.32f,1482.51f,111.06f);
-    const Vec3 step=ladder ? goal : Steer(feet,goal,344);
+    // deckBrake run-03 #2. Exercise the normal probe timer and path search.
+    const Vec3 goal=hull ? Vec3(1968.99f,1535.72f,100.57f) :
+        ladder ? Vec3(2115.5f,1879.9f,90.16f) : Vec3(2135.32f,1482.51f,111.06f);
+    const Vec3 step=ladder ? goal : Steer(feet,goal,hull ? 689 : 344);
     m_intent.meshPath=ladder || m_meshPathActive;
     WBI_MOVETO(step,step+Vec3(0,0,1.2f));
     if (!ladder) TravelGait((goal-feet).GetLength());
