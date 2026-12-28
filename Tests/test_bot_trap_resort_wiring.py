@@ -81,10 +81,12 @@ namespace Script {bool CallMethod(void*,const char*,void*){++kills;return true;}
 #include "CryGame/Bots/BotNavMeshCore.h"
 NavMeshCore mesh;
 #else
-bool allow=false; int navCalls=0;struct NavMeshCore {bool Project(const float*,float*,float,float,float){return true;} unsigned PolyAt(const float*){++navCalls;return allow;} bool RayClear(const float*,const float*){++navCalls;return allow;}} mesh;
+bool allow=false; int navCalls=0;struct NavMeshCore {bool Project(const float*,float*,float,float,float,bool water=false){return !water;} unsigned PolyAt(const float*){++navCalls;return allow;} bool RayClear(const float*,const float*){++navCalls;return allow;}} mesh;
 #endif
 NavMeshCore* CurrentNavMesh(){return &mesh;}
-struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;bool trapStep=false,strafe=false,unstickClimb=false,unstickStrength=false;float arrive=0.8f;};
+bool physicalEntry=false;
+struct BotMovement {bool MeshEntryClear(CPlayer&,const Vec3&,const char*&){return physicalEntry;}};
+struct Intent {Vec3 destination,aim;BotJump jump=BotJump::None;BotGait gait=BotGait::Run;int suitMode=0;BotCombatIntent combat=BotCombatIntent::None;TrapLeg trapLeg=TrapLeg::None;bool strafe=false,unstickClimb=false,unstickStrength=false;float arrive=0.8f;};
 struct BB {bool canMove=true,waterMovement=false,grounded=true;int mode=0;float nextJump=0,energy=200;};
 struct Resettable {void Reset(){} };struct Combat {void StopFire(){}};struct Loco {void Stop(CPlayer&){}};
 #define WB_LOG(...) ((void)0)
@@ -143,6 +145,25 @@ int main(int argc,char** argv) {
     std::string err;
     if (argc!=2 || !mesh.LoadFile(argv[1],&err)) return 2;
     CPlayer actor;
+    // At the #14 start a wider projection by itself is insufficient. Only
+    // a supported dry approach permits a short leg. Entry is not release.
+    for (bool grounded : {false,true}) {
+        Vec3 p(2116.25f,1882.14f,89.575f);
+        BotBrain b; b.m_blackboard.grounded=grounded;
+        b.m_trapResort.Begin(p.x,p.y,0);
+        physicalEntry=true;
+        b.RunTrapResort(actor,p);
+        b.m_now=2.f; b.RunTrapResort(actor,p);
+        if (!grounded) {
+            if (b.m_trapResort.stepsRequested || b.m_trapResort.rejectedSlots!=1) return 20;
+            continue;
+        }
+        Vec3 q=b.m_intent.destination;
+        if (b.m_intent.trapLeg!=TrapLeg::MeshEntry || q.y>1880.55f || q.y<1880.45f || q.z<90.f) return 21;
+        b.m_now=2.2f; b.RunTrapResort(actor,q);
+        if (!b.m_trapResort.Active() || b.m_trapResort.Freed()) return 22;
+    }
+    physicalEntry=false;
     for (Vec3 p : {Vec3(2115.93f,1879.69f,90.12f), Vec3(2116.212f,1879.691f,90.125f),
                    Vec3(2116.25f,1882.14f,89.57f)})
     for (Vec3 target : {p+Vec3(1,0,0), Vec3(2115.34f,1879.85f,90.16f)}) {
@@ -166,7 +187,7 @@ int main(int argc,char** argv) {
             }
             float a[]={p.x,p.y,p.z}, q[]={goal.x,goal.y,goal.z};
             if (d<2 || !mesh.PolyAt(q) || !mesh.RayClear(a,q)) return 3;
-            if (!b.m_intent.trapStep || d-b.m_intent.arrive < b.m_trapResort.freedDist) return 9;
+            if (b.m_intent.trapLeg!=TrapLeg::Step || d-b.m_intent.arrive < b.m_trapResort.freedDist) return 9;
             if (i>1 && (previous-p).x*(goal-p).x>=0.f) return 8;
             previous=goal;
             if (b.m_trapResort.stepsRequested!=(i+1)/2 || b.m_trapResort.rejectedSlots) return 7;

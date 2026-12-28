@@ -1,5 +1,6 @@
 // WarsBots local movement prototype. See LICENSE.txt.
 #pragma once
+#include "BotTrapWatchdog.h"
 #include "CryCommon/CryMath/Cry_Math.h"
 #include "CryCommon/CryAISystem/IAgent.h"
 class CActor;
@@ -11,7 +12,8 @@ public:
 	void Reset();
 	void Stop(CActor& actor);
 	// Returns whether a safe local movement request was accepted, not arrival.
-	bool Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed=2.5f, EStance stance=STANCE_STAND, float probe=1.5f, bool jumpTraverse=false, bool strafe=false, float pseudo=-1.f, bool meshGuided=false, float arrive=0.8f, bool waterMovement=false, bool retreat=false);
+	bool Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed=2.5f, EStance stance=STANCE_STAND, float probe=1.5f, bool jumpTraverse=false, bool strafe=false, float pseudo=-1.f, bool meshGuided=false, float arrive=0.8f, bool waterMovement=false, TrapLeg leg=TrapLeg::None);
+	bool MeshEntryClear(CActor& actor, const Vec3& goal, const char*& reason) const;
 	void Aim(CActor& actor, const Vec3& target);
 	// Look-only request (view/aim/fire targets); move target, speed and body target stay as requested last.
 	void Look(CActor& actor, const Vec3& target);

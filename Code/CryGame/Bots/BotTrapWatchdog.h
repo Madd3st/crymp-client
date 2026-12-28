@@ -39,6 +39,7 @@ inline const char* TrapResortName(TrapResortAction a)
  default: return "none";
  }
 }
+enum class TrapLeg { None, Step, MeshEntry };
 class TrapLastResort {
 public:
  float attemptTime=2.f;   // seconds per attempt
@@ -51,7 +52,8 @@ public:
  int Attempt() const { return m_next; }
  int stepsRequested=0, jumpsRequested=0, rejectedSlots=0;
  float stepX=0, stepY=0;
- void ClearRequests() { stepsRequested=jumpsRequested=rejectedSlots=0; }
+ TrapLeg leg=TrapLeg::None;
+ void ClearRequests() { stepsRequested=jumpsRequested=rejectedSlots=0; leg=TrapLeg::None; }
  // The action to start at this tick (each once), or None. Freed ends the series (Freed() true, Active() false).
  TrapResortAction Update(float x,float y,bool grounded,float now)
  {
