@@ -1,6 +1,6 @@
 # WarsBots · 28 декабря 2026
 
-**Power Struggle, Shore, 15 ботов. Приёмка не пройдена.** Рабочая ветка [warsbots/feature/ride-teams](https://github.com/Madd3st/crymp-client/tree/warsbots/feature/ride-teams), база `warsbots/dev`. [Черновик №69](https://github.com/Madd3st/crymp-client/pull/69) заканчивается на `01391887` и не включает последние исправления. Перед интеграцией проверить итоговое дерево и матрицу PR.
+**Power Struggle, Shore, 15 ботов. Приёмка не пройдена.** База разработки — [warsbots/dev](https://github.com/Madd3st/crymp-client/tree/warsbots/dev). [Интеграция Shore](https://github.com/Madd3st/crymp-client/commit/d8f936264830809e9a4b723f4935d4456bff843d) содержит изменения после [черновика №69](https://github.com/Madd3st/crymp-client/pull/69). Игровая приёмка остаётся отдельной задачей.
 
 ## Shore · выход из-под борта
 
