@@ -16,6 +16,82 @@ def move(t, hp=100):
 
 
 class Episodes(unittest.TestCase):
+    def test_wave_between_live_samples_breaks_circle_and_clears_order(self):
+        order = "1 PS ORDER team=2 bot=7 target=344 role=capture"
+        lines = [order] + [move(i) for i in range(1, 36)]
+        lines += ["35.14 death observed EntityId=7 health=-10",
+                  "35.18 PS REVIVE SEEN EntityId=7 health=100", move(35.25)]
+        lines += [move(i) for i in range(36, 67)]
+        rows, events, _, _ = parse(lines)
+        self.assertEqual(circles(rows[7])[0], [])
+        self.assertEqual([e["life"] for e in events[7]], [0, 0, 1])
+        self.assertEqual(rows[7][35].life, 1)
+        self.assertEqual(rows[7][35].order, {})
+
+    def test_death_zero_hp_and_late_wave_are_one_transition(self):
+        death = "1 death observed EntityId=7 health=-1"
+        wave = "2 PS REVIVE SEEN EntityId=7 health=100"
+        order = "2 PS ORDER team=2 bot=7 target=96 role=capture reason=respawn"
+        for signals in [[death], [death, move(1, 0)], [move(1, 0), death], [move(1, 0)]]:
+            for tick in [[order, move(2), wave], [wave, order, move(2)]]:
+                rows, events, _, _ = parse([move(0)] + signals + tick + [wave, move(2.25)])
+                self.assertEqual([r.life for r in rows[7]], [0, 1, 1])
+                self.assertEqual(rows[7][-1].order["target"], 96)
+                self.assertEqual([e["life"] for e in events[7] if e["tag"] == "death observed"],
+                                 [0] if death in signals else [])
+                self.assertEqual([e["life"] for e in events[7] if e["tag"] == "PS REVIVE SEEN"], [1])
+
+    def test_revive_without_death_and_same_frame_respawn_order(self):
+        lines = [move(0), "0.2 PS ORDER team=1 bot=7 target=96 role=capture reason=respawn",
+                 move(.2), "0.2 PS REVIVE SEEN EntityId=7 health=100", move(.5)]
+        rows = parse(lines)[0][7]
+        self.assertEqual([r.life for r in rows], [0, 1, 1])
+        self.assertEqual(rows[-1].order["life"], 1)
+
+    def test_reset_does_not_carry_warmup_orders_into_match(self):
+        lines = ["1 PS ORDER team=2 bot=8 target=344 role=capture reason=start",
+                 "2 Match participant removed EntityId=8 (scores cleared, no channel removed).",
+                 "3 PS ORDER team=2 bot=7 target=344 role=capture reason=start",
+                 "4 RIDE detached actor=7 arrived=1 requested=1", move(5)]
+        result = analyze(parse(lines), dict(window=[4, 6]))["assignments"]
+        self.assertEqual(result["outcomes"], {"open": 1})
+        self.assertEqual(result["attempts"][0]["actor"], 7)
+        self.assertIsNone(result["attempts"][0]["delivery_line"])
+
+    def test_native_shapes_are_distinct_from_intent_and_other_orders(self):
+        lines = ["1 PS ORDER team=2 bot=7 target=344 role=hold reason=start", move(1),
+                 "2 PS AREA actor=7 target=344 role=capture shape=330 inside=1 owner=2 teams=3",
+                 "3 PS AREA actor=7 target=344 role=hold shape=330 inside=-1 owner=2 teams=3",
+                 "3 PS AREA actor=7 target=344 role=hold shape=323 inside=1 owner=2 teams=3",
+                 "4 PS ORDER team=2 bot=7 target=0 role=none reason=lost", move(5)]
+        a, = analyze(parse(lines), dict(window=[1, 5]))["assignments"]["attempts"]
+        self.assertEqual(a["outcome"], "withdrawn")
+        self.assertIsNone(a["inside_line"])
+        self.assertEqual(a["native_inside_line"], 5)
+        self.assertEqual([(r["shape"], r["inside"]) for r in a["area_samples"]], [(330, -1), (323, 1)])
+
+    def test_assignment_outcomes_include_prior_context_and_separate_delivery(self):
+        lines = ["1 PS ORDER team=2 bot=7 target=344 role=capture reason=start",
+                 "3 RIDE detached actor=7 target=344 vehicle=1 arrived=1 requested=1",
+                 move(3), "4 death observed EntityId=7",
+                 "5 PS REVIVE SEEN EntityId=7",
+                 "5 PS ORDER team=2 bot=7 target=344 role=capture reason=respawn",
+                 "6 MOVE DECISION actor=7 move=0 reason=capture_inside requested=capture_inside "
+                 "writer=1 target=344 owner=1 goal=(1,2,3) step=(0,0,0)",
+                 "7 PS ORDER team=2 bot=7 target=344 role=hold reason=captured",
+                 "8 PS ORDER team=2 bot=7 target=96 role=capture reason=guard", move(9)]
+        result = analyze(parse(lines), dict(window=[2, 8]))["assignments"]
+        self.assertEqual(result["outcomes"], {"death": 1, "reassigned": 2, "open": 1})
+        a, b, c, d = result["attempts"]
+        self.assertTrue(a["carried_in"])
+        self.assertEqual(a["delivery_line"], 2)
+        self.assertIsNone(a["inside_line"])
+        self.assertEqual(b["inside_line"], 7)
+        self.assertIsNone(b["delivery_line"])
+        self.assertEqual((a["life"], b["life"]), (0, 1))
+        self.assertEqual(c["role"], "hold")
+        self.assertIsNone(d["end_line"])
+
     def test_trap_events_do_not_require_a_minute_in_a_circle(self):
         lines = [move(0), "0.1 #12 INTENT WHY actor=7 move=1",
                  "1 TRAP4 jump actor=7 attempt=1 phase=scheduled.",

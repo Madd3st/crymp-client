@@ -12,8 +12,8 @@ import sys
 EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
-EVENTS = ("death observed ", "PS REVIVE SEEN ", "PS ORDER team=", "PS HOLD ", "PS OWN ",
-          "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
+EVENTS = ("death observed ", "PS REVIVE SEEN ", "Match participant removed ", "PS ORDER team=", "PS HOLD ", "PS OWN ", "RIDE detached ",
+          "PS AREA ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
 
@@ -111,6 +111,17 @@ def parse(lines):
     lives, orders, numbers = Counter(), {}, {}
     jumps = {}
     dead = set()
+    awaiting_wave = set()
+    last_wave = {}
+
+    def close_life(actor):
+        if actor not in dead:
+            lives[actor] += 1
+            dead.add(actor)
+            awaiting_wave.add(actor)
+            orders.pop(actor, None)
+            jumps.pop(actor, None)
+
     peak = 0
     for line, text in enumerate(lines, 1):
         stamp, _, msg = text.partition(" ")
@@ -133,7 +144,7 @@ def parse(lines):
             continue
         if tag == "MOVE" and f.get("kind") != "bot":
             continue
-        key = f.get("EntityId") if tag in ("death observed", "PS REVIVE SEEN") else f.get("actor", f.get("bot"))
+        key = f.get("EntityId") if tag in ("death observed", "PS REVIVE SEEN", "Match participant removed") else f.get("actor", f.get("bot"))
         if key is None:
             if tag == "MOVE":
                 raise ValueError(f"missing actor on line {line}")
@@ -145,9 +156,8 @@ def parse(lines):
         if tag == "MOVE":
             if float(f["health"]) <= 0:
                 if actor not in dead:
-                    lives[actor] += 1
-                    dead.add(actor)
-                    orders.pop(actor, None)
+                    events[actor].append(dict(line=line, t=t, life=lives[actor], tag="trace death"))
+                    close_life(actor)
                 continue
             dead.discard(actor)
             if rows[actor] and t < rows[actor][-1].t:
@@ -155,8 +165,39 @@ def parse(lines):
             rows[actor].append(Sample(t, line, lives[actor], position(f["pos"]),
                                       float(f["speed"]), orders.get(actor, {})))
             continue
+        if tag == "PS REVIVE SEEN":
+            if actor not in awaiting_wave and last_wave.get(actor) == t:
+                continue
+            if actor not in awaiting_wave:
+                # Missing death marker. PostUpdate may have already sampled the new
+                # actor and the commander may have issued its order in this frame.
+                new = orders.get(actor)
+                close_life(actor)
+                if new and new["t"] == t and new["reason"] == "respawn":
+                    new["life"] = lives[actor]
+                    orders[actor] = new
+                if rows[actor] and rows[actor][-1].t == t:
+                    rows[actor][-1].life = lives[actor]
+                    rows[actor][-1].order = orders.get(actor, {})
+            awaiting_wave.discard(actor)
+            dead.discard(actor)
+            last_wave[actor] = t
         event = dict(line=line, t=t, life=lives[actor], tag=tag, reason=f.get("reason", UNKNOWN))
-        if tag == "TRAP4":
+        if tag == "Match participant removed":
+            # The warm-up roster is removed at game reset, before the scoring window.
+            close_life(actor)
+            awaiting_wave.discard(actor)
+            event["life"] = lives[actor]-1
+        elif tag == "death observed":
+            # A wave can happen entirely between two positive-health samples.
+            close_life(actor)
+            event["life"] = lives[actor]-1
+        elif tag == "RIDE detached":
+            event.update(target=int(f.get("target", 0)), delivered=f.get("arrived") == f.get("requested") == "1")
+        elif tag == "PS AREA":
+            event.update(target=int(f["target"]), role=f["role"], shape=int(f["shape"]), inside=int(f["inside"]),
+                         owner=int(f["owner"]), teams=int(f["teams"]))
+        elif tag == "TRAP4":
             action = msg.partition("TRAP4 ")[2].split()[0]
             # Legacy step logs also record blocked probes as zero-distance steps.
             if action == "step" and "dist" in f and float(f["dist"]) == 0:
@@ -280,7 +321,9 @@ def wave_orders(events, numbers, low, high):
         previous = cycle = None
         for e in stream:
             tag = e["tag"]
-            if tag == "death observed":
+            if tag == "Match participant removed":
+                previous = cycle = None
+            elif tag in ("death observed", "trace death"):
                 cycle = dict(death_line=e["line"], old_target=previous and previous["target"], old_path_lines=[])
                 previous = None
             elif tag == "PS ORDER team=":
@@ -317,6 +360,51 @@ def wave_orders(events, numbers, low, high):
                 stale=sum(w["stale"] for w in waves), waves=sorted(waves, key=lambda w: w["revive_line"]))
 
 
+def assignments(events, low, high):
+    """Diagnostic timeline. A native entry or a dismount is not a capture credit."""
+    attempts = []
+    for actor, stream in events.items():
+        active = None
+        for e in stream:
+            if e["t"] > high:
+                break
+            tag = e["tag"]
+            order = tag == "PS ORDER team="
+            if active:
+                end = None
+                if e["life"] != active["life"]:
+                    end = UNKNOWN
+                elif tag in ("death observed", "trace death"):
+                    end = "death"
+                elif tag == "Match participant removed":
+                    end = "removed"
+                elif order:
+                    if (e["target"], e["role"]) == (active["target"], active["role"]) and e["reason"] != "respawn":
+                        continue
+                    end = "reassigned" if e["target"] else "withdrawn"
+                if end:
+                    active.update(outcome=end, end_line=e["line"], end=e["t"], end_reason=e.get("reason", UNKNOWN))
+                    active = None
+                elif e.get("target") == active["target"]:
+                    if tag == "RIDE detached" and e["delivered"] and not active["delivery_line"]:
+                        active["delivery_line"] = e["line"]
+                    if tag == "PS AREA" and e["role"] == active["role"]:
+                        active["area_samples"].append({k: e[k] for k in ("line", "t", "shape", "inside", "owner", "teams")})
+                        if e["inside"] == 1 and not active["native_inside_line"]:
+                            active["native_inside_line"] = e["line"]
+                    if (tag == "MOVE DECISION" and e["requested"] in ("capture_inside", "contested_advance", "hold_inside")
+                            and not active["inside_line"]):
+                        active["inside_line"] = e["line"]
+            if order and e["target"] and e["role"] in ("capture", "hold"):
+                active = dict(actor=actor, life=e["life"], target=e["target"], role=e["role"], team=e["team"],
+                              line=e["line"], start=e["t"], carried_in=e["t"] < low, outcome="open",
+                              delivery_line=None, inside_line=None, native_inside_line=None, area_samples=[],
+                              end_line=None, end=None)
+                attempts.append(active)
+    attempts = [a for a in attempts if a["end"] is None or a["end"] >= low]
+    return dict(attempts=attempts, outcomes=Counter(a["outcome"] for a in attempts))
+
+
 def analyze(data, window):
     rows, events, ownership, numbers = data
     low, high = window["window"]
@@ -344,7 +432,7 @@ def analyze(data, window):
     elif not peaks:
         raise ValueError("No live bot MOVE TRACE samples in this interval")
     return dict(window=[low, high], matches_reference=matches, expected=expected, trap4=traps,
-                respawns=wave_orders(events, numbers, low, high),
+                respawns=wave_orders(events, numbers, low, high), assignments=assignments(events, low, high),
                 peaks=peaks, flagged=len(actual), episodes=episodes)
 
 
@@ -384,6 +472,7 @@ def main():
                   f"reference match: {w['matches_reference']}", "TRAP4:", dict(Counter(e["action"] for e in w["trap4"])),
                   "jump refusals:", sum("jump_refusal" in e for e in w["trap4"]),
                   "flagged:", w["flagged"], "episodes:", len(w["episodes"]),
+                  "assignments:", dict(w["assignments"]["outcomes"]),
                   "respawns:", {k: v for k, v in w["respawns"].items() if k != "waves"}, file=sys.stderr)
     output = json.dumps(reports, indent=2)
     if args.output:

@@ -4,7 +4,8 @@ Headless bot matches on this PC, any map, then the order report. One script inst
   ./Tools/Run-Match.ps1 -Build E:/WarsBots/Builds/<sha> -Map PS/Shore -Runs 3 -Name sticky -Set wb_bot_ps_sticky=1
   ./Tools/Run-Match.ps1 -Build E:/WarsBots/Builds/<sha> -Map IA/Steelmill -Runs 1
 
--Build: folder with CryMP-Server64.exe from a green CI run. Results: <Out>/<map>-<name>-<date>/run-NN.
+-Build: extracted CI pair with sha256.txt. Use -ExpectedSha <40 hex> to require its exact source.json.
+Results: <Out>/<map>-<name>-<date>/run-NN.
 Every run gets its own LOCALAPPDATA with the navmesh of this checkout and no learned memory, so runs are independent and
 the live Memory/Navmesh are never touched. It refuses to start next to a running game and stops only its own process.
 #>
@@ -19,11 +20,14 @@ param(
 	[string[]]$Bots = @('6 normal', '6 veteran', '3 elite'),
 	[string]$Game = 'E:/Steam/steamapps/common/Crysis',
 	[string]$Out = 'E:/WarsBots/Matches',
-	[int]$Port = 46180
+	[int]$Port = 46180,
+	[string]$ExpectedSha
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $mode, $level = $Map.Split('/')
+$pair = & "$PSScriptRoot/Read-MatchBuild.ps1" $Build $ExpectedSha
+if (!$pair.ci) { Write-Warning 'Legacy pair. File checksums match but the build revision is unknown.' }
 $exe = (Resolve-Path -LiteralPath (Join-Path $Build 'CryMP-Server64.exe')).Path
 if (!(Test-Path -LiteralPath "$Game/Game/Levels/Multiplayer/$Map")) { throw "Map $Map is not installed" }
 $mesh = @(Get-ChildItem -LiteralPath "$repo/Tools/RecastBake/meshes" -File -Filter "$level.*")
@@ -44,9 +48,15 @@ foreach ($b in $Bots) { $launch += "+wb_add $b" }
 
 $root = Join-Path $Out ("$level-$Name-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
-[ordered]@{ map = $Map; name = $Name; build = $exe; server_sha256 = (Get-FileHash -LiteralPath $exe).Hash
-	checkout = (git -C $repo rev-parse HEAD); settings = $settings; bots = $Bots; seconds = $Seconds } |
-	ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$root/match.json" -Encoding utf8
+$checkout = git -C $repo rev-parse HEAD
+if ($LASTEXITCODE) { throw 'Cannot identify the QA checkout' }
+$changes = @(git -C $repo status --porcelain)
+if ($LASTEXITCODE) { throw 'Cannot identify local changes' }
+[ordered]@{ schema = 2; map = $Map; name = $Name; build = $exe; server_sha256 = $pair.server_sha256
+	client_sha256 = $pair.client_sha256; ci = $pair.ci; checkout = $checkout; dirty = ($changes.Count -gt 0)
+	mesh = @($mesh | ForEach-Object { @{file=$_.Name; sha256=(Get-FileHash -LiteralPath $_.FullName).Hash} })
+	initial_memory = 'empty'; settings = $settings; bots = $Bots; seconds = $Seconds } |
+	ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$root/match.json" -Encoding utf8
 
 function Get-TraceTime([string]$path) {
 	# the server keeps the file open: read the tail with sharing
@@ -63,6 +73,12 @@ function Get-TraceTime([string]$path) {
 
 $failed = 0
 for ($i = 1; $i -le $Runs; $i++) {
+	if ($i -gt 1) {
+		$current = & "$PSScriptRoot/Read-MatchBuild.ps1" $Build $ExpectedSha
+		if ($current.server_sha256 -ne $pair.server_sha256 -or $current.client_sha256 -ne $pair.client_sha256) {
+			throw 'Game binaries changed between runs'
+		}
+	}
 	$busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(CryMP|Crysis)' })
 	if ($busy.Count) { throw "Game or server already running (pid $($busy.Id -join ', ')); nothing stopped" }
 	if (Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue) { throw "UDP $Port is in use" }
@@ -95,7 +111,7 @@ for ($i = 1; $i -le $Runs; $i++) {
 		$added = (Select-String -LiteralPath $trace -Pattern ' created EntityId=').Count
 		if (!$added) { $problem = 'no bots were created' }
 	} elseif (!$problem) { $problem = 'no bot trace' }
-	if ($problem) { $failed++; Write-Warning "run ${i}: $problem" }
+	if ($problem) { $failed++; Write-Warning "run ${i}: $problem"; break }
 }
 if ($mode -eq 'PS') {
     & python -B "$repo/Tools/OfflineCheck/ride_report.py" @(Get-ChildItem -LiteralPath $root -Directory -Filter 'run-*' | ForEach-Object FullName) --output "$root/rides.json"
