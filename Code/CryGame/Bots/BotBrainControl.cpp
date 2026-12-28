@@ -159,7 +159,12 @@ void BotBrain::ApplyLookPolicy(CPlayer& actor)
 	else if (IEntity* item=gEnv->pEntitySystem->GetEntity(m_upgradeTarget?m_upgradeTarget:m_weaponTarget))
 	{ interest=item->GetWorldPos(); hasInterest=true; }
 	LookVec pts[8]; int n=0;
-	for (size_t i=m_pathIndex; i<m_path.size() && n<8; ++i) pts[n++]=LookVec{m_path[i].x,m_path[i].y,m_path[i].z};
+	// Swimming is view-relative. TryRide can bypass Steer while the cached
+	// path still leads away from the boat. Keep the usual LOS and turn limits.
+	if (m_intent.move && m_intent.swimToBoard)
+		pts[n++]=LookVec{m_intent.destination.x,m_intent.destination.y,feet.z};
+	else
+		for (size_t i=m_pathIndex; i<m_path.size() && n<8; ++i) pts[n++]=LookVec{m_path[i].x,m_path[i].y,m_path[i].z};
 	if (n==0 && m_intent.move)
 	{
 		// No route (BotNav fallback): look where the body actually goes, not at the far goal behind the wall.

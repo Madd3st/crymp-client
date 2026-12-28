@@ -663,9 +663,10 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
         else if (RideDistance({p.x,p.y,p.z},b)<3.f)
         {
             const Vec3 board(b[0],b[1],b[2]);
-            const Vec3 step=m_ride.plan.boat && m_blackboard.swimming ? board : Steer(pos,board);
+            const bool directSwim=m_ride.plan.boat && m_blackboard.swimming;
+            const Vec3 step=directSwim ? board : Steer(pos,board);
             m_intent.psAction="boarding";
-            WBI_MOVETO(step,p);
+            WBI_MOVETO(step,p,directSwim);
             TravelGait((p-pos).GetLength());
             ExecuteIntent(actor,dt);
             return true;
