@@ -1,9 +1,45 @@
 #include "PortIncludes.h"
 #define WB_BRAIN_BASE 3000
 #include "BotBrainInternal.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace WarsBots
 {
+namespace {
+// Sample only for wb_path_trace. Windows accounts CPU time in coarse
+// increments. Cycles are independent evidence, not a conversion to ms.
+struct PathThreadSample
+{
+	long long ticks=-1, cycles=-1;
+	static PathThreadSample Read()
+	{
+		PathThreadSample s;
+#ifdef _WIN32
+		const auto thread=GetCurrentThread();
+		FILETIME created, exited, kernel, user;
+		if (GetThreadTimes(thread,&created,&exited,&kernel,&user))
+		{
+			auto ticks100ns=[](FILETIME t) { return (static_cast<long long>(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
+			s.ticks=ticks100ns(kernel)+ticks100ns(user);
+		}
+		ULONG64 count=0;
+		if (QueryThreadCycleTime(thread,&count)) s.cycles=static_cast<long long>(count);
+#endif
+		return s;
+	}
+	double MsSince(PathThreadSample start) const
+	{
+		return start.ticks>=0 && ticks>=start.ticks ? (ticks-start.ticks)*.0001 : -1.;
+	}
+	long long CyclesSince(PathThreadSample start) const
+	{
+		return start.cycles>=0 && cycles>=start.cycles ? cycles-start.cycles : -1;
+	}
+};
+}
+
 // Long moves use native Speed sprint like a player holding Shift, with energy hysteresis;
 // occasionally a forward Strength jump once Speed has been held long enough to switch modes.
 void BotBrain::TravelGait(float distance)
@@ -128,19 +164,22 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 			if (layered || avoid) mesh->SetCostContext(&cost);
 			const bool tracing=BotConfig::Get().pathTrace==1;
 			int nodes=0;
+			const auto before=tracing ? PathThreadSample::Read() : PathThreadSample{};
 			const auto queryStart = std::chrono::steady_clock::now();
 			found = mesh->FindPathLinks(a, b, xyz, m_pathLinks, &why, waterStart ? &water : nullptr, tracing ? &nodes : nullptr);
 			const float queryMs=std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
+			const auto after=tracing ? PathThreadSample::Read() : PathThreadSample{};
 			PathQueryTimed(queryMs, gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
 			if (layered || avoid) mesh->SetCostContext(nullptr);
 			if (found && retry) m_trafficRetry.Succeeded(m_now);
 			if (!found && allowRetry && !retry && !std::strcmp(why,"search_exhausted"))
 				m_trafficRetry.Arm(m_now,mesh->TopologyVersion(),waterStart);
 			if (tracing)
-				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d shoreRetry=%d slopeRetry=%d",
+				WB_LOG(2, "[WarsBots] #%d PATHQUERY actor=%u ps=%d start=(%.2f,%.2f,%.2f) goal=(%.2f,%.2f,%.2f) trigger=%s result=%s nodes=%d ms=%.4f water=%d layered=%d avoid=%d blocks=%d points=%d trafficRetry=%d shoreRetry=%d slopeRetry=%d threadMs=%.4f cycles=%lld",
 					m_number,m_actorId,m_psTarget,feet.x,feet.y,feet.z,goal.x,goal.y,goal.z,
 					(goal-m_pathGoal).GetLengthSquared()>16.f?"goal":m_nextRepath<=0.f?"reset":m_path.empty()?"retry":"refresh",
-					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry),int(shore!=nullptr),int(slope!=nullptr));
+					found?"ok":why,nodes,queryMs,int(waterStart),int(layered),int(avoid),cost.blockCount,cost.pointCount,int(retry),int(shore!=nullptr),int(slope!=nullptr),
+					after.MsSince(before),after.CyclesSince(before));
 			if (!found) m_pathLinks.clear();
 			m_meshPathActive = found;
 			m_path.clear();
