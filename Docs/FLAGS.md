@@ -26,7 +26,7 @@
 
 | Значение | Переменные |
 | --- | --- |
-| 0 | `wb_bot_ladder`, `wb_bot_ladder_ban`, `wb_bot_sub_exit`, `wb_bot_unstick`, `wb_trap_recovery`, `wb_bot_path_progress`, `wb_reachable_goals`, `wb_hotspot_all_nodes` |
+| 0 | `wb_bot_ladder`, `wb_bot_ladder_ban`, `wb_bot_ladder_follow`, `wb_bot_link_ready`, `wb_bot_sub_exit`, `wb_bot_unstick`, `wb_trap_recovery`, `wb_bot_path_progress`, `wb_reachable_goals`, `wb_hotspot_all_nodes` |
 | 1 | `wb_bot_navmesh`, `wb_bot_jump_links`, `wb_bot_corners`, `wb_bot_link_failfast`, `wb_bot_jump_sanity`, `wb_bot_pace`, `wb_bot_turn_cap`, `wb_bot_high_ground`, `wb_bot_state_commit`, `wb_spawn_exclude195`, `wb_revive_guard` |
 
 ## Диагностика

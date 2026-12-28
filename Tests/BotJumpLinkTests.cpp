@@ -9,6 +9,21 @@ static LinkInput At(float t, float x, float y, float z, bool grounded = true, fl
 int main()
 {
 	const JVec a{0, 0, 10}, b{3, 0, 7};
+	{
+		BotJumpLink L;
+		auto in=At(0,0,-.4f,10);
+		in.strengthActive=true; in.linkReady=true; in.vx=4;
+		const JVec target{0,4,13};
+		L.Start(0,LinkMove::Strength,a,target);
+		assert(L.Update(in).phase==LinkPhase::RunUp); // fast, but sideways
+		in.now=1.3f; in.vx=0; in.vy=-4;
+		assert(L.Update(in).jump==LinkJumpRequest::None); // back-off timeout cannot authorize a reverse jump
+		in.now=1.5f; in.vy=4;
+		assert(L.Update(in).jump==LinkJumpRequest::Strength);
+		L.Start(2,LinkMove::Strength,a,target);
+		in.now=2; in.vy=-4; in.linkReady=false;
+		assert(L.Update(in).jump==LinkJumpRequest::Strength); // unchanged scalar-speed test
+	}
 	// 1. Drop: approach a, walk off past b, fall, land near b -> Done; never a jump request.
 	{
 		BotJumpLink L; L.Start(0, LinkMove::Drop, a, b);

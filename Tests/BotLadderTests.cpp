@@ -15,6 +15,23 @@ int main()
 {
 	const LVec a{ 0, 0, 10 }, b{ 1, 0, 20 };
 	const LVec bottom{ 0.2f, 0.1f, 10.4f }, top{ 0.2f, 0.1f, 20.3f }, orientation{ 0, 1, 0 };
+	{
+		BotLadder L; L.Start(0,a,b,true);
+		assert(L.SetNative(bottom,top,orientation));
+		auto in=At(1,0,0,10.4f,true,true);
+		in.ahead={7,2.7f,true,false};
+		assert(L.Update(in).waiting && L.Leader()==7);
+		in.now=28;
+		assert(L.Update(in).waiting);
+		in.now=51;
+		assert(L.Update(in).fail==LadderFail::Timeout);
+		L.Start(52,a,b,true);
+		assert(!L.Waited() && !L.Leader());
+		assert(L.SetNative(bottom,top,orientation));
+		in.now=53; assert(L.Update(in).waiting);
+		in.onLadder=false; in.now=54;
+		assert(L.Update(in).fail==LadderFail::Lost); // a wait never masks our own fall
+	}
 
 	{
 		BotLadder L; L.Start(0,a,b);

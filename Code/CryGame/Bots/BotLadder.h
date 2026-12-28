@@ -81,7 +81,7 @@ inline LadderQueueMove LadderQueueLanding(Mesh& mesh, const float* feet, const f
 }
 inline bool LadderQueueTimedOut(float since, float now, float timeout = 25.f) { return now - since >= timeout; }
 
-// One bot owns a ladder link at a time. While a teammate is climbing `ref` (or waiting closer to its base inside
+// By default one bot owns a ladder link at a time. While a teammate is climbing `ref` (or waiting closer to its base inside
 // the 2 m gate), hold outside the grab zone instead of starting a parallel 3 s grab timer into an occupied shaft.
 inline bool ShouldYieldLadderStart(unsigned long long ref, float myDist2, int myNumber,
 	unsigned long long otherRef, bool otherActive, bool otherWaitingAtGate, float otherDist2, int otherNumber)
@@ -93,6 +93,20 @@ inline bool ShouldYieldLadderStart(unsigned long long ref, float myDist2, int my
 	return std::fabs(otherDist2 - myDist2) <= 0.01f && otherNumber < myNumber;
 }
 
+// CPlayer standing capsule (centre + half cylinder + radius) and
+// ProcessMovementOnLadder's top band. Leave a radius for braking between ticks.
+constexpr float LadderSpacing()
+{
+	constexpr float radius = .4f, height = 1.2f + .3f + radius, exitBand = 2.41f;
+	return (height > exitBand ? height : exitBand) + radius;
+}
+
+struct LadderTraffic {
+	unsigned actor = 0;
+	float gap = 1e9f;
+	bool hold = false, unsafe = false;
+};
+
 struct LadderInput {
 	float now = 0.f;
 	LVec feet;
@@ -101,6 +115,7 @@ struct LadderInput {
 	bool exiting = false;       // native m_stats.isExitingLadder (native top check initiated)
 	bool atTop = false;         // native distance to ladderTop inside LADDER_TOP_DISTANCE
 	bool canGrab = false;       // native IsLadderUsable() only before the grab
+	LadderTraffic ahead;
 };
 
 struct LadderOutput {
@@ -108,6 +123,7 @@ struct LadderOutput {
 	LVec moveTo;
 	bool grab = false;          // adapter may call RequestGrabOnLadder(eLAT_Use)
 	bool climbing = false;      // keep forward into the ladder; no sideways steer
+	bool waiting = false;
 	bool settling = false;      // normal safe movement to the landing floor
 	LadderFail fail = LadderFail::None;
 	float arrive = 0.5f;
@@ -135,12 +151,14 @@ public:
 	explicit BotLadder(const LadderParams& p = LadderParams()) : m_p(p) {}
 	void Reset()
 	{
+		m_follow = m_waiting = false; m_leader = 0; m_waited = 0.f;
 		m_phase = LadderPhase::Idle; m_fail = LadderFail::None;
 		m_start = m_phaseAt = 0.f; m_a = m_b = m_bottom = m_top = m_into = LVec();
 		m_rejectNative = false; m_nativeValid=false; m_closingGrab=false; m_atTopSince = -1.f;
 	}
-	void Start(float now, const LVec& a, const LVec& b)
+	void Start(float now, const LVec& a, const LVec& b, bool follow = false)
 	{
+		m_follow = follow; m_waiting = false; m_leader = 0; m_waited = 0.f; m_last = now;
 		m_a = a; m_b = b; m_bottom = a; m_top = b;
 		m_into = Horiz(b.x - a.x, b.y - a.y);
 		m_start = m_phaseAt = now; m_phase = LadderPhase::Approach;
@@ -162,6 +180,10 @@ public:
 	void RejectNative() { m_rejectNative = true; }
 	bool Active() const { return m_phase != LadderPhase::Idle && m_phase != LadderPhase::Done && m_phase != LadderPhase::Failed; }
 	LadderPhase Phase() const { return m_phase; }
+	bool Follow() const { return m_follow; }
+	unsigned Leader() const { return m_leader; }
+	bool Waiting() const { return m_waiting; }
+	bool Waited() const { return m_waited > 0.f || m_waiting; }
 	LadderFail Fail() const { return m_fail; }
 	const LVec& Base() const { return m_a; }
 	const LVec& Top() const { return m_b; }
@@ -183,6 +205,14 @@ public:
 
 	LadderOutput Update(const LadderInput& in)
 	{
+		if (m_waiting && in.now > m_last)
+		{
+			m_waited += in.now - m_last;
+			m_phaseAt += in.now - m_last;
+		}
+		m_last = in.now;
+		m_leader = in.ahead.actor;
+		m_waiting = false;
 		LadderOutput o;
 		for (int i = 0; i < 4; ++i)
 		{
@@ -202,7 +232,16 @@ private:
 		o.phase = m_phase;
 		o.moveTo = m_b;
 		if (!Active()) return o;
-		if (in.now - m_start > m_p.total) return Fail(o, LadderFail::Timeout);
+		// Waiting consumes no climb budget. At most one extra traversal in wall time.
+		if (in.now - m_start - m_waited > m_p.total || in.now - m_start > 2.f*m_p.total)
+			return Fail(o, LadderFail::Timeout);
+		if (m_follow && in.ahead.hold && !in.onLadder &&
+			(m_phase==LadderPhase::Approach || m_phase==LadderPhase::Grab))
+		{
+			m_waiting = o.waiting = true;
+			o.moveTo = in.feet;
+			return o;
+		}
 		switch (m_phase)
 		{
 		case LadderPhase::Approach:
@@ -241,6 +280,13 @@ private:
 				// A native detach below the top band is a lost climb, never success.
 				if (in.feet.z < m_top.z - m_p.topEps) return Fail(o, LadderFail::Lost);
 				Enter(LadderPhase::Settle, in.now);
+			}
+			else if (m_follow && in.ahead.hold)
+			{
+				m_waiting = o.waiting = true;
+				o.climbing = false;
+				o.moveTo = in.feet;
+				m_atTopSince = -1.f;
 			}
 			else if (in.atTop)
 			{
@@ -317,6 +363,9 @@ private:
 	}
 
 	LadderParams m_p;
+	bool m_follow = false, m_waiting = false;
+	unsigned m_leader = 0;
+	float m_last = 0.f, m_waited = 0.f;
 	LadderPhase m_phase = LadderPhase::Idle;
 	LadderFail m_fail = LadderFail::None;
 	LVec m_a, m_b, m_bottom, m_top, m_into;

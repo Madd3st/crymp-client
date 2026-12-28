@@ -56,6 +56,8 @@ struct BotConfig {
  int withdrawCover=0;  // DS-044: low HP withdraw to the nearest LOS-breaking cover spot, not 4 m straight back, default OFF
  int sniperReach=0;    // DS-046: sniper-mind upgrade searches the roof (32 m vertical box) and only DSG1/Gauss first, default OFF
  int probeRunner=0;    // DS-047: engine adapter for BotProbeRunner.h (wb_probe_load/start/...), default OFF
+ int ladderFollow=0;
+ int linkReady=0;
  int linkFailFast=1;   // DS-048: blocked jump link fails fast + goal does not age while a link runs, default ON (D-036)
  int psHold=0;         // SPEC-005b: defender ring positions and contested-zone entry (needs psSquads), default OFF
  int psReachDest=0;    // playtest 09.11: PS zone destination = most interior sample with a navmesh path from both team bases, default OFF

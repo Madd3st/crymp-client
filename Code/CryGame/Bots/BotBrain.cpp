@@ -123,6 +123,7 @@ void BotBrain::ResetLife()
 	m_unstickBlocks.erase(std::remove_if(m_unstickBlocks.begin(),m_unstickBlocks.end(),[this](const NavCostBlock& b){return b.until>=0.f && m_now>=b.until;}),m_unstickBlocks.end());
 	m_locomotion.Reset();
 	m_suit.Reset(); m_blackboard=BotBlackboard(); m_intent=BotIntent();
+	m_linkPrepRef=0;
 	m_testJump=BotJump::None; m_testGait=m_testMode=-1; m_testUntil=m_testModeUntil=m_testJumpAt=0;
 	m_combat.Reset();
 	m_weaponTarget = 0;
@@ -236,6 +237,14 @@ void BotBrain::Update(BotInstance& bot, float dt)
     // SPEC-006a p. 4 (Codex #41): death or a ResetLife without the actor clears the swim-out and its native bit here
     if ((m_subSwim && actor.GetHealth()<=0) || m_subSwimClear) CancelSubSwim(actor,"death",actor.GetEntity()->GetWorldPos());
     if(UpdateDead(bot,actor,dt))return;
+	// A vehicle, ladder or recovery can take the entire decision tick away
+	// from ExecuteIntent. Expire an unrenewed early request on the owned actor.
+	if (m_linkPrepRef && m_now-m_linkPrepLast>.35f)
+	{
+		m_linkPrepRef=0;
+		if (!m_link.Active() && m_blackboard.mode==NANOMODE_STRENGTH && m_intent.jump==BotJump::None)
+			m_suit.Apply(actor,NANOMODE_DEFENSE,m_blackboard,m_now);
+	}
 	if (BotConfig::Get().botTurnCap==1) UpdateTurnCap(actor,dt); // C-044: per-frame capped view toward the decided look point
 	m_tick += dt;
 	if (m_tick < 0.1f) return; // Bound entity searches, raycasts and decisions to 10 Hz.

@@ -110,15 +110,21 @@ struct SPlayerStats {
     CoherentInt inFreefall;
     bool isExitingLadder = false, isRagDoll = false, inZeroG = false, isGrabbed = false;
     int spectatorMode = 0, flyMode = 0;
-    Vec3 ladderTop, ladderBottom, ladderOrientation;
+    Vec3 ladderTop, ladderBottom, ladderOrientation, velocity;
 };
 
+struct pe_status_dynamics { Vec3 v; };
 struct Entity {
     Vec3 p;
+    Entity* GetPhysics() { return this; }
+    bool GetStatus(pe_status_dynamics*) { return false; }
     Vec3 GetWorldPos() const { return p; }
 };
 
 struct CPlayer {
+    int health = 100;
+    int GetHealth() const { return health; }
+    static CPlayer* FromIActor(CPlayer* p) { return p; }
     enum ELadderActionType { eLAT_None, eLAT_ReachedEnd, eLAT_ExitTop, eLAT_Jump, eLAT_StrafeLeft, eLAT_StrafeRight, eLAT_Use, eLAT_Die };
     EntityId id = 1;
     Entity e;
@@ -164,6 +170,7 @@ struct NavMeshCore {
 
 namespace WarsBots {
 struct BotConfig {
+    int ladderFollow = 0;
     int ladder = 1;
     int subExit = 0;   // SPEC-006a queue OFF here: this regression covers the existing gate/yield path
     int ladderBan = 0; // SPEC-009: 0 = ban on the first failure (the regressions below), 1 = soft ban scenario
@@ -245,7 +252,18 @@ struct BotManager {
     bool ShouldYieldLadder(unsigned long long ref, const Vec3& a, float myDist2, int myNumber) const;
 };
 
+using IActor = CPlayer;
+struct IActorIteratorPtr {
+    std::vector<CPlayer*> players;
+    size_t index = 0;
+    IActorIteratorPtr* operator->() { return this; }
+    CPlayer* Next() { return index < players.size() ? players[index++] : nullptr; }
+};
 struct MockGame {
+    std::vector<CPlayer*> players;
+    MockGame* GetIGameFramework() { return this; }
+    MockGame* GetIActorSystem() { return this; }
+    IActorIteratorPtr CreateActorIterator() { return {players}; }
     BotManager mgr;
     BotManager& GetBotManager() { return mgr; }
 };
@@ -295,6 +313,7 @@ struct BotBrain {
     bool UpdateLadderQueue(CPlayer&, const NavPathLink&, const Vec3&, const Vec3&, float) { return false; }
     void CancelLadderQueue(const char*) { m_subQueueRef = 0; }
     bool ApplyLadderExecutor(CPlayer& actor);
+    LadderTraffic LadderAhead(CPlayer& actor, const NavPathLink& link, bool attached) const;
     void CancelLadderBody(CPlayer& actor, const char* why, bool ban);
     void CancelLadder(CPlayer& actor, const char* why, bool ban) {
         lastCancelReason = why ? why : "";
@@ -543,6 +562,10 @@ def build_and_run(repo: Path, rev: str, expect: str, out: Path) -> int:
 
     cpp = CPP_TEMPLATE
     cpp = cpp.replace('LADDER_BAN_SOURCE', '1' if ('LadderBans().Fail(' in cancel_ladder or 'SharedLinkFailure(' in cancel_ladder) else '0')
+    if 'LadderTraffic BotBrain::LadderAhead(' in brain:
+        yield_ladder += '\n' + method(brain, 'LadderTraffic BotBrain::LadderAhead(')
+    else:
+        cpp = cpp.replace('    LadderTraffic LadderAhead(CPlayer& actor, const NavPathLink& link, bool attached) const;', '')
     cpp = cpp.replace('@YIELD_LADDER_TO@', yield_ladder)
     cpp = cpp.replace('@MANAGER_METHODS@', ai_enabled + '\n' + should_yield)
     cpp = cpp.replace('@APPLY_LADDER_EXECUTOR@', apply_ladder)
