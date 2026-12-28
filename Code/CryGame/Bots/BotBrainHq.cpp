@@ -132,7 +132,7 @@ bool BotBrain::UpdateHqProbe(CPlayer& actor,float dt)
         g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b) {
             if (b.GetActor() && b.GetActor()->GetHealth()>0 && b.Brain().m_hq.team==team) taken=true;
         });
-        if (taken || OwnedTac(actor)) return false;
+        if (taken || OwnedTac(actor) || !actor.CheckInventoryRestrictions("TACGun")) return false;
         std::vector<PsCapturePoint> points;
         const float from[3]={feet.x,feet.y,feet.z};
         PSCaptureSnapshot(points,*rules,from);

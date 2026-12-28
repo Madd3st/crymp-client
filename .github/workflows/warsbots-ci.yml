@@ -70,6 +70,8 @@ jobs:
           if ($LASTEXITCODE) { throw "Order report failed" }
           & python Tests/test_bot_ps_respawn_caller.py
           if ($LASTEXITCODE) { throw "PS respawn caller failed" }
+          & python -B Tests/test_bot_hq_caller.py *> units/BotHqCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotHqCaller-run.log; throw "HQ probe caller failed" }
           & python Tests/test_bot_brain_modules.py
           if ($LASTEXITCODE) { throw "Brain module mapping failed" }
           # Engine-free tests (same list Codex builds by hand, plus new ones). Tests that need engine headers
