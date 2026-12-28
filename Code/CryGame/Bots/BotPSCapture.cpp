@@ -712,6 +712,15 @@ bool PSBothTeamsInside(int target)
     return it != occupied.end() && it->second == 3;
 }
 
+const PsCapturePoint* PSContestedOrder(unsigned actor, CGameRules& rules, const Vec3& feet)
+{
+    const TeamOrder* order = PSTeamOrder(actor, rules.GetTeam(actor), rules);
+    if (!order || order->kind == PsKind::Spawn || !PSBothTeamsInside(order->target)) return nullptr;
+    for (const auto& point : Cmd().points)
+        if (point.id == order->target && PSInsideCapture(point, feet)) return &point;
+    return nullptr;
+}
+
 bool PSHoldInfo(int team, int target, PsHoldInfo& out)
 {
 	out = PsHoldInfo();

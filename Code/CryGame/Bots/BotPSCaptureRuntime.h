@@ -23,6 +23,8 @@ struct PsHoldInfo
 };
 bool PSReserveBase(int team, float* out);
 bool PSBothTeamsInside(int target);
+// Borrowed until the next commander update. Includes every native shape for this order.
+const PsCapturePoint* PSContestedOrder(unsigned actor, CGameRules& rules, const Vec3& feet);
 bool PSInsideCapture(const PsCapturePoint& point, const Vec3& pos);
 bool PSHoldInfo(int team, int target, PsHoldInfo& out);
 // Defender positions of the team (p. 3 spacing): claim/clear this bot's position, read the others'.

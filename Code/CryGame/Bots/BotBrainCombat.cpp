@@ -230,7 +230,31 @@ void BotBrain::UpdateChasing(CPlayer& actor,const Vec3& destination,const Vec3& 
 {
 
 		Change(State::CHASING_ENEMY);
-		WBI_MOVETO(Steer(actor.GetEntity()->GetWorldPos(),destination),aim);
+		const Vec3 feet = actor.GetEntity()->GetWorldPos();
+		const PsCapturePoint* zone = nullptr;
+		const auto& cfg = BotConfig::Get();
+		if (cfg.psCapture == 1 && cfg.psSquads == 1 && cfg.psHold == 1 && g_pGame)
+		{
+			CGameRules* rules = g_pGame->GetGameRules();
+			if (rules && BotMatch::Mode(*rules).Policy().captureGoals)
+				zone = PSContestedOrder(actor.GetEntityId(), *rules, feet);
+		}
+		// A target across the boundary can still be aimed at and shot. A path
+		// to an interior target may also try to take a detour outside the zone.
+		const bool outside = zone && !PSInsideCapture(*zone, destination);
+		const Vec3 step = outside ? feet : Steer(feet, destination);
+		const bool stay = outside || (zone && !PSInsideCapture(*zone, step));
+		if (stay)
+		{
+			// INTENT WHY only samples jumps and suit changes. Count actual suppressed
+			// decisions separately from departures observed by the area scan.
+			if (cfg.pathTrace==1)
+				WB_LOG(2,"[WarsBots] PS CHASE held actor=%u target=%d reason=%s",
+					actor.GetEntityId(),zone->id,outside ? "destination" : "step");
+			WBI(move,false);
+			WBI(aim,aim);
+		}
+		else WBI_MOVETO(step,aim);
 		// A visible target beyond engage range is still shot at while closing in, like a player
 		// with a rifle would; outside fireRange or without LOS the bot only moves.
 		if (visible && distance <= m_profile.fireRange)
@@ -239,6 +263,7 @@ void BotBrain::UpdateChasing(CPlayer& actor,const Vec3& destination,const Vec3& 
 			m_intent.combat=m_now>=std::max(m_stateTime,m_combat.SelectedAt())+m_profile.reaction?BotCombatIntent::Fire:BotCombatIntent::Aim; // DS-035: one clock, not 2x reaction
 		}
 		else m_combat.StopFire();
+		if (stay) { m_chaseBlockedSince=0; return; }
 		// Running into geometry toward a target we cannot see: give it up and roam instead.
 		if (!visible && m_blackboard.blocked) { if (m_chaseBlockedSince<=0) m_chaseBlockedSince=m_now; }
 		else m_chaseBlockedSince=0;

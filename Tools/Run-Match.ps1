@@ -7,6 +7,7 @@ Headless bot matches on this PC, any map, then the order report. One script inst
 -Build: extracted CI pair with sha256.txt. Use -ExpectedSha <40 hex> to require its exact source.json.
 -Suite -ExpectedSha <sha>: installed IA maps with meshes (120s), then -FullMatch on PS/Shore.
 -FullMatch waits for PostGame, not a time-window win. The limit + 180 s is a failure watchdog only.
+For a shorter A/B game with a native PostGame, use -FullMatch -Set g_timelimit=10 (minutes).
 Results: <Out>/<map>-<name>-<date>/run-NN.
 Every run gets its own LOCALAPPDATA with the navmesh of this checkout and no learned memory, so runs are independent and
 the live Memory/Navmesh are never touched. It refuses to start next to a running game and stops only its own process.
@@ -73,6 +74,10 @@ foreach ($line in Get-Content -LiteralPath "$PSScriptRoot/Matches/$($mode.ToLowe
 	if ($line -match '^(\w+)\s+(\S+)$') { $settings[$Matches[1]] = $Matches[2] }
 }
 foreach ($setting in $Set) {
+    if ($FullMatch -and $setting -match '^g_timelimit=([1-9][0-9]*)$') {
+        $settings['g_timelimit'] = [int]$Matches[1]
+        continue
+    }
 	if ($setting -notmatch '^(wb_\w+)=(-?[\d.]+)$') { throw "-Set expects wb_name=number, got '$setting'" }
 	$settings[$Matches[1]] = $Matches[2]
 }

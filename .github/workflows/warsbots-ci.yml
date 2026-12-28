@@ -163,6 +163,8 @@ jobs:
           & python Tests/test_bot_ps_squads_wiring.py *> units/BotPsSquadsWiring-run.log
           if ($LASTEXITCODE) { Get-Content units/BotPsSquadsWiring-run.log; throw 'UNIT FAIL: SPEC-005 squads wiring guard' }
           'UNIT PASS SPEC-005 squads wiring guard'
+          & python -B Tests/test_bot_ps_squad_caller.py *> units/BotPsSquadCaller-run.log
+          if ($LASTEXITCODE) { Get-Content units/BotPsSquadCaller-run.log; throw 'PS squad/chase caller failed' }
           & python Tests/test_bot_ps_d059_caller.py *> units/BotPsD059Caller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotPsD059Caller-run.log; throw 'UNIT FAIL: D-059 actual TAC/contact caller' }
           'UNIT PASS D-059 actual TAC/contact caller'
