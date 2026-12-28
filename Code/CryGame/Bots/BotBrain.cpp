@@ -134,6 +134,7 @@ void BotBrain::ResetLife()
 	m_vantage.Reset(CurrentVantage(),m_number);
 	m_hold.Reset(); m_lastFightTarget = 0; m_lootUntil = 0;
 	m_upgradeTracked = 0; m_upgradeBest = 1e9f; m_upgradeBestAt = m_now;   // DS-005
+	m_hq = {};
 	m_withdrawUntil=m_nextWithdraw=0; m_withdrawCoverValid=false;
 	m_psCapture.Reset(); m_psHoldTarget=0; m_psHoldTimer.Reset(); m_psHoldHistory={}; m_psHoldHas=m_psHoldCapture=m_psHoldBack=false; m_psTarget=0; m_psOrderKind=-1; m_psFight=false; m_psSeenMark=0; m_nextPsCapture=0; m_psPoints.clear(); m_psBought=false; m_psBuys=0; m_lifeStartedAt=m_now; m_nextAliveBuy=0; m_doorUsed.clear();
 	m_speedTravel = false; m_nextTravelJump = m_now + 3.0f; m_nextDodge = 0; m_lastHitSeen = 0;
@@ -266,6 +267,11 @@ void BotBrain::Update(BotInstance& bot, float dt)
         TickSubSwim(actor,feet);
         if (SubSwimRescue(actor,decisionTime,feet)) return;
     }
+    if (BotConfig::Get().qaHq==1)
+    {
+        if (UpdateHqProbe(actor,decisionTime)) return;
+    }
+    else if (m_hq.team) m_hq={};
     const int& qaWeapon=BotConfig::Get().qaSocomOnly;
     const bool socomQA=qaWeapon==1 && bot.CanRunLocalIA();
     if(UpdateWeaponSeek(actor,decisionTime,socomQA))return;

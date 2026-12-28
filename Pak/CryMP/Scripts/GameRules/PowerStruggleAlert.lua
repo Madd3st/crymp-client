@@ -795,7 +795,12 @@ end
 
 ----------------------------------------------------------------------------------------------------
 function PowerStruggle.Server:OnHQHit(hq, hit)
-	if (WarsBotsPSEvents()) then System.LogAlways(string.format("[WarsBots] PS EVENT hq_hit entity=%s team=%s damage=%s shooter=%s", tostring(hq and hq.id), tostring(hq and self.game:GetTeam(hq.id)), tostring(hit and hit.damage), tostring(hit and hit.shooterId))); end
+	if (WarsBotsPSEvents()) then
+		local after=hq and hq.GetHealth and hq:GetHealth();
+		System.LogAlways(string.format("[WarsBots] PS EVENT hq_hit entity=%s team=%s damage=%s shooter=%s hp_after=%s",
+			tostring(hq and hq.id), tostring(hq and self.game:GetTeam(hq.id)), tostring(hit and hit.damage),
+			tostring(hit and hit.shooterId), tostring(after)));
+	end
 	if (hq and hit.damage>0 and self:GetState()=="InGame") then
 		local teamId=self.game:GetTeam(hq.id) or 0;
 
