@@ -355,7 +355,20 @@ function PowerStruggle:OnGameEnd(teamId, type, shooterId) -- server only
 		
 	self.game:EndGame();
 
-	self:GotoState("PostGame");	
+	self:GotoState("PostGame");
+	-- Only a native game end is a result. A missing HQ is not a destroyed one.
+	if (WarsBotsPSEvents()) then
+		local hp = {};
+		for _, id in pairs(self.hqs or {}) do
+			local hq = System.GetEntity(id);
+			local side = self.game:GetTeam(id);
+			if (hq and hq.GetHealth and side and side > 0) then
+				hp[side] = (hp[side] or 0) + math.max(0, hq:GetHealth());
+			end
+		end
+		System.LogAlways(string.format("[WarsBots] PS RESULT winner=%d reason=%d hq1=%s hq2=%s",
+			teamId or 0, type or 0, tostring(hp[1] or "unknown"), tostring(hp[2] or "unknown")));
+	end
 end
 
 
