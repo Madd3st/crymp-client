@@ -56,6 +56,15 @@ int main()
 		float a = 1.f; for (int i = 4; i < 40; ++i) { p.BeginTick(Obs(i * 0.1f)); a = p.Observe(away).awareness; }
 		assert(a == 0.f);
 	}
+	// A locked target is sampled at 10 Hz. Scanning a second target every 0.6 s must
+	// still use that target's elapsed time, and two reads at one instant add no time.
+	p.Reset(); p.BeginTick(Obs(0));
+	TargetCue second=Cue(0,20); second.id=2;
+	const float start=p.Observe(second).awareness;
+	assert(p.Observe(second).awareness==start);
+	for(int i=1;i<=6;++i) { p.BeginTick(Obs(.1f*i)); p.Observe(Cue(0,20)); }
+	assert(p.Observe(second).visible);
+	p.BeginTick(Obs(5)); assert(!p.Observe(second).visible);
 	std::puts("BotPerceptionTests OK");
 	return 0;
 }

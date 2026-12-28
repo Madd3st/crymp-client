@@ -274,7 +274,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
 	// DS-044 #1 (wb_bot_first_primary): a spawn pistol is not a plan. Go to a rifle before roam/fight unless an enemy
 	// is within 10 m; the candidate is scored by navmesh walk length, not straight distance (UpdateUpgrade pathCost).
 	{
-		const float enemyD = enemy ? (enemy->GetEntity()->GetWorldPos()-actor.GetEntity()->GetWorldPos()).GetLength() : 1e9f;
+		const float enemyD = enemy ? (m_combat.LastPosition()-actor.GetEntity()->GetWorldPos()).GetLength() : 1e9f;
 		const float seenAge = enemy && m_combat.LastSeen()>0.0f ? m_now-m_combat.LastSeen() : 1e9f;
 		const bool urgentFight = enemy && FirstPrimaryCombatUrgent(m_blackboard.damagedUntil-m_now>2.4f,
 			m_combat.Visible(),seenAge);

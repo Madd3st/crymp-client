@@ -14,7 +14,8 @@ public:
 	void Configure(const BotProfile& profile) { m_profile = profile; m_burst = profile.burst; m_burstGap = profile.burstGap; m_perception.SetReactionTime(profile.reaction); m_perception.SetSenses(profile.coneDeg,profile.sightRange,profile.hearScale); }
 	void Reset();
 	void StopFire();
-	void NotifyDamage(EntityId shooter, float now) { m_retaliator=shooter; m_retaliatorUntil=now+3.0f; }
+	void NotifyDamage(EntityId shooter, float now)
+	{ m_retaliator=shooter; m_retaliatorUntil=now+3.0f; m_hitCue=shooter; m_hitCueUntil=now+0.2f; }
 	void AvoidCurrent(float now, float seconds)
 	{ StopFire(); m_avoid=m_target; m_avoidUntil=now+seconds; m_target=0; m_visible=false; }
 	float LastBurstRequest() const { return m_lastBurstRequest; }
@@ -53,7 +54,13 @@ private:
 	float m_avoidUntil=0, m_lastBurstRequest=-100.0f;
 	float m_retaliatorUntil=0, m_selectedAt=0, m_nextScan=0;
 	int m_visibleEnemies=0;
-	bool Observe(CActor& actor, IActor& target, float now, bool verbose);
+	struct Observation {
+		EntityId obstruction=0;
+		bool chest=false, visible=false;
+	};
+	EntityId m_hitCue=0;
+	float m_hitCueUntil=0;
+	bool Observe(CActor& actor, IActor& target, float now, bool verbose, Observation sample);
 	// wb_bot_pro_fire: ally in the fire line now or within the 0.5 s hold (Attack stops the burst when true).
 	bool FriendlyHold(CActor& actor, IActor& target, IWeapon& weapon, const Vec3& viewPos, const Vec3& fireDir,
 		const Vec3& shotPoint, float now);
