@@ -90,7 +90,7 @@ D-010–D-013, D-031, D-035 (роли агентов), D-017, D-020, D-030 (по
 | Вывод | Источник (архивный тег) |
 | --- | --- |
 | На Armada 3 лифта и 9 кнопок, ботам лифтов пока нет | `research/movement-params`, `LEVEL_LADDERS_LIFTS.md` |
-| Ускорение QA: только грубые замеры через `t_scale`, таймерные cvar закрыты в DLL | `research/movement-params`, `TIME_SCALE.md` |
+| Ускорение QA: `wb_qa_time_scale` через `Run-Match.ps1 -Speed`, только для диагностики. Приёмка на 1x. Таймерные cvar закрыты в DLL | `research/movement-params`, `TIME_SCALE.md` |
 | Снайперки вне поиска из-за окна ±12 м по высоте; нужны `wb_bot_sniper_reach` и `wb_bot_path_progress` | `research/steelmill-triage`, `STATUS_HISTORY_2026-10-28.md` |
 | `wb_bot_finish_lock` не срабатывал: его работу уже делает `wb_bot_finish` | `research/deepseek`, `FINISH_LOCK_120B.md` |
 | 69 % отходов на низком здоровье заканчиваются смертью за 2,5 с | `research/deepseek`, `WITHDRAW_COVER_120B.md` |

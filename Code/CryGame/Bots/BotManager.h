@@ -106,6 +106,8 @@ private:
 	void RemoveAll(const char* reason);
 	void Sweep();
 	void EndLevel();
+	bool CanAccelerate() const;
+	void ResetQATime(const char* reason);
 	int FreeNumber() const;
 	BotInstance* ByNumber(int number) const;
 	BotInstance* Selected() const;
@@ -180,7 +182,7 @@ private:
 	float m_frames[kFrameSamples] = {}; int m_frameCount = 0, m_frameNext = 0;
 	float m_nextFrameLog = 0, m_aiSeconds = 0; int m_aiFrames = 0;
 	float m_clock = 0;
-    float m_qaTimeScale = 1.f;
+	float m_gameFrames[kFrameSamples] = {};
 	BotNav m_nav;
     BotMoveTrace m_moveTrace;
     BotDemoRecorder m_demo;

@@ -2,6 +2,9 @@
 #include "CryCommon/CryNetwork/ISerialize.h"
 #include "CryCommon/CrySystem/ISystem.h"
 #include "CryCommon/CryEntitySystem/IEntitySystem.h"
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+#include "CryCommon/WarsBotsQATime.h"
+#endif
 
 #include "ArticulatedEntity.h"
 #include "BoxGeom.h"
@@ -1968,6 +1971,41 @@ void CPhysicalWorld::TimeStep(float time_interval, int flags)
 {
 	FUNCTION_PROFILER(GetISystem(), PROFILE_PHYSICS);
 
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+	// CrySystem supplies wall time. Scale each dynamic interval exactly once,
+	// before the world clamp and the living/rigid/particle paths diverge.
+	// Leave maintenance calls and any auxiliary worlds alone.
+	const float scale = WarsBots::qaTimeScale.load();
+	if (scale > 1.f && time_interval > 0 && gEnv->pPhysicalWorld == this &&
+	    (flags & (ent_living | ent_rigid | ent_independent)) && m_vars.maxWorldStep > 0)
+	{
+		const float total = time_interval * scale;
+		const float limit = m_vars.maxWorldStep;
+		const float tick = m_vars.timeGranularity;
+		if (total > limit && tick > 0 && tick <= limit)
+		{
+			// Round the whole interval only once. Distribute the remainder
+			// across substeps so even a non-divisible tick count is conserved.
+			const int ticks = physics_float2int(total * (1.f / tick));
+			const int capacity = int(limit / tick);
+			const int steps = (ticks + capacity - 1) / capacity;
+			for (int i = 0; i < steps; ++i)
+				StepWorld((ticks / steps + (i < ticks % steps)) * tick, flags, true);
+		}
+		else
+		{
+			const int steps = max(1, int(ceilf(total / limit)));
+			for (int i = 0; i < steps; ++i)
+				StepWorld(total / steps, flags, true);
+		}
+		return;
+	}
+#endif
+	StepWorld(time_interval, flags, false);
+}
+
+void CPhysicalWorld::StepWorld(float time_interval, int flags, bool accelerated)
+{
 	float m, m_groupTimeStep{}, time_interval_org = time_interval, Ebefore, Eafter, damping, fixedDamping,
 				    minGroupTimeStep;
 	CPhysicalEntity *pent, *phead, *ptail, **pentlist, *pent_next, *pent1, *pentmax;
@@ -2086,7 +2124,7 @@ void CPhysicalWorld::TimeStep(float time_interval, int flags)
 	{
 		m_timePhysics += time_interval;
 	}
-	if (m_vars.fixedTimestep > 0 && time_interval > 0)
+	if (m_vars.fixedTimestep > 0 && time_interval > 0 && !accelerated)
 	{
 		time_interval = m_vars.fixedTimestep;
 	}

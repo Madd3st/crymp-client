@@ -1,5 +1,6 @@
 // WarsBots project addition. See LICENSE.txt for SDK usage terms.
 #include "PortIncludes.h"
+#include "CryCommon/WarsBotsQATime.h"
 #include "CryGame/Bots/BotLog.h"
 #include "CryGame/Bots/BotManager.h"
 #include "CryGame/Bots/BotConfig.h"
@@ -147,7 +148,7 @@ void BotManager::Initialize(IGameFramework* framework)
     console->AddCommand("wb_teleport",TeleportCommand,0,"wb_teleport <botNumber> x y z: manual owned live bot relocation; local IA only");
     console->AddCommand("wb_probe_item",ProbeItemCommand,0,"wb_probe_item <class> x y z: T-4 scenario probe - place a pickup (e.g. SCAR, DSG1, GaussRifle) at a fixed point; local IA only");
 	console->AddCommand("wb_nav_explain", NavExplainCommand, 0, "wb_nav_explain <fromNode> <toNode> or after <seconds> <from> <to>: local IA bidirectional ray diagnostics");
-    console->AddCommand("wb_qa_time_scale",QATimeScaleCommand,0,"Diagnostic only:1..8, password-protected local dedicated IA/no humans; resets on level end");
+    console->AddCommand("wb_qa_time_scale",QATimeScaleCommand,0,"Diagnostic only:1..8, password-protected local dedicated IA/PS, no humans; resets on level end");
     console->AddCommand("wb_geom_export",GeometryExportCommand,0,"Offline local IA or PowerStruggle/no actors: static collision OBJ + spawn/item JSON; optional path.obj and play-area box x0 y0 x1 y1");
 	console->AddCommand("wb_nav_export", NavExportCommand, 0, "wb_nav_export [path.json] or after <1..30 seconds>: local IA graph snapshot, no rays/memory changes");
 	console->AddCommand("wb_nav_audit",NavAuditCommand,0,"Local/no actors: wb_nav_audit [0|1|2|stop]; explicit export-only knee variant, default0; stop resets ordinary graph");
@@ -509,7 +510,7 @@ void BotManager::EndLevel()
     m_demo.EndLevel();
 	PathTimesLevelEnd(); // D-042 gate evidence: "PATHTIME level-end" for the level that just ended
 	m_probe.Stop(); // DS-047: a scenario cannot outlive its level
-    if(m_qaTimeScale!=1.f){gEnv->pTimer->SetTimeScale(1.f);m_qaTimeScale=1.f;}
+	ResetQATime("level_end");
 	m_levelReady = false;
 	for (BotInstance* bot : Ordered()) bot->Remove();
 	// After a level ends no entity can still be ours: drop every slot unconditionally.
@@ -543,13 +544,9 @@ void BotManager::OnEvent(IEntity* entity, SEntityEvent& event)
 
 void BotManager::OnPostUpdate(float dt)
 {
-    if(m_qaTimeScale!=1.f){
-        CGameRules::TPlayers humans;if(g_pGame && g_pGame->GetGameRules())g_pGame->GetGameRules()->GetPlayers(humans);
-        if(!humans.empty() || !CanRunLocalIA()){
-            gEnv->pTimer->SetTimeScale(1.f);m_qaTimeScale=1.f;
-            WB_LOG(0,"[WarsBots] QA TIME SCALE reset reason=human_or_gate");
-        }
-    }
+	const float scale = qaTimeScale.load();
+	if (scale > 1.f && (!CanAccelerate() || gEnv->pTimer->GetTimeScale() != scale))
+		ResetQATime("human_or_gate_or_timer");
     m_moveTrace.Update(m_framework,*this);
 	UpdateProbe(); // DS-047: runs even when the bot roster is empty (dummy/goal scenarios)
 	// Restore outside the action-event callback, once the reset level is usable again.
@@ -562,7 +559,9 @@ void BotManager::OnPostUpdate(float dt)
 	m_clock += dt;
 	// C-115: server frame time and bot AI cost, logged every 10 s (Codex had no native frame timer)
 	const float realFrame = gEnv->pTimer->GetRealFrameTime();
-	if (m_frameCount < kFrameSamples) m_frames[m_frameCount++] = realFrame; else m_frames[(m_frameNext++) % kFrameSamples] = realFrame;
+	const int sample = m_frameCount < kFrameSamples ? m_frameCount++ : (m_frameNext++) % kFrameSamples;
+	m_frames[sample] = realFrame;
+	m_gameFrames[sample] = dt;
 	const auto aiStart = std::chrono::steady_clock::now();
 	// Stable order by display number; vector copy keeps iteration valid if a callback sweeps.
 	for (BotInstance* bot : Ordered()) bot->Update(dt);
@@ -576,6 +575,13 @@ void BotManager::OnPostUpdate(float dt)
 		WB_LOG(1, "[WarsBots] FRAME avg=%.2fms p95=%.2fms max=%.2fms botAI=%.3fms/frame bots=%d server=%d.",
 			1000.f * sum / f.size(), 1000.f * f[size_t(0.95f * (f.size() - 1))], 1000.f * f.back(),
 			m_aiFrames ? 1000.f * m_aiSeconds / m_aiFrames : 0.f, Count(), gEnv->bServer ? 1 : 0);
+		if (qaTimeScale.load() > 1.f)
+		{
+			f.assign(m_gameFrames, m_gameFrames + m_frameCount);
+			std::sort(f.begin(), f.end());
+			WB_LOG(1, "[WarsBots] QA GAME FRAME median=%.2fms p95=%.2fms",
+				1000.f * f[f.size()/2], 1000.f * f[size_t(0.95f * (f.size()-1))]);
+		}
 		const LogCost lc = TakeLogCost();   // SPEC-007: what logging cost in the same window (A/B of the frame)
 		const int frames = m_aiFrames;
 		WB_LOG(1, "[WarsBots] LOGCOST lines=%u main=%u flushes=%u ms=%.3f msPerFrame=%.4f frames=%d.",
@@ -1105,17 +1111,39 @@ void BotManager::DemoCommand(IConsoleCmdArgs* args)
     else if(args->GetArgCount()>1){std::string text;for(int i=1;i<args->GetArgCount();++i){if(i>1)text+=' ';text+=args->GetArg(i);}self->m_demo.Mark(text.c_str());}
 }
 
+bool BotManager::CanAccelerate() const
+{
+	if (!CanRunLocalIA() || !gEnv->pSystem->IsDedicated()) return false;
+	CGameRules* rules = g_pGame ? g_pGame->GetGameRules() : nullptr;
+	ICVar* password = gEnv->pConsole->GetCVar("sv_password");
+	if (!rules || !password || std::strlen(password->GetString()) < 16) return false;
+	CGameRules::TPlayers humans;
+	rules->GetPlayers(humans);
+	return humans.empty();
+}
+
+void BotManager::ResetQATime(const char* reason)
+{
+	if (qaTimeScale.exchange(1.f) == 1.f) return;
+	gEnv->pTimer->SetTimeScale(1.f);
+	WB_LOG(0, "[WarsBots] QA TIME SCALE reset reason=%s", reason);
+}
+
 void BotManager::QATimeScaleCommand(IConsoleCmdArgs* args)
 {
-    BotManager* self=Self();CGameRules* rules=g_pGame?g_pGame->GetGameRules():nullptr;
-    CGameRules::TPlayers humans;if(rules)rules->GetPlayers(humans);
-    ICVar* password=gEnv->pConsole->GetCVar("sv_password");float value=0;
-    if(!self || !self->CanRunLocalIA() || !gEnv->pSystem->IsDedicated() || !humans.empty() ||
-       !password || std::strlen(password->GetString())<16 || !args || args->GetArgCount()!=2 ||
-       !ParseCoordinate(args->GetArg(1),value) || value<1 || value>8)
-    {WB_LOG(0,"[WarsBots] QA TIME SCALE refused: dedicated local IA/password>=16/no humans; value1..8");return;}
-    gEnv->pTimer->SetTimeScale(value);self->m_qaTimeScale=value;
-    WB_LOG(0,"[WarsBots] QA TIME SCALE requested=%.3f actual=%.3f",value,gEnv->pTimer->GetTimeScale());
+	BotManager* self = Self();
+	float value = 0;
+	if (!self || !self->CanAccelerate() || !args || args->GetArgCount() != 2 ||
+	    !ParseCoordinate(args->GetArg(1), value) || value < 1 || value > 8)
+	{
+		WB_LOG(0, "[WarsBots] QA TIME SCALE refused: dedicated local IA/PS/password>=16/no humans; value1..8");
+		return;
+	}
+	gEnv->pTimer->SetTimeScale(value);
+	const float actual = gEnv->pTimer->GetTimeScale();
+	if (actual != value) gEnv->pTimer->SetTimeScale(1.f);
+	qaTimeScale.store(actual == value ? value : 1.f);
+	WB_LOG(0, "[WarsBots] QA TIME SCALE requested=%.3f actual=%.3f", value, actual);
 }
 
 void BotManager::GeometryExportCommand(IConsoleCmdArgs* args)

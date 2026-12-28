@@ -85,6 +85,9 @@ public:
 	int IsPlaceholder(CPhysicalPlaceholder* pent);
 
 	void TimeStep(float time_interval, int flags = ent_all | ent_deleted);
+private:
+	void StepWorld(float time_interval, int flags, bool accelerated);
+public:
 	int ResolveGroupContacts(int i, int nAnimatedObjects);
 	float GetPhysicsTime() { return m_timePhysics; }
 	int GetiPhysicsTime() { return m_iTimePhysics; }
