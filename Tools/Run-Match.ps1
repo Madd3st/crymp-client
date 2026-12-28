@@ -121,7 +121,7 @@ if ($mode -eq 'PS') {
 & python -B "$repo/Tools/wb_ai_metrics.py" @(Get-ChildItem -LiteralPath $root -Recurse -Filter server.bots.log | Where-Object { $_.Directory.Parent.Name -like 'run-*' } | ForEach-Object FullName) --output "$root/bots.json"
 Write-Host "Results: $root"
 if ($failed) { throw "$failed of $Runs runs are incomplete" }
-if ($settings['wb_qa_motion'] -eq '1') {
-    & python -B "$repo/Tools/OfflineCheck/motion_range.py" @(Get-ChildItem -LiteralPath $root -Directory -Filter 'run-*' | ForEach-Object FullName)
+if ($settings['wb_qa_motion'] -in '1','2','3') {
+    & python -B "$repo/Tools/OfflineCheck/motion_range.py" --mode $settings['wb_qa_motion'] @(Get-ChildItem -LiteralPath $root -Directory -Filter 'run-*' | ForEach-Object FullName)
     if ($LASTEXITCODE) { throw 'Missing physical recovery or shore crossing in the motion range' }
 }

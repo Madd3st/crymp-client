@@ -258,7 +258,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
         if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
     }
     if (m_ride.vehicle && DriveRide(actor)) return;
-    if (BotConfig::Get().qaMotion==1 && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;
+    if (BotConfig::Get().qaMotion && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;
     if (BotConfig::Get().qaDrive96 && DriveRange(actor,decisionTime)) return;
     if(UpdateTest(actor,decisionTime))return;
     {   // SPEC-006a p. 4 (Codex #41): the swim-out owns the tick before weapon/PS hold/unreachable/roam/combat

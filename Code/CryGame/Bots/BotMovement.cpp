@@ -88,7 +88,7 @@ bool BotMovement::SafeStep(CActor& actor, const Vec3& direction, float probe, bo
 				if (offset<probe && !blocked(origin+direction*offset,delta+direction*(-offset))) continue;
 			}
 			reason=height<1.f ? "knee" : height<1.5f ? "chest" : "head";
-			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion==1)
+			if (BotConfig::Get().physicsDiagnostics==1 && BotConfig::Get().qaMotion>=1 && BotConfig::Get().qaMotion<=3)
 			{
 				auto* entity=hit.pCollider ? gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider) : nullptr;
 				WB_LOG(1,"[WarsBots] MOTOR HIT actor=%u dir=(%.2f,%.2f) side=%.1f height=%.1f dist=%.3f point=(%.2f,%.2f,%.2f) normal=(%.2f,%.2f,%.2f) collider=%u part=%d",

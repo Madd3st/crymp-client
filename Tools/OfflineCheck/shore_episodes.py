@@ -13,7 +13,7 @@ EPS = 1e-6
 UNKNOWN = "unknown"
 SIGNALS = ("UNSTICK failed", "LADDER failed", "SHORE EXIT", "SWIM DETOUR", "ORDER RETRY", "ORDER CONFINED")
 EVENTS = ("death observed ", "PS REVIVE SEEN ", "Match participant removed ", "PS ORDER team=", "PS HOLD ", "PS OWN ", "RIDE detached ",
-          "PS AREA ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
+          "PS AREA ", "POST SCAN ", "MOVE DECISION ", "INTENT WHY ", "PATHQUERY ", "TRAP4 ", "ACTION REFUSED: jump_") + SIGNALS
 FIELD = re.compile(r"(\w+)=(\([^)]+\)|[^\s,]+)")
 NUMBER = re.compile(r"#(\d+)\b")
 
@@ -197,6 +197,11 @@ def parse(lines):
         elif tag == "PS AREA":
             event.update(target=int(f["target"]), role=f["role"], shape=int(f["shape"]), inside=int(f["inside"]),
                          owner=int(f["owner"]), teams=int(f["teams"]))
+        elif tag == "POST SCAN":
+            event.update(target=int(f["target"]), candidates=int(f.get("candidates", -1)),
+                         approach=int(f.get("selectedApproach", -1)), center=int(f.get("selectedCenter", -1)),
+                         baseline_approach=int(f.get("baselineApproach", -1)), baseline_center=int(f.get("baselineCenter", -1)),
+                         clear_approach=int(f.get("clearApproach", -1)), clear_center=int(f.get("clearCenter", -1)))
         elif tag == "TRAP4":
             action = msg.partition("TRAP4 ")[2].split()[0]
             # Legacy step logs also record blocked probes as zero-distance steps.
@@ -360,6 +365,39 @@ def wave_orders(events, numbers, low, high):
                 stale=sum(w["stale"] for w in waves), waves=sorted(waves, key=lambda w: w["revive_line"]))
 
 
+def observe_defense(a, e):
+    """Keep probes, arrival decisions and commands distinct from actual field of view and movement."""
+    posts, incursions = a["posts"], a["incursions"]
+    tag = e["tag"]
+    if tag == "POST SCAN":
+        post = {k: e[k] for k in ("line", "t", "candidates", "approach", "center", "clear_approach", "clear_center",
+                                  "baseline_approach", "baseline_center")}
+        posts.append(dict(post, pos=None, arrived_line=None))
+    elif tag == "PS HOLD" and posts and posts[-1]["t"] == e["t"] and e["reason"] != "capture":
+        posts[-1].update(pos=e["pos"], reason=e["reason"])
+    elif tag == "PS AREA" and e["role"] == "hold" and e["inside"] >= 0:
+        # Multiple shapes report the same combined team mask at a poll.
+        active = incursions and incursions[-1]["end_line"] is None
+        enemy = a["team"] in (1, 2) and e["teams"] & (1 << (2-a["team"]))
+        if e["owner"] == a["team"] and enemy:
+            if not active:
+                incursions.append(dict(line=e["line"], t=e["t"], request_line=None, command_line=None,
+                                       delay_s=None, end_line=None))
+        elif active:
+            incursions[-1]["end_line"] = e["line"]
+    elif tag == "MOVE DECISION":
+        if e["reason"] == "post_arrived" and posts:
+            p = posts[-1]
+            if p["pos"] and not p["arrived_line"] and math.dist(p["pos"], e["goal"]) < .1:
+                p["arrived_line"] = e["line"]
+        if e["requested"] == "contested_return" and incursions:
+            alert = incursions[-1]
+            if not alert["end_line"] and not alert["command_line"]:
+                alert["request_line"] = alert["request_line"] or e["line"]
+                if e["reason"] == "contested_return" and e["move"] == "1":
+                    alert.update(command_line=e["line"], delay_s=round(e["t"]-alert["t"], 3))
+
+
 def assignments(events, low, high):
     """Diagnostic timeline. A native entry or a dismount is not a capture credit."""
     attempts = []
@@ -386,6 +424,8 @@ def assignments(events, low, high):
                     active.update(outcome=end, end_line=e["line"], end=e["t"], end_reason=e.get("reason", UNKNOWN))
                     active = None
                 elif e.get("target") == active["target"]:
+                    if active["role"] == "hold":
+                        observe_defense(active, e)
                     if tag == "RIDE detached" and e["delivered"] and not active["delivery_line"]:
                         active["delivery_line"] = e["line"]
                     if tag == "PS AREA" and e["role"] == active["role"]:
@@ -399,7 +439,7 @@ def assignments(events, low, high):
                 active = dict(actor=actor, life=e["life"], target=e["target"], role=e["role"], team=e["team"],
                               line=e["line"], start=e["t"], carried_in=e["t"] < low, outcome="open",
                               delivery_line=None, inside_line=None, native_inside_line=None, area_samples=[],
-                              end_line=None, end=None)
+                              posts=[], incursions=[], end_line=None, end=None)
                 attempts.append(active)
     attempts = [a for a in attempts if a["end"] is None or a["end"] >= low]
     return dict(attempts=attempts, outcomes=Counter(a["outcome"] for a in attempts))

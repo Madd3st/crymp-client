@@ -154,6 +154,27 @@ int main()
 		options[1].onMesh=false;
 		CHECK(PickHold(options,0,0,0,east,false,nobody,cfg)==0);
 	}
+	// Both alternatives leave the current post. Returning to the earlier flank
+	// preserves a clear approach. A never-used post has no sight line.
+	{
+		const HoldPos old{15,0,0};
+		std::vector<HoldCandidate> c = {C(16,7,0,false,false), C(16,-7,0,false,false)};
+		c[0].seesApproach=true;
+		HoldHistory h;
+		h.Leave({16,7,0},C(15,0,0,false,false),cfg.spacing);
+		HoldConfig patrol=cfg;
+		patrol.approachBeforeHistory=true;
+		CHECK(PickHold(c,0,0,0,east,false,nobody,cfg,&old,&h)==1);
+		CHECK(PickHold(c,0,0,0,east,false,nobody,patrol,&old,&h)==0);
+		c[1].seesApproach=true;
+		CHECK(PickHold(c,0,0,0,east,false,nobody,patrol,&old,&h)==1);
+		c[1].seesApproach=false;
+		c[1].seesCenter=true;
+		CHECK(PickHold(c,0,0,0,east,false,nobody,patrol,&old,&h)==1);
+		c[1].seesCenter=false;
+		c[0].path=50;
+		CHECK(PickHold(c,0,0,0,east,false,nobody,patrol,&old,&h)==1);
+	}
 	// Rotation breaks ties without sacrificing cover or inventing a position.
 	{
 		const HoldPos old{15,0,0};

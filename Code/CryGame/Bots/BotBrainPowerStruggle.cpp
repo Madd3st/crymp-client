@@ -153,11 +153,13 @@ bool RangeEnabled()
 // subsequent motion, including a failed recovery, uses the regular executor.
 bool BotBrain::MotionRange(CPlayer& actor,float dt)
 {
-    if (!LocalShoreRange() || actor.GetLinkedVehicle()) return false;
+    const int mode=BotConfig::Get().qaMotion;
+    if (mode<1 || mode>3 || !LocalShoreRange() || actor.GetLinkedVehicle()) return false;
     if (m_number!=2 && m_number!=4) return true;
     const float clock=gEnv->pTimer->GetCurrTime();
     if (clock<52.f) return true;
     const bool ladder=m_number==2;
+    const char* fixture=!ladder ? "shore" : mode==2 ? "ladder14" : mode==3 ? "ladder12" : "ladder";
     if (!m_motionPhase)
     {
         if (clock>=53.f) return true;
@@ -167,7 +169,9 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
             auto* player=CPlayer::FromIActor(other);
             if (player && !player->IsWarsBotActor()) return false;
         }
-        const Vec3 start=ladder ? Vec3(2116.212f,1879.691f,90.125f) : Vec3(2085.63f,1769.67f,97.56f);
+        const Vec3 start=!ladder ? Vec3(2085.63f,1769.67f,97.56f) :
+            mode==2 ? Vec3(2116.25f,1882.14f,89.57f) :
+            mode==3 ? Vec3(2115.93f,1879.69f,90.12f) : Vec3(2116.212f,1879.691f,90.125f);
         actor.GetEntity()->SetWorldTM(Matrix34::Create(Vec3(1,1,1),actor.GetEntity()->GetWorldRotation(),start));
         m_motionPhase=1;
         return true;
@@ -176,7 +180,17 @@ bool BotBrain::MotionRange(CPlayer& actor,float dt)
     const Vec3 feet=actor.GetEntity()->GetWorldPos();
     if (m_motionPhase==1)
     {
-        WB_LOG(1,"[WarsBots] MOTION start actor=%u case=%s pos=(%.3f,%.3f,%.3f)",actor.GetEntityId(),ladder?"ladder":"shore",feet.x,feet.y,feet.z);
+        WB_LOG(1,"[WarsBots] MOTION start actor=%u case=%s pos=(%.3f,%.3f,%.3f)",actor.GetEntityId(),fixture,feet.x,feet.y,feet.z);
+        if (ladder)
+        {
+            const float p[3]={feet.x,feet.y,feet.z};
+            float local[3]={}, broad[3]={};
+            auto* mesh=CurrentNavMesh();
+            const bool nearMesh=mesh && mesh->Project(p,local,0.5f,1.f,2.f);
+            const bool found=mesh && mesh->Project(p,broad);
+            WB_LOG(1,"[WarsBots] MOTION projection actor=%u case=%s local=%d broad=%d point=(%.3f,%.3f,%.3f)",
+                actor.GetEntityId(),fixture,int(nearMesh),int(found),broad[0],broad[1],broad[2]);
+        }
         m_motionPhase=2;
         if (ladder) m_trapResort.Begin(feet.x,feet.y,m_now);
     }
@@ -834,7 +848,7 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		}
 		return false; // still require the native area test in UpdatePSSquad
 	}
-	const HoldConfig cfg;
+	HoldConfig cfg;
 	const float hitAt=m_blackboard.damagedUntil>0.0f?m_blackboard.damagedUntil-3.0f:-1e9f;   // damagedUntil = hit + 3 s
 	HoldReason why=m_psHoldTimer.Due(m_now,hitAt);
 	if(m_psHoldCapture){m_psHoldCapture=false;why=HoldReason::Back;}
@@ -886,6 +900,7 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 		for(size_t i=0;i+2<flat.size();i+=3)others.push_back(HoldPos{flat[i],flat[i+1],flat[i+2]});
 		const HoldPos previous{m_psHoldPos.x,m_psHoldPos.y,m_psHoldPos.z};
 		const bool rotate=m_psHoldHas && (why==HoldReason::Rotate || why==HoldReason::Hit);
+		cfg.approachBeforeHistory=rotate && why==HoldReason::Rotate && ap.valid && point.kind==int(PsKind::Prototype);
 		auto choose = [&]() { return PickHold(cands,c.x,c.y,c.z,ap,point.kind==int(PsKind::Energy),others,cfg,rotate?&previous:nullptr,&m_psHoldHistory); };
 		int pick=choose();
 		if (rotate && pick>=0 && m_psHoldHistory.NeedsAlternate(previous,cands[pick],cfg.spacing))
@@ -894,9 +909,18 @@ bool BotBrain::UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,
 				scanBearing(ang,true);
 			pick=choose();
 		}
-		WB_LOG(2,"[WarsBots] #%d POST SCAN actor=%u target=%d sampled=%d projected=%d noPath=%d tooFar=%d candidates=%d clearApproach=%d clearCenter=%d covered=%d selectedApproach=%d selectedCenter=%d",
+		// Same final candidates and rays, no extra path queries. This measures a
+		// different choice, not what would have happened after the other move.
+		int baseline=pick;
+		if (cfg.approachBeforeHistory)
+		{
+			cfg.approachBeforeHistory=false;
+			baseline=choose();
+		}
+		WB_LOG(2,"[WarsBots] #%d POST SCAN actor=%u target=%d sampled=%d projected=%d noPath=%d tooFar=%d candidates=%d clearApproach=%d clearCenter=%d covered=%d selectedApproach=%d selectedCenter=%d baselineApproach=%d baselineCenter=%d",
 			m_number,self,point.id,sampled,projected,noPath,tooFar,int(cands.size()),clearApproach,clearCenter,covered,
-			pick<0?-1:int(cands[pick].seesApproach),pick<0?-1:int(cands[pick].seesCenter));
+			pick<0?-1:int(cands[pick].seesApproach),pick<0?-1:int(cands[pick].seesCenter),
+			baseline<0?-1:int(cands[baseline].seesApproach),baseline<0?-1:int(cands[baseline].seesCenter));
 		m_psHoldTimer.Assign(m_now,HoldPeriod(Rand01(),cfg));
 		if(pick<0)
 		{

@@ -18,6 +18,7 @@ struct HoldConfig
 	float energyUp = 2.f;                   // p. 4: on energy points positions >= 2 m above the centre go first
 	float rotateMin = 20.f, rotateMax = 40.f; // p. 5: change position every 20-40 s (or at once after a hit)
 	float backAfterFight = 10.f;            // p. 5: back on the position within 10 s after combat over
+	bool approachBeforeHistory = false;    // prototype patrol only; an emergency relocation keeps the old order
 };
 
 struct HoldCandidate
@@ -172,8 +173,13 @@ inline int PickHold(const std::vector<HoldCandidate>& cands, float cx, float cy,
 		}
 		// Break A-B-C-A ties only when the alternative has the same sight line quality.
 		const bool repeat = novelty == 2 && history && history->RevisitsOlder(c,cfg.spacing);
+		// Among two real moves with equal protection, keep a view of the approach
+		// even when that means returning to a previously used flank.
+		const bool compareView=cfg.approachBeforeHistory && novelty>0 && bestNovelty>0;
 		const bool better = best < 0 || (high != bestHigh ? high :
-			score != bestScore ? score > bestScore : novelty != bestNovelty ? novelty > bestNovelty :
+			score != bestScore ? score > bestScore :
+			compareView && c.seesApproach != cands[best].seesApproach ? c.seesApproach :
+			novelty != bestNovelty ? novelty > bestNovelty :
 			c.seesApproach != cands[best].seesApproach ? c.seesApproach :
 			repeat != bestRepeat ? !repeat :
 			turn != bestTurn ? turn > bestTurn : dist < bestDist);

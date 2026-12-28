@@ -1,13 +1,17 @@
 """Verify the two wb_qa_motion fixtures using the first life after each start."""
+import argparse
 import math
 from pathlib import Path
 import re
 import sys
 
-STARTS = {"ladder": (2116.212, 1879.691, 90.125), "shore": (2085.63, 1769.67, 97.61)}
+STARTS = {"ladder": (2116.212, 1879.691, 90.125), "shore": (2085.63, 1769.67, 97.61),
+          "ladder14": (2116.25, 1882.14, 89.57), "ladder12": (2115.93, 1879.69, 90.12)}
+LADDER = {1: "ladder", 2: "ladder14", 3: "ladder12"}
 
 
-def grade(lines):
+def grade(lines, mode=1):
+    expected = (LADDER[mode], "shore")
     cases, actors = {}, {}
     for line in lines:
         if not any(k in line for k in ("MOTION start ", "MOVE TRACE ", "TRAP4 ",
@@ -18,10 +22,11 @@ def grade(lines):
         actor = f.get("actor", f.get("EntityId", "")).rstrip(".")
         if "MOTION start " in line:
             name = f["case"]
-            if not actor or actor in actors or name in cases or name not in STARTS:
+            if not actor or actor in actors or name in cases or name not in expected:
                 raise ValueError("ambiguous motion fixture")
             start = tuple(map(float, f["pos"].strip("()").split(",")))
-            if len(start) != 3 or not math.dist(start, STARTS[name]) <= 0.6:
+            # The #2 and #12 starts differ by 28 cm, below the old 60 cm tolerance.
+            if len(start) != 3 or not math.dist(start, STARTS[name]) <= (.6 if name == "shore" else .12):
                 raise ValueError(f"{name} outside fixture at {start}")
             cases[name] = actors[actor] = dict(name=name, start=start, t=t)
             continue
@@ -39,7 +44,7 @@ def grade(lines):
         elif ("MOVE TRACE " in line and f.get("kind") == "bot" and f.get("side") == "server"
               and f["grounded"] == "1" and f["swim"] == "0"):
             x, y, z = map(float, f["pos"].strip("()").split(","))
-            if case["name"] == "ladder":
+            if case["name"] == LADDER[mode]:
                 reached = case.get("step") and math.dist((x, y), case["start"][:2]) >= 2
             else:
                 reached = y < 1745 and z > 100  # inland beyond the observed loop
@@ -48,14 +53,18 @@ def grade(lines):
         if "seconds" in case and (case["name"] == "shore" or case.get("freed")):
             case["passed"] = case["ended"] = True
     return {name: cases[name]["seconds"] if cases.get(name, {}).get("passed") else None
-            for name in STARTS}
+            for name in expected}
 
 
 if __name__ == "__main__":
-    failed = not sys.argv[1:]
-    for folder in map(Path, sys.argv[1:]):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=LADDER, type=int, default=1)
+    parser.add_argument("folders", type=Path, nargs="+")
+    args = parser.parse_args()
+    failed = False
+    for folder in args.folders:
         with (folder / "Logs/server.bots.log").open(errors="replace") as log:
-            result = grade(log)
+            result = grade(log, args.mode)
         print(folder.name, "motion seconds", result)
         failed |= None in result.values()
     sys.exit(int(failed))

@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/OfflineCheck"))
 from shore_episodes import Sample, analyze, circles, parse, wave_orders
+from motion_range import grade as grade_motion
 
 
 def sample(t, x=0, life=0):
@@ -13,6 +14,23 @@ def sample(t, x=0, life=0):
 
 def move(t, hp=100):
     return f"{t:.2f} [WarsBots] MOVE TRACE actor=7 kind=bot health={hp} pos=(1,2,3) speed=0"
+
+
+class MotionCases(unittest.TestCase):
+    def test_adjacent_ladder_starts_and_lives_cannot_substitute_for_each_other(self):
+        for mode, name, start in [(1, "ladder", "2116.212,1879.691,90.125"),
+                                  (2, "ladder14", "2116.25,1882.14,89.57"),
+                                  (3, "ladder12", "2115.93,1879.69,90.12")]:
+            lines = [f"53 MOTION start actor=7 case={name} pos=({start})",
+                     "55 TRAP4 step actor=7 attempt=2 dist=3.0",
+                     "56 TRAP4 freed actor=7 attempts=2 moved=2.2",
+                     "56 MOVE TRACE actor=7 kind=bot side=server health=100 grounded=1 swim=0 pos=(2119,1879,90)"]
+            self.assertEqual(grade_motion(lines, mode)[name], 3)
+            self.assertIsNone(grade_motion(lines[:2] + ["55.2 death observed EntityId=7"] + lines[2:], mode)[name])
+            with self.assertRaises(ValueError):
+                grade_motion(lines, mode % 3 + 1)
+        with self.assertRaises(ValueError):
+            grade_motion(["53 MOTION start actor=7 case=ladder12 pos=(2116.212,1879.691,90.125)"], 3)
 
 
 class Episodes(unittest.TestCase):
@@ -57,6 +75,30 @@ class Episodes(unittest.TestCase):
         self.assertEqual(result["outcomes"], {"open": 1})
         self.assertEqual(result["attempts"][0]["actor"], 7)
         self.assertIsNone(result["attempts"][0]["delivery_line"])
+
+    def test_post_probe_and_contest_keep_command_separate_from_request(self):
+        lines = ["1 PS ORDER team=2 bot=7 target=344 role=hold reason=start", move(1),
+                 "2 POST SCAN actor=7 target=344 candidates=11 clearApproach=0 clearCenter=0 covered=0 selectedApproach=0 selectedCenter=0",
+                 "2 PS HOLD bot=7 target=344 pos=(2.0,3.0,4.0) score=0 cover=0 reason=start",
+                 "3 MOVE DECISION actor=7 move=0 reason=post_arrived requested=post_arrived "
+                 "writer=1 target=344 owner=2 goal=(2.02,3.01,4.03) step=(0,0,0)",
+                 "4 PS AREA actor=7 target=344 role=hold shape=330 inside=0 owner=2 teams=1",
+                 "4 PS AREA actor=7 target=344 role=hold shape=323 inside=0 owner=2 teams=1",
+                 "4.1 MOVE DECISION actor=7 move=0 reason=override requested=contested_return "
+                 "writer=2 target=344 owner=2 goal=(1,2,3) step=(0,0,0)",
+                 "4.4 MOVE DECISION actor=7 move=1 reason=contested_return requested=contested_return "
+                 "writer=1 target=344 owner=2 goal=(1,2,3) step=(1,1,1)",
+                 "5 PS AREA actor=7 target=344 role=hold shape=330 inside=0 owner=2 teams=0",
+                 "6 PS AREA actor=7 target=344 role=hold shape=330 inside=0 owner=2 teams=1",
+                 "7 death observed EntityId=7", move(8)]
+        a, = analyze(parse(lines), dict(window=[1, 8]))["assignments"]["attempts"]
+        post, = a["posts"]
+        self.assertEqual((post["line"], post["approach"], post["center"], post["arrived_line"]), (3, 0, 0, 5))
+        first, second = a["incursions"]
+        self.assertEqual((first["line"], first["request_line"], first["command_line"], first["delay_s"]),
+                         (6, 8, 9, .4))
+        self.assertIsNone(second["command_line"])
+        self.assertEqual(a["outcome"], "death")
 
     def test_native_shapes_are_distinct_from_intent_and_other_orders(self):
         lines = ["1 PS ORDER team=2 bot=7 target=344 role=hold reason=start", move(1),
