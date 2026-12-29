@@ -86,6 +86,15 @@ bool TankLane(IVehicle& v,IEntity& hq,const Vec3& from,const Vec3& to,float rise
     return true;
 }
 
+// The entity bounds reach far above the roof. Only a line that ends on the building counts.
+bool HitsHq(IVehicle& v,IEntity& hq,const Vec3& from,const Vec3& target)
+{
+    ray_hit hit;
+    return gEnv->pPhysicalWorld->RayWorldIntersection(from,(target-from)*1.1f,ent_all,rwi_stop_at_pierceable|rwi_colltype_any,
+        &hit,1,v.GetEntity()->GetPhysics()) && hit.pCollider && (hit.pCollider==hq.GetPhysics() ||
+        gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider)==&hq);
+}
+
 bool FriendlyBlast(CGameRules& rules,int team,const Vec3& target,float radius)
 {
     IActorIteratorPtr it=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
@@ -294,10 +303,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     }
     const HqTank::Ballistics shell{params->speed,-params->pParticleParams->gravity.z,params->lifetime};
     const float blast=params->pExplosion->maxRadius;
-    AABB box;
-    hq->GetWorldBounds(box);
-    if (box.min.x>=box.max.x) return end("hq_bounds");
-    const Vec3 center=box.GetCenter();
+    const Vec3 center=hq->GetWorldPos();
     const float speed=v->GetStatus().vel.GetLength();
     auto* mesh=CurrentNavMesh();
     if (!mesh || !mesh->Ready()) return end("mesh_lost");
@@ -305,14 +311,15 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     const RidePoint here={pos.x,pos.y,pos.z};
     const Vec3 up(0,0,1);
     auto solution=[&](const Vec3& origin,Vec3& target,float& rise,float radius) {
-        for (float height : {0.15f,0.32f,0.f})
+        for (float height : {3.f,4.5f,2.f,6.f})
         {
-            target=center+up*((box.max.z-box.min.z)*height);
+            target=center+up*height;
             const Vec3 d=target-origin;
             const float range=d.GetLength2D();
             if (range<=blast+12.f || !shell.Aim(range,d.z,rise)) continue;
             const float pitch=(d.z+rise)/range;
-            if (pitch>=-0.087f && pitch<=0.7f && TankLane(*v,*hq,origin,target,rise,radius)) return true;
+            if (pitch>=-0.087f && pitch<=0.7f && HitsHq(*v,*hq,origin,target) &&
+                TankLane(*v,*hq,origin,target,rise,radius)) return true;
         }
         return false;
     };
@@ -380,7 +387,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         DriveTo(*v,here,0.f);
         if (speed>=0.25f) return true;
         WB_LOG(1,"[WarsBots] HQ TANK position actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) speed=%.2f",id,t.vehicle,pos.x,pos.y,pos.z,speed);
-        t.aiming=true; t.until=m_now+60.f; t.check=m_now;
+        t.aiming=true; t.until=m_now+60.f; t.check=m_now; t.hold=m_now+15.f;
     }
     DriveTo(*v,here,0.f);
     // Stay registered until the last shell lands, so its hit is still attributed.
@@ -416,16 +423,18 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     const float distance=(aim-muzzle).GetLength();
     const float error=(shot-dir).GetLength()*distance;
     const float barrelError=(barrel-dir).GetLength()*distance;
+    // Give team mates near the HQ time to leave. Winning the match is worth more after that.
+    const bool friends=FriendlyBlast(*rules,team,target,blast);
     if (t.check<=m_now)
     {
-        WB_LOG(1,"[WarsBots] HQ TANK aim actor=%u hq=%u range=%.1f rise=%.2f barrelError=%.2f shotError=%.2f",
-               id,t.hq,distance,rise,barrelError,error);
-        t.check=t.until;
+        WB_LOG(1,"[WarsBots] HQ TANK aim actor=%u hq=%u range=%.1f rise=%.2f barrelError=%.2f shotError=%.2f speed=%.2f ready=%d friends=%d target=(%.1f,%.1f,%.1f)",
+               id,t.hq,distance,rise,barrelError,error,speed,int(fire->CanFire(true)),int(friends),target.x,target.y,target.z);
+        t.check=m_now+10.f;
     }
     if (v->GetAmmoCount(ammo)<=0) return end("empty");
     if (!shot.IsValid() || !weapon->CanFire()) return true;
     if (!HqTank::Ready(speed,barrelError,error,fire->CanFire(true),
-        !FriendlyBlast(*rules,team,target,blast) && TankLane(*v,*hq,muzzle,muzzle+shot*distance-up*rise,
+        (!friends || m_now>t.hold) && TankLane(*v,*hq,muzzle,muzzle+shot*distance-up*rise,
             rise,params->pParticleParams->size*0.5f))) return true;
     const EntityId before=fire->GetProjectileId();
     const int rounds=v->GetAmmoCount(ammo);

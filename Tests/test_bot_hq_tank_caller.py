@@ -20,11 +20,12 @@ code = r"""
 #include <cstdio>
 #include <cstring>
 using namespace WarsBots;
-bool narrow=false;
+bool narrow=false,post=false;
 NavMeshCore::NavMeshCore()=default;
 NavMeshCore::~NavMeshCore()=default;
 bool NavMeshCore::Project(const float* p,float* q,float,float,float,bool) const {
     std::copy(p,p+3,q);
+    if (post && fabs(p[0]-2)<0.6f && fabs(p[1]-1)<0.6f) return false;
     return p[0]>=-3 && p[0]<42 && fabs(p[1])<(narrow?1.5:3.0);
 }
 bool ledge=false; // the pad x<6 is a separate mesh island
@@ -42,10 +43,11 @@ struct Vec3 {
 const Vec3 FORWARD_DIRECTION(0,1,0);
 struct IVehicle {int GetAmmoCount(int){return 2;}} vehicle;
 struct IEntity {} headquarters;
-bool wall=false,ally=false,edge=false;
+bool over=false,wall=false,ally=false,edge=false;
 bool ClearTankRay(Vec3 a,Vec3 b,IVehicle&,IEntity*) {
     return !(a.x<110 && b.x>=110 && (wall || (edge && a.y>0.2f)));
 }
+bool HitsHq(IVehicle&,IEntity&,Vec3,Vec3){return !over;}
 @LANE@
 bool FriendlyBlast(int,int,Vec3,float){return ally;}
 struct Weapon {
@@ -58,13 +60,15 @@ struct Weapon {
 } gun;
 using EntityId=int;
 #define WB_LOG(...) ((void)0)
-bool tick(float speed=0,float barrelError=0,float error=0) {
+bool tick(float speed=0,float barrelError=0,float error=0,bool late=false) {
     auto *weapon=&gun,*fire=&gun;
     int ammo=0,team=1,r=0,*rules=&r;
     auto* v=&vehicle;
     auto* hq=&headquarters;
-    const Vec3 up(0,0,1),center(220,0,10),muzzle(0,0,10);
-    struct {Vec3 min,max;} box{{220,0,10},{220,0,10}};
+    const Vec3 up(0,0,1),center(220,0,7),muzzle(0,0,10);
+    const bool friends=FriendlyBlast(0,team,center,100.f);
+    struct {float hold;} t{late?-1.f:1.f};
+    const float m_now=0;
     const float blast=100.f,distance=220.f;
     const HqTank::Ballistics shell{110,0.75f,55};
     struct Particle {float size=0.6f;} particle;
@@ -127,6 +131,10 @@ int main(){
     Search s;
     assert(s.Step(mesh,{0,0,10},0,grade) && s.route.front()[0]==32 && s.risk==0);
     assert(!Strip(mesh,{0,0,10},{4,0,12},0,2));
+    post=true;
+    assert(!Strip(mesh,{2,-0.5f,10},{2.2f,-0.5f,10},0,2));
+    post=false;
+    assert(Strip(mesh,{2,-0.5f,10},{2.2f,-0.5f,10},0,2));
     ledge=true;
     Search island;
     assert(island.Step(mesh,{0,0,10},0,grade) && island.route.empty());
@@ -147,15 +155,18 @@ int main(){
     wall=true; tick(); wall=false;
     ally=true; tick(); ally=false;
     edge=true; tick(); edge=false;
+    over=true; tick(); over=false;
     gun.ready=false; tick(); gun.ready=true;
     tick(2); tick(0,3); tick(0,0,3);
     assert(!gun.fired);
     tick();
     assert(gun.fired==1 && gun.stopped==1);
+    ally=true; tick(); assert(gun.fired==1);
+    tick(0,0,0,true); assert(gun.fired==2);
     puts("HQ tank search, abort, aim and fire caller PASS");
 }
 """
-code = (code.replace("@LANE@", part(source, "bool TankLane(", "bool FriendlyBlast("))
+code = (code.replace("@LANE@", part(source, "bool TankLane(", "// The entity bounds"))
         .replace("@ABORT@", part(source, "const char* stop=HqTank::Abort", "if (stop ||"))
         .replace("@GATE@", part(brain, "if ((m_tank.actor ||", "if (BotConfig::Get().qaMotion"))
         .replace("@SOLUTION@", part(source, "auto solution=", "auto& search="))

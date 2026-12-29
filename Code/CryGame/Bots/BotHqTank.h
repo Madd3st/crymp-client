@@ -46,7 +46,8 @@ inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,
 {
     const float d=RideDistance(a,b);
     if (d<0.1f || std::fabs(a[2]-b[2])>slope*d || !mesh.RayClear(a.data(),b.data())) return false;
-    for (float side : {-half,half})
+    // Between the tracks too: a tank gets stuck on a single post or tree.
+    for (float side : {-half,half,-half*0.75f,half*0.75f,-half*0.5f,half*0.5f,-half*0.25f,half*0.25f})
     {
         const float x=(a[1]-b[1])*side/d, y=(b[0]-a[0])*side/d;
         auto edge=[&](const RidePoint& p,RidePoint& q) {
