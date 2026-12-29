@@ -122,6 +122,7 @@ struct Config {
     int psDoors = 0;
     int psVehicles = 0;
     int psCapture = 0;
+    int launcher = 0;
     int botPerception = 1;
     int weaponRank = 1;
     int vantage = 1;
@@ -310,6 +311,7 @@ public:
     bool UpdatePSDoors(BotInstance&, CPlayer&, float) { return false; }
     bool UpdatePSInteract(BotInstance&, CPlayer&, float) { return false; }
     bool UpdatePSCapture(BotInstance&, CPlayer&, float) { return false; }
+    bool UpdateTankHunt(CPlayer&, float) { return false; }
     Vec3 Steer(const Vec3&, const Vec3& goal) {
         ++steerCalls;
         lastSteerGoal = goal;

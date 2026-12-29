@@ -17,6 +17,7 @@ struct BotWeapons
 	// takes it into the hands and puts it away.
 	static IItem* Launcher(CActor& actor);
 	static bool HoldsLauncher(CActor& actor);
+	static bool HasRockets(CActor& actor);
 	// Rifles/shotgun/SMG etc. with ammunition, i.e. anything better than the spawn pistol.
 	static bool HasPrimary(CActor& actor);
 	static bool IsPrimary(IItem* item);

@@ -22,6 +22,10 @@ inline bool VehicleAimAtHull(bool inVehicle, bool hidden, bool vehicleTargets)
 inline bool VehicleRayReaches(unsigned hitEntity, unsigned targetVehicle, bool vehicleTargets)
 { return vehicleTargets && targetVehicle != 0 && hitEntity == targetVehicle; }
 
+// Target choice with wb_bot_launcher: a rocket is for the closed hull before anyone on foot; bullets are for the others.
+inline float HullUtility(bool launcher, bool closedHull, bool rockets)
+{ return !launcher || !closedHull ? 0.f : rockets ? 2.f : -2.f; }
+
 // Rocket launcher in hand (wb_bot_launcher): the target sits in a closed hull that bullets do not hurt. The blast is
 // 5 m and a hull reaches 4 m from its centre. A flying rocket follows the shooter's view, so the launcher stays up
 // for a moment after the last shot.

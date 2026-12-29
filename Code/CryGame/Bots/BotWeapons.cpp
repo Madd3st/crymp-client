@@ -53,6 +53,11 @@ IItem* BotWeapons::Launcher(CActor& actor)
 }
 
 bool BotWeapons::HoldsLauncher(CActor& actor) { return IsLauncher(actor.GetCurrentItem()); }
+bool BotWeapons::HasRockets(CActor& actor)
+{
+	IItem* item = Launcher(actor);
+	return item && HasAmmunition(actor, *item->GetIWeapon());
+}
 
 bool BotWeapons::HasAmmunition(CActor& actor, IWeapon& weapon)
 {

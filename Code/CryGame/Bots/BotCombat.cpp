@@ -319,6 +319,7 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contes
 	IWeapon* weapon=BotWeapons::Current(actor);
 	const bool hasAmmo=weapon && BotWeapons::HasAmmunition(actor,*weapon);
 	const float desired=m_profile.WeaponRange(held?held->GetEntity()->GetClass()->GetName():nullptr,actor.GetEntityId());
+	const bool launcher=BotConfig::Get().launcher==1, rockets=launcher && BotWeapons::HasRockets(actor);
 	IActor* best=nullptr;
 	Observation selected;
 	float bestScore=-1e9f, oldScore=-1e9f;
@@ -340,7 +341,7 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contes
 		const Vec3 forward=candidate->GetEntity()->GetWorldTM().GetColumn1().GetNormalizedSafe(FORWARD_DIRECTION);
 		const bool facing=forward.Dot((-delta).GetNormalizedSafe(FORWARD_DIRECTION))>0.5f;
 		const float score=m_profile.TargetUtility(distance,desired,muzzle,facing,
-			candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil,float(actor.GetHealth()),hasAmmo);
+			candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil,float(actor.GetHealth()),hasAmmo)+HullUtility(launcher,launcher && InClosedHull(*candidate),rockets);
 		if (candidate==old) oldScore=score;
 		if (score>bestScore || (score==bestScore && best && candidate->GetEntityId()<best->GetEntityId()))
 		{ best=candidate; bestScore=score; selected=sample; }

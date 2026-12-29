@@ -153,6 +153,10 @@ private:
 	float m_nextRangeSelect = 0;
 	float m_hullLogged = -1.f; // wb_bot_launcher diagnostics
 	EntityId m_rideSeen = 0;
+	EntityId m_hunt = 0;       // enemy tank on the map this bot walks to
+	Vec3 m_huntGoal = Vec3(0,0,0);
+	bool m_huntReach = false;
+	float m_nextHunt = 0;
 	float m_nextIdleSelect = 0;
 	float m_highUntil = 0, m_nextHighRoll = 0;   // wb_bot_high_ground session
 	bool m_highHolding = false;    // DS-026: idle sniper re-select, separate from the fight timer
@@ -259,6 +263,7 @@ private:
 	Vec3 m_lastFightPos = Vec3(0,0,0), m_lootPos = Vec3(0,0,0);
 	float m_lootUntil = 0;
 	void UpdateLauncher(CPlayer& actor,IActor* enemy);
+	bool UpdateTankHunt(CPlayer& actor,float decisionTime);
 	bool UpdateHoldAngle(BotInstance& bot,CPlayer& actor,const Vec3& threat,float distance,float desiredRange,float decisionTime);
 	bool UpdateVantage(CPlayer& actor,const Vec3& feet,float decisionTime);
 	// typical fight distance for judging pickups: Marksmen with wb_bot_vantage think at sniper range
