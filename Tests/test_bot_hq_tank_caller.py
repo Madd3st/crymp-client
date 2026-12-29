@@ -20,11 +20,12 @@ code = r"""
 #include <cstdio>
 #include <cstring>
 using namespace WarsBots;
-bool narrow=false,post=false;
+bool narrow=false,tilt=false,post=false;
 NavMeshCore::NavMeshCore()=default;
 NavMeshCore::~NavMeshCore()=default;
 bool NavMeshCore::Project(const float* p,float* q,float,float,float,bool) const {
     std::copy(p,p+3,q);
+    if (tilt) q[2]=10+0.3f*p[1];
     if (post && fabs(p[0]-2)<0.6f && fabs(p[1]-1)<0.6f) return false;
     return p[0]>=-3 && p[0]<42 && fabs(p[1])<(narrow?1.5:3.0);
 }
@@ -74,6 +75,7 @@ bool tick(float speed=0,float barrelError=0,float error=0,bool late=false) {
     struct Particle {float size=0.6f;} particle;
     struct Params {Particle* pParticleParams;} ammoParams{&particle};
     auto* params=&ammoParams;
+    const float bore=particle.size*0.5f;
     @SOLUTION@
     Vec3 target;
     float rise=0;
@@ -131,6 +133,9 @@ int main(){
     Search s;
     assert(s.Step(mesh,{0,0,10},0,grade) && s.route.front()[0]==32 && s.risk==0);
     assert(!Strip(mesh,{0,0,10},{4,0,12},0,2));
+    tilt=true;
+    assert(!Strip(mesh,{8,0,10},{12,0,10},0,2) && Strip(mesh,{8,0,10},{12,0,10},0,2,0.42f));
+    tilt=false;
     post=true;
     assert(!Strip(mesh,{2,-0.5f,10},{2.2f,-0.5f,10},0,2));
     post=false;
@@ -142,7 +147,7 @@ int main(){
     auto roll=[](const RidePoint& p){return p[0]>=6 && fabs(p[1])<0.1f;};
     while (!pad.Step(mesh,{0,0,10},0,grade,roll)) {}
     assert(!pad.route.empty() && pad.route.front()[0]>=32 && pad.route.back()[0]<=12 && pad.route.back()[0]>=6);
-    assert(pad.slope<0.3f && blockedSlope());
+    assert(pad.slope<0.2f && blockedSlope());
     ledge=false;
     narrow=true;
     Search blocked;

@@ -302,7 +302,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
                 t.turrets.push_back(e->GetId());
     }
     const HqTank::Ballistics shell{params->speed,-params->pParticleParams->gravity.z,params->lifetime};
-    const float blast=params->pExplosion->maxRadius;
+    const float blast=params->pExplosion->maxRadius, bore=params->pParticleParams->size*0.5f;
     const Vec3 center=hq->GetWorldPos();
     const float speed=v->GetStatus().vel.GetLength();
     auto* mesh=CurrentNavMesh();
@@ -332,7 +332,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
             Vec3 target;
             float rise=0;
             const Vec3 from=World(p)+up*2.12f;
-            if (!solution(from,target,rise,0.f)) return 3;
+            for (const RidePoint& bad:t.rejected) if (RideDistance(bad,p)<12.f) return 3;
+            if (!solution(from,target,rise,bore+0.2f)) return 3; // spare room for the real muzzle
             // Avoid a slit that vanishes with normal braking error.
             const Vec3 side=(target-from).Cross(up).GetNormalizedSafe(FORWARD_DIRECTION)*1.5f;
             if (!ClearTankRay(from+side,target,*v,hq) || !ClearTankRay(from-side,target,*v,hq)) return 3;
@@ -404,10 +405,17 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     float rise=0;
     // The barrel can still face a wall on arrival. Turn from the pivot first,
     // but allow release only on the real muzzle path below.
-    if (!solution(muzzle,target,rise,0.f) && !solution(pos+up*2.12f,target,rise,0.f))
+    // Prefer an aim point that the whole shell can reach. A place that offers none
+    // for 25 s is dropped and the search continues from here.
+    const bool open=solution(muzzle,target,rise,bore+0.2f) || solution(muzzle,target,rise,bore);
+    if (open || !fire->CanFire(true)) t.open=m_now;
+    if ((!open && !solution(muzzle,target,rise,0.f) && !solution(pos+up*2.12f,target,rise,0.f)) ||
+        m_now-std::max(t.open,t.hold-15.f)>25.f)
     {
-        if (t.shots || ++t.retries>3) return end("lane_blocked");
-        search={}; t.aiming=t.driving=false; t.until=m_now+120.f;
+        WB_LOG(1,"[WarsBots] HQ TANK reject actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) open=%d shots=%d",id,t.vehicle,pos.x,pos.y,pos.z,int(open),t.shots);
+        t.rejected.push_back(here);
+        if (t.rejected.size()>3) return end("lane_blocked");
+        search={}; route.clear(); t.aiming=t.driving=false; t.open=0; t.until=m_now+190.f;
         return true;
     }
     const Vec3 aim=target+up*rise;
@@ -427,15 +435,15 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     const bool friends=FriendlyBlast(*rules,team,target,blast);
     if (t.check<=m_now)
     {
-        WB_LOG(1,"[WarsBots] HQ TANK aim actor=%u hq=%u range=%.1f rise=%.2f barrelError=%.2f shotError=%.2f speed=%.2f ready=%d friends=%d target=(%.1f,%.1f,%.1f)",
-               id,t.hq,distance,rise,barrelError,error,speed,int(fire->CanFire(true)),int(friends),target.x,target.y,target.z);
+        WB_LOG(1,"[WarsBots] HQ TANK aim actor=%u hq=%u range=%.1f rise=%.2f barrelError=%.2f shotError=%.2f speed=%.2f ready=%d open=%d friends=%d target=(%.1f,%.1f,%.1f)",
+               id,t.hq,distance,rise,barrelError,error,speed,int(fire->CanFire(true)),int(open),int(friends),target.x,target.y,target.z);
         t.check=m_now+10.f;
     }
     if (v->GetAmmoCount(ammo)<=0) return end("empty");
     if (!shot.IsValid() || !weapon->CanFire()) return true;
     if (!HqTank::Ready(speed,barrelError,error,fire->CanFire(true),
         (!friends || m_now>t.hold) && TankLane(*v,*hq,muzzle,muzzle+shot*distance-up*rise,
-            rise,params->pParticleParams->size*0.5f))) return true;
+            rise,bore))) return true;
     const EntityId before=fire->GetProjectileId();
     const int rounds=v->GetAmmoCount(ammo);
     weapon->StartFire();
