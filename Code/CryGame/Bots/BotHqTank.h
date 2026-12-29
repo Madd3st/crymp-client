@@ -36,8 +36,8 @@ inline const char* Abort(int flag,bool local,bool playing,bool alive,bool sameTe
 
 inline bool Ready(float speed,float barrelError,float shotError,bool canFire,bool clear)
 {
-    // Errors at the target, in metres. Require both the physical barrel and the firing locator.
-    return speed<0.25f && barrelError<1.5f && shotError<1.f && canFire && clear;
+    // Errors at the target, in metres. The HQ is about 17 x 10 x 10 m, and the driver's eye is 2 m off the bore. Require both the physical barrel and the firing locator.
+    return speed<0.25f && barrelError<1.5f && shotError<2.5f && canFire && clear;
 }
 
 // Search only the connected dry footprint. A pedestrian path can use a ladder

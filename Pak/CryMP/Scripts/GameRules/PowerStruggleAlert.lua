@@ -818,6 +818,15 @@ end
 local nativeExplosion=PowerStruggle.Server.InGame.OnExplosion;
 function PowerStruggle.Server.InGame:OnExplosion(explosion)
 	local task=self.wbTanks and explosion.type=="tac" and explosion.shooterId and self.wbTanks[self.game:GetTeam(explosion.shooterId)];
+	if task and task.actor==explosion.shooterId and explosion.pos then
+		local target=System.GetEntity(task.hq);
+		local p=explosion.pos;
+		local distance=-1;
+		if target then local q=target:GetWorldPos(); distance=math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2); end
+		System.LogAlways(string.format("[WarsBots] HQ TANK burst actor=%s projectile=%s pos=(%.1f,%.1f,%.1f) hq_distance=%.1f direct=%s",
+			tostring(task.actor),tostring(explosion.weaponId),p.x,p.y,p.z,
+			distance,tostring(explosion.impact_targetId==task.hq)));
+	end
 	if not task or not task.actor or task.actor~=explosion.shooterId or not task.projectile or task.projectile~=explosion.weaponId then
 		return nativeExplosion(self,explosion);
 	end

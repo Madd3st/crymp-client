@@ -143,7 +143,7 @@ int main(){
     ally=true; tick(); ally=false;
     edge=true; tick(); edge=false;
     gun.ready=false; tick(); gun.ready=true;
-    tick(2); tick(0,3); tick(0,0,2);
+    tick(2); tick(0,3); tick(0,0,3);
     assert(!gun.fired);
     tick();
     assert(gun.fired==1 && gun.stopped==1);

@@ -27,7 +27,7 @@ local client={Notice=function(self,channel) assert(channel==5) sent=sent+1 end}
 local factory={id=8,onClient=client,CanBuild=function(_,name) return name=="ustactank" end,
     Capture=function(_,team) owner=team end,GetPowerLevel=function() return power end}
 local entities={[7]={warsBot=true,actor={GetChannel=function() return 0 end,GetHealth=function() return 100 end}},
-    [8]=factory,[9]={id=9,GetHealth=function() return hp end}}
+    [8]=factory,[9]={id=9,GetHealth=function() return hp end,GetWorldPos=function() return {x=0,y=0,z=0} end}}
 NULL_ENTITY=0
 _time=1
 System={GetEntity=function(id) return entities[id] end,GetCVar=function() return flag end,
@@ -106,6 +106,9 @@ for i=1,3 do
     r.Server.InGame.OnExplosion(r,hit)
     assert(#log==n+1 and log[#log]:find("hp_before="..before.." hp_after="..hp,1,true))
 end
+local n=#log
+r.Server.InGame.OnExplosion(r,{type="tac",shooterId=7,weaponId=55,damage=0,impact_targetId=3,pos={x=3,y=4,z=0}})
+assert(#log==n+1 and log[#log]:find("burst",1,true) and log[#log]:find("hq_distance=5.0 direct=false",1,true))
 r:WarsBotsTankReset()
 assert(not r.wbTanks)
 print("HQ tank rules PASS")

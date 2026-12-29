@@ -9,6 +9,7 @@
 #include "CryGame/Items/Weapons/WeaponSystem.h"
 #include "CryGame/Items/Weapons/AmmoParams.h"
 #include "CryGame/Items/Weapons/Projectile.h"
+#include "CryGame/Items/Weapons/FireModes/Single.h"
 
 namespace WarsBots
 {
@@ -23,6 +24,18 @@ bool ClearTankRay(const Vec3& a,const Vec3& b,IVehicle& v,IEntity* target=nullpt
         &hit,1,v.GetEntity()->GetPhysics(),skip ? skip->GetPhysics() : nullptr)) return true;
     return target && hit.pCollider && (hit.pCollider==target->GetPhysics() ||
         gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider)==target);
+}
+
+// The mesh already accounts for level geometry. Stop only for people and vehicles,
+// and slow down for anything else that is not the ground ahead.
+enum { PathClear, PathSlow, PathStop };
+int TankPath(IVehicle& v,IEntity& driver,const Vec3& from,const Vec3& to,int& type)
+{
+    ray_hit hit;
+    if (!gEnv->pPhysicalWorld->RayWorldIntersection(from,to-from,ent_all,rwi_stop_at_pierceable|rwi_colltype_any,
+        &hit,1,v.GetEntity()->GetPhysics(),driver.GetPhysics()) || hit.bTerrain || hit.n.z>0.6f || !hit.pCollider) return PathClear;
+    type=hit.pCollider->GetType();
+    return type==PE_LIVING || type==PE_ARTICULATED || type==PE_WHEELEDVEHICLE ? PathStop : PathSlow;
 }
 
 // A tank rolls over a ledge that ends the pedestrian mesh. Prove the hull corridor
@@ -104,14 +117,21 @@ int TurretRisk(IVehicle& v,const Vec3& muzzle,const std::vector<EntityId>& turre
     return risk;
 }
 
-void AimTank(IVehicle& v,EntityId actor,const Vec3& aim,const Vec3& dir,const Vec3& barrel)
+void AimTank(IVehicle& v,CPlayer& driver,const Vec3& aim,const Vec3& dir,const Vec3& barrel)
 {
+    const EntityId actor=driver.GetEntityId();
     CMovementRequest request;
     request.SetLookTarget(aim);
     request.SetAimTarget(aim);
     request.SetFireTarget(aim);
     request.SetDesiredSpeed(0.f);
     if (auto* controller=v.GetPassengerMovementController(actor)) controller->RequestMovement(request);
+    // The shell leaves toward the driver's own fire target. His controller does not
+    // share it with the seat, so the turret alone would not direct the shot.
+    CMovementRequest shot;
+    shot.SetAimTarget(aim);
+    shot.SetFireTarget(aim);
+    if (auto* controller=driver.GetMovementController()) controller->RequestMovement(shot);
     const Vec3 up=v.GetEntity()->GetWorldRotation().GetColumn2();
     const float yaw=atan2f(barrel.Cross(dir).Dot(up),barrel.Dot(dir)-barrel.Dot(up)*dir.Dot(up));
     const float pitch=dir.Dot(up)-barrel.Dot(up);
@@ -326,8 +346,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         {
             if (m_now-t.progress>6.f)
             {
-                WB_LOG(1,"[WarsBots] HQ TANK stall actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) next=(%.1f,%.1f,%.1f) left=%d retry=%d",
-                       id,t.vehicle,pos.x,pos.y,pos.z,route.back()[0],route.back()[1],route.back()[2],int(route.size()),t.retries+1);
+                WB_LOG(1,"[WarsBots] HQ TANK stall actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) next=(%.1f,%.1f,%.1f) left=%d retry=%d path=%d type=%d",
+                       id,t.vehicle,pos.x,pos.y,pos.z,route.back()[0],route.back()[1],route.back()[2],int(route.size()),t.retries+1,t.path,t.blocker);
                 if (++t.retries>3) return end("stalled");
                 t.progress=m_now; t.reverse=m_now+1.6f;
             }
@@ -336,15 +356,15 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
             const Vec3 heading=backing ? -forward : (World(route.back())-pos).GetNormalizedSafe(forward);
             const Vec3 side=heading.Cross(up);
             const float desired=backing ? -2.f : gap<7.f || forward.Dot(heading)<0.75f ? 3.f : 7.f;
-            bool clear=true;
+            t.path=PathClear;
             for (float offset : {-2.f,0.f,2.f})
             {
                 const Vec3 start=pos+up+side*offset;
-                if (!ClearTankRay(start,start+heading*(5.f+speed),*v,nullptr,actor.GetEntity())) clear=false;
+                t.path=std::max(t.path,TankPath(*v,*actor.GetEntity(),start,start+heading*(5.f+speed),t.blocker));
             }
             const Vec3 back=pos-forward*5.f;
             const RidePoint goal=backing ? RidePoint{back.x,back.y,back.z} : route.back();
-            DriveTo(*v,goal,clear ? desired : 0.f);
+            DriveTo(*v,goal,t.path==PathStop ? 0.f : t.path==PathSlow ? std::min(desired,3.f) : desired);
             return true;
         }
         DriveTo(*v,here,0.f);
@@ -356,9 +376,11 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     // Stay registered until the last shell lands, so its hit is still attributed.
     if (t.shots>=3 || (t.shots && v->GetAmmoCount(ammo)<=0))
     {
-        if (m_now-t.lastShot>params->lifetime) return end("shells_spent");
+        if (m_now-t.lastShot>std::min(params->lifetime,15.f)) return end("shells_spent");
         return true;
     }
+    // The flying shell itself would block the lane. The gun needs 20 s to reload anyway.
+    if (t.shots && m_now-t.lastShot<8.f) return true;
     const Vec3 muzzle=fire->GetFiringPos(center);
     if (!muzzle.IsValid() || (muzzle-pos).GetLength()>12.f) return end("bad_muzzle");
     Vec3 target;
@@ -376,8 +398,11 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
     const Vec3 barrel=cannon->GetWorldTM().GetColumn1().GetNormalizedSafe(FORWARD_DIRECTION);
     WBI(aim,aim);
     m_locomotion.Look(actor,aim);
-    AimTank(*v,id,aim,dir,barrel);
-    const Vec3 shot=fire->GetFiringDir(aim,muzzle);
+    AimTank(*v,actor,aim,dir,barrel);
+    // Ask the fire mode where this trigger pull would really send the shell.
+    auto* single=dynamic_cast<CSingle*>(fire);
+    if (!single) return end("fire_mode");
+    const Vec3 shot=fire->GetFiringDir(single->GetProbableHit(2000.f),muzzle);
     const float distance=(aim-muzzle).GetLength();
     const float error=(shot-dir).GetLength()*distance;
     const float barrelError=(barrel-dir).GetLength()*distance;
@@ -402,8 +427,12 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         return end("fire_refused");
     Script::CallMethod(table,"WarsBotsTankShot",ScriptHandle(id),team,ScriptHandle(projectile));
     ++t.shots; t.lastShot=m_now; t.until=m_now+params->lifetime+10.f; t.check=m_now;
-    WB_LOG(1,"[WarsBots] HQ TANK fire actor=%u vehicle=%u hq=%u shot=%d projectile=%u ammo_before=%d ammo_after=%d",
-           id,t.vehicle,t.hq,t.shots,projectile,rounds,v->GetAmmoCount(ammo));
+    pe_status_dynamics flight;
+    if (round->GetEntity()->GetPhysics()) round->GetEntity()->GetPhysics()->GetStatus(&flight);
+    const Vec3 course=flight.v.GetNormalizedSafe(FORWARD_DIRECTION);
+    WB_LOG(1,"[WarsBots] HQ TANK fire actor=%u vehicle=%u hq=%u shot=%d projectile=%u ammo_before=%d ammo_after=%d from=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f) speed=%.0f miss=%.1f",
+           id,t.vehicle,t.hq,t.shots,projectile,rounds,v->GetAmmoCount(ammo),muzzle.x,muzzle.y,muzzle.z,
+           target.x,target.y,target.z,flight.v.GetLength(),(course-dir).GetLength()*distance);
     return true;
 }
 }
