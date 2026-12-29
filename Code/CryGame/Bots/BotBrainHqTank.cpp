@@ -495,10 +495,13 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         if (!search.Step(*mesh,here,sea,[&](const RidePoint& p) {
             Vec3 target;
             float rise=0;
-            const Vec3 heading=World(p)-World(search.cells[search.cells[search.head].parent].p);
+            const Vec3 before=World(search.cells[search.cells[search.head].parent].p);
+            const Vec3 heading=World(p)-before;
             Vec3 from;
             for (const RidePoint& bad:t.rejected) if (RideDistance(bad,p)<12.f) return 3;
-            if (!solution(World(p),target,rise,bore+0.2f,&heading,&from)) return 3;
+            // The tank can stop a few metres short, so the cell before must have a shot too.
+            if (!solution(before,target,rise,bore+0.2f,&heading) ||
+                !solution(World(p),target,rise,bore+0.2f,&heading,&from)) return 3;
             // Avoid a slit that vanishes with normal braking error.
             const Vec3 side=(target-from).Cross(up).GetNormalizedSafe(FORWARD_DIRECTION)*1.5f;
             if (!ClearTankRay(from+side,target,*v,hq) || !ClearTankRay(from-side,target,*v,hq)) return 3;
