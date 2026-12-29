@@ -388,6 +388,19 @@ bool BotBrain::UpdateDead(BotInstance& bot,CPlayer& actor,float dt)
 			m_psReviveLogged = true;
 			WB_LOG(1, "[WarsBots] #%d PS revive delegated to the wave (5 s self-revive skipped, fallback 30 s) actor=%u.", m_number, m_actorId);
 		}
+		if (rules && ps && BotConfig::Get().psForwardSpawn == 1 && BotConfig::Get().psSquads == 1)
+		{
+			// Every frame: the wave may come at any moment and a lost bunker must not stay selected.
+			// The last seconds before the fallback revive use the base, which always has room.
+			const int team = rules->GetTeam(m_actorId);
+			const EntityId group = m_deadTime < 25.0f ? EntityId(PSForwardSpawn(m_actorId, team, *rules)) : rules->GetTeamDefaultSpawnGroup(team);
+			if (group && group != rules->GetPlayerSpawnGroup(&actor))
+			{
+				rules->SetPlayerSpawnGroup(m_actorId, group);
+				WB_LOG(1, "[WarsBots] #%d PS SPAWN CHOICE actor=%u team=%d group=%u base=%d.", m_number, m_actorId, team, unsigned(group),
+					group == rules->GetTeamDefaultSpawnGroup(team) ? 1 : 0);
+			}
+		}
 		if (m_deadTime >= (ps ? 30.0f : 5.0f))
 		{
 			Change(State::RESPAWNING);

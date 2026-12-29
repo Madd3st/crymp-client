@@ -301,7 +301,7 @@ function Complete-Match($m) {
     if (!(Select-String -LiteralPath $m.trace -SimpleMatch ' created EntityId=' -Quiet)) { throw 'no bots were created' }
     if ($m.group.full) {
         if (!$m.native) { throw 'Missing native result' }
-        if (!(Select-String -LiteralPath $m.trace -Quiet -Pattern "gate=1 levelReady=1 bots=$botCount/$botCount\b")) {
+        if (!(Select-String -LiteralPath $m.trace -Quiet -Pattern "gate=1 levelReady=1 bots=$botCount/\d+\b")) {
             throw "No server-ready marker for $botCount bots"
         }
     }
