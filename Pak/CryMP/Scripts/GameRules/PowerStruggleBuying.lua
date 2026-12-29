@@ -486,6 +486,96 @@ end
 
 
 ----------------------------------------------------------------------------------------------------
+-- Called only from the dedicated loopback Shore gate in BotBrain. The factory
+-- still owns the queue, refunds, build, vehicle lock and unclaimed timer.
+local function restoreTankFactory(task)
+	local factory=System.GetEntity(task.factory);
+	if factory and task.proxy and factory.onClient==task.proxy then factory.onClient=task.client; end
+	task.proxy=nil;
+	task.client=nil;
+end
+
+function PowerStruggle:WarsBotsTankEnd(id,team)
+	local task=self.wbTanks and self.wbTanks[team];
+	if not task or task.actor~=id then return; end
+	local factory=System.GetEntity(task.factory);
+	if factory and task.ordered and not task.vehicle and not task.cancelled then
+		factory:CancelJobForPlayer(id);
+	end
+	restoreTankFactory(task);
+	task.actor=nil; -- keep the spent grant until Reset
+end
+
+function PowerStruggle:WarsBotsTankReset()
+	for team,task in pairs(self.wbTanks) do
+		if task.actor then self:WarsBotsTankEnd(task.actor,team); end
+	end
+	self.wbTanks=nil;
+end
+
+function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
+	local team=self.game:GetTeam(id);
+	local p=System.GetEntity(id);
+	local factory=System.GetEntity(factoryId);
+	local name="ustactank";
+	if tonumber(System.GetCVar("wb_qa_hq_tank"))~=1 or not self.isServer or self:GetState()~="InGame"
+		or not self.botPlayers or not self.botPlayers[id] or not p or not p.warsBot or p.actor:GetChannel()~=0
+		or not team or team==0 or p.actor:GetHealth()<=0 or self.game:IsFrozen(id)
+		or not factory or not self:ItemExists(id,name) or not self:IsVehicle(name)
+		or not self.inBuyZone[id] or not self.inBuyZone[id][factoryId] then return 0; end
+	self.wbTanks=self.wbTanks or {};
+	-- A crew can die before it leaves the factory. Diagnostics allow six tanks per team.
+	local last=self.wbTanks[team];
+	if last and (last.actor or last.attempt>=6) then return 0; end
+	for _,other in pairs(self.wbTanks) do
+		if other.actor and not other.claimed then return 0; end
+	end
+	local task={actor=id,factory=factoryId,hq=hqId,attempt=(last and last.attempt or 0)+1};
+	self.wbTanks[team]=task;
+	if self.game:GetTeam(factoryId)~=team then
+		if factory.Capture then factory:Capture(team); else self.game:SetTeam(team,factoryId); end
+	end
+	local price,energy=self:GetPrice(name);
+	self:SetTeamPower(team,100);
+	self:AwardPPCount(id,math.max(0,price-self:GetPlayerPP(id)));
+	System.LogAlways(string.format("[WarsBots] QA GRANT team=%d attempt=%d actor=%s factory=%s owner=%d pp=%d power=%d",
+		team,task.attempt,tostring(id),tostring(factoryId),self.game:GetTeam(factoryId),self:GetPlayerPP(id),self:GetTeamPower(team)));
+	if self:GetProductionFactory(id,name,true)~=factory or not self:EnoughPP(id,name)
+		or self:GetTeamPower(team)<energy then return -1; end
+
+	-- Factory.lua is supplied by the game. Scope its production notifications
+	-- to this job on a dedicated server. Broadcasts and real clients stay live.
+	if factory.onClient then
+		local client=factory.onClient;
+		task.client=client;
+		task.proxy=setmetatable({}, {__index=function(_,method)
+			return function(_,channel,...)
+				if channel==0 and task.actor==id and WarsBotsIsBot(self,id) then return; end
+				return client[method](client,channel,...);
+			end
+		end});
+		factory.onClient=task.proxy;
+	end
+	task.ordered=self:BuyVehicle(id,name);
+	if not task.ordered then return -1; end
+	return 1;
+end
+
+function PowerStruggle:WarsBotsTankBuilt(id,team)
+	local task=self.wbTanks and self.wbTanks[team];
+	if not task or task.actor~=id or task.cancelled then return nil; end
+	if not task.vehicle then return NULL_ENTITY; end
+	restoreTankFactory(task);
+	return task.vehicle;
+end
+
+function PowerStruggle:WarsBotsTankShot(id,team,projectile)
+	local task=self.wbTanks and self.wbTanks[team];
+	if not task or task.actor~=id then return; end
+	task.claimed=true;
+	if projectile~=NULL_ENTITY then task.projectile=projectile; end
+end
+
 -- DS-049 PS-2: server-side buy for a bot. Same checks as SvBuy, but no ClBuyOk/ClBuyError RMI to channel 0.
 function PowerStruggle:WarsBotsBuy(playerId, itemName)
 	if (not WarsBotsIsBot(self, playerId)) then return false; end

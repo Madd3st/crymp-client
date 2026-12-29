@@ -49,6 +49,9 @@
 
 namespace WarsBots
 {
+bool LocalShoreRange();
+bool DriverAllowed(CGameRules& rules, IEntity& e, EntityId id);
+bool DriveTo(IVehicle& v,const RidePoint& goal,float speed);
 void NoteLiveBot(int number, bool alive, const Vec3& feet, float now);
 // DS-089: bounded water start for the path/reach/ray queries of a native swimmer. Sized from the measured
 // feet->native-plane offset (C147: 1.18..2.31 m), so a fixed 2.0 m box no longer loses the deep-float rows; the box

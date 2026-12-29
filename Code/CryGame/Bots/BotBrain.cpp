@@ -195,6 +195,7 @@ void BotBrain::Stop(BotInstance& bot)
 	if (CActor* actor = bot.GetActor()) CancelLadder(static_cast<CPlayer&>(*actor), "stop", false);
 	else { m_ladder.Reset(); m_ladderNativeLocked = false; }
 	m_combat.Reset();
+    if (m_tank.actor) EndHqTank(static_cast<CPlayer*>(bot.GetActor()),"stop");
 	if (CActor* actor = bot.GetActor())
 	{
 		m_blackboard.Sample(static_cast<CPlayer&>(*actor),m_now);
@@ -235,6 +236,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
     if (actor.GetHealth()<=0 && (m_ladder.Active() || m_ladderNativeLocked)) CancelLadder(actor,"death",false);
     // SPEC-006a p. 4 (Codex #41): death or a ResetLife without the actor clears the swim-out and its native bit here
     if ((m_subSwim && actor.GetHealth()<=0) || m_subSwimClear) CancelSubSwim(actor,"death",actor.GetEntity()->GetWorldPos());
+    if (m_tank.actor && actor.GetHealth()<=0) EndHqTank(&actor,"driver_dead");
     if(UpdateDead(bot,actor,dt))return;
 	if (BotConfig::Get().botTurnCap==1) UpdateTurnCap(actor,dt); // C-044: per-frame capped view toward the decided look point
 	m_tick += dt;
@@ -258,6 +260,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
         if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
     }
     if (m_ride.vehicle && DriveRide(actor)) return;
+    if ((m_tank.actor || BotConfig::Get().qaHqTank==1) && UpdateHqTank(actor,decisionTime)) return;
     if (BotConfig::Get().qaMotion && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;
     if (BotConfig::Get().qaDrive96 && DriveRange(actor,decisionTime)) return;
     if(UpdateTest(actor,decisionTime))return;

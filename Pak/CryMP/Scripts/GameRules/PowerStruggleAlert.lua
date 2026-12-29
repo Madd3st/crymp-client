@@ -374,6 +374,8 @@ end
 
 ----------------------------------------------------------------------------------------------------
 function PowerStruggle:OnHQDestroyed(hq, shooterId, teamId) -- server only
+	local task=self.wbTanks and self.wbTanks[teamId];
+	if task and task.actor==shooterId and hq and task.hq==hq.id then task.hit=true; end
 	if (self.objectives) then
 		for i,v in pairs(self.objectives) do
 			if (v.OnHQDestroyed) then
@@ -624,6 +626,10 @@ end
 
 ----------------------------------------------------------------------------------------------------
 function PowerStruggle.Server:OnVehicleBuilt(building, vehicleName, vehicleId, ownerId, teamId, gateId)
+	local task=self.wbTanks and self.wbTanks[teamId];
+	if task and task.actor==ownerId and task.factory==building.id and vehicleName=="ustactank" then
+		task.vehicle=vehicleId;
+	end
 	local def=self:GetItemDef(vehicleName);
 	if (def and def.md) then
 		self:SendMDAlert(teamId, vehicleName, ownerId);
@@ -807,7 +813,43 @@ end
 
 
 ----------------------------------------------------------------------------------------------------
+-- ExplosionInfo.weaponId is the projectile. Measure HP around this explosion
+-- only. The stock handler and HQ.lua own all damage and the game result.
+local nativeExplosion=PowerStruggle.Server.InGame.OnExplosion;
+function PowerStruggle.Server.InGame:OnExplosion(explosion)
+	local task=self.wbTanks and explosion.type=="tac" and explosion.shooterId and self.wbTanks[self.game:GetTeam(explosion.shooterId)];
+	if task and task.actor==explosion.shooterId and explosion.pos then
+		local target=System.GetEntity(task.hq);
+		local p=explosion.pos;
+		local distance=-1;
+		if target then local q=target:GetWorldPos(); distance=math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2); end
+		System.LogAlways(string.format("[WarsBots] HQ TANK burst actor=%s projectile=%s pos=(%.1f,%.1f,%.1f) hq_distance=%.1f direct=%s",
+			tostring(task.actor),tostring(explosion.weaponId),p.x,p.y,p.z,
+			distance,tostring(explosion.impact_targetId==task.hq)));
+	end
+	if not task or not task.actor or task.actor~=explosion.shooterId or not task.projectile or task.projectile~=explosion.weaponId then
+		return nativeExplosion(self,explosion);
+	end
+	local hq=System.GetEntity(task.hq);
+	task.projectile=nil;
+	if not hq then return nativeExplosion(self,explosion); end
+	local before=hq:GetHealth();
+	task.hit=false;
+	local result=nativeExplosion(self,explosion);
+	local after=hq:GetHealth();
+	if task.hit and after<before then
+		System.LogAlways(string.format("[WarsBots] HQ TANK hit actor=%s hq=%s projectile=%s damage=%s hp_before=%s hp_after=%s direct=%s",
+			tostring(task.actor),tostring(task.hq),tostring(explosion.weaponId),tostring(before-after),tostring(before),tostring(after),
+			tostring(explosion.impact_targetId==task.hq)));
+	end
+	return result;
+end
+
 function PowerStruggle.Server:OnHQHit(hq, hit)
+	if self.wbTanks and hq and hit and hit.shooterId then
+		local task=self.wbTanks[self.game:GetTeam(hit.shooterId)];
+		if task and task.actor==hit.shooterId and task.hq==hq.id then task.hit=true; end
+	end
 	if (WarsBotsPSEvents()) then System.LogAlways(string.format("[WarsBots] PS EVENT hq_hit entity=%s team=%s damage=%s shooter=%s", tostring(hq and hq.id), tostring(hq and self.game:GetTeam(hq.id)), tostring(hit and hit.damage), tostring(hit and hit.shooterId))); end
 	if (hq and hit.damage>0 and self:GetState()=="InGame") then
 		local teamId=self.game:GetTeam(hq.id) or 0;

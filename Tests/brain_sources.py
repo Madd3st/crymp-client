@@ -1,7 +1,7 @@
 """Read the real compilation units, including from pre-split git revisions."""
 from pathlib import Path
 
-MODULES = ('BotBrainNavigation.cpp', 'BotBrainPowerStruggle.cpp', 'BotBrainEquipment.cpp', 'BotBrainRoam.cpp', 'BotBrainCombat.cpp', 'BotBrainRecovery.cpp', 'BotBrainTraversal.cpp', 'BotBrainControl.cpp')
+MODULES = ('BotBrainNavigation.cpp', 'BotBrainPowerStruggle.cpp', 'BotBrainEquipment.cpp', 'BotBrainRoam.cpp', 'BotBrainCombat.cpp', 'BotBrainRecovery.cpp', 'BotBrainTraversal.cpp', 'BotBrainControl.cpp', 'BotBrainHqTank.cpp')
 
 
 def brain_source(read):
@@ -10,7 +10,7 @@ def brain_source(read):
     if 'BotBrainInternal.h' not in main:
         return main
     return '\n'.join([read(root + 'BotBrainInternal.h'), main] +
-                     [read(root + name) for name in MODULES])
+                     [read(root + name) for name in MODULES if name != 'BotBrainHqTank.cpp' or 'UpdateHqTank(' in main])
 
 
 def local_brain(file):
