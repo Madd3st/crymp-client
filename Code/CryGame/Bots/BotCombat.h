@@ -22,6 +22,8 @@ public:
 	float SelectedAt() const { return m_selectedAt; }
 	int VisibleEnemies() const { return m_visibleEnemies; }
 	IActor* FindEnemy(CActor& actor, float now, bool verbose = false, bool contested = false);
+	// The target sits where the vehicle hides its passengers (tank, APC driver, AAA).
+	static bool InClosedHull(IActor& target);
 	static Vec3 AimPoint(IActor& target);
 	static bool CanSee(CActor& actor, IActor& target);
 	bool Attack(CActor& actor, IActor& target, float now, bool verbose);

@@ -30,8 +30,9 @@ def main():
     check('IsHidden() || other->GetLinkedVehicle()' not in tgt, 'the old unconditional passenger filter is gone')
     check(tgt.index('ally = mine != 0') < tgt.index('VehicleOutOfScope('), 'the team is known before the scope rule')
     check('VehicleRayReaches(entity->GetId(),' in cmb, 'sight/fire ray accepts the target vehicle hull')
-    check('VehicleAimAtHull(true, target.GetEntity()->IsHidden(), BotConfig::Get().vehicleTargets == 1)' in cmb,
-          'aim at the hull centre only for a hidden passenger')
+    check('seat->IsPassengerHidden()' in cmb and 'if (InClosedHull(target))' in cmb,
+          'aim at the hull centre when the seat hides the passenger')
+    check('BotCombat::InClosedHull(*enemy)' in code('Code/CryGame/Bots/BotBrainCombat.cpp'), 'launcher uses the same rule')
     check('int vehicleTargets=0;' in hdr and '"wb_bot_vehicle_targets",&BotConfig::vehicleTargets' in cfg, 'cvar registered, default OFF')
     return 1 if fails else 0
 

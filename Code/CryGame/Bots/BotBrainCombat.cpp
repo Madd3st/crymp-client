@@ -12,7 +12,7 @@ void BotBrain::UpdateLauncher(CPlayer& actor,IActor* enemy)
 	IItem* item=BotWeapons::Launcher(actor);
 	if (!item) return;
 	IVehicle* v=enemy ? enemy->GetLinkedVehicle() : nullptr;
-	const bool closed=v && VehicleAimAtHull(true,enemy->GetEntity()->IsHidden(),BotConfig::Get().vehicleTargets==1);
+	const bool closed=v && BotCombat::InClosedHull(*enemy);
 	const float distance=v ? (v->GetEntity()->GetWorldPos()-actor.GetEntity()->GetWorldPos()).GetLength() : 0.f;
 	const bool rockets=BotWeapons::HasAmmunition(actor,*item->GetIWeapon());
 	const bool want=WantLauncher(closed,rockets,holding,distance,m_now-m_combat.LastBurstRequest());
@@ -20,6 +20,13 @@ void BotBrain::UpdateLauncher(CPlayer& actor,IActor* enemy)
 	{
 		m_hullLogged=v->GetDamageRatio();
 		WB_LOG(1,"[WarsBots] LAUNCHER hull actor=%u vehicle=%u damage=%.2f.",m_actorId,v->GetEntityId(),m_hullLogged);
+	}
+	const EntityId ride=v ? v->GetEntityId() : 0;
+	if (ride!=m_rideSeen)
+	{
+		m_rideSeen=ride;
+		if (v) WB_LOG(1,"[WarsBots] LAUNCHER target actor=%u vehicle=%u closed=%d distance=%.1f rockets=%d select=%d.",m_actorId,ride,
+			closed?1:0,distance,rockets?1:0,item->CanSelect()?1:0);
 	}
 	if (want==holding || (want && !item->CanSelect())) return;
 	m_combat.StopFire();

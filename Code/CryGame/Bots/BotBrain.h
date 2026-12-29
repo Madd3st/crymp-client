@@ -152,6 +152,7 @@ private:
 	GoalArbiter m_arbiter;
 	float m_nextRangeSelect = 0;
 	float m_hullLogged = -1.f; // wb_bot_launcher diagnostics
+	EntityId m_rideSeen = 0;
 	float m_nextIdleSelect = 0;
 	float m_highUntil = 0, m_nextHighRoll = 0;   // wb_bot_high_ground session
 	bool m_highHolding = false;    // DS-026: idle sniper re-select, separate from the fight timer

@@ -158,11 +158,19 @@ void BotCombat::TraceFriendlyHit(CActor& shooter, IActor& ally, EntityId target,
 		angle, (off-lineDir*off.Dot(lineDir)).GetLength(), muzzle.x, muzzle.y, muzzle.z, view.x, view.y, view.z, dir.x, dir.y, dir.z,
 		feet.x, feet.y, feet.z, head.x, head.y, head.z, hitPos.x, hitPos.y, hitPos.z);
 }
+bool BotCombat::InClosedHull(IActor& target)
+{
+	// The seat knows: the server leaves the passenger entity itself unhidden.
+	IVehicle* vehicle = target.GetLinkedVehicle();
+	IVehicleSeat* seat = vehicle ? vehicle->GetSeatForPassenger(target.GetEntityId()) : nullptr;
+	return VehicleAimAtHull(vehicle != nullptr, target.GetEntity()->IsHidden() || (seat && seat->IsPassengerHidden()),
+		BotConfig::Get().vehicleTargets == 1);
+}
 Vec3 BotCombat::AimPoint(IActor& target)
 {
 	// wb_bot_vehicle_targets: a passenger hidden by a closed hull is aimed at through the hull centre (local bounds)
 	if (IVehicle* vehicle = target.GetLinkedVehicle())
-		if (VehicleAimAtHull(true, target.GetEntity()->IsHidden(), BotConfig::Get().vehicleTargets == 1))
+		if (InClosedHull(target))
 		{
 			IEntity* hull = vehicle->GetEntity();
 			AABB box; hull->GetLocalBounds(box);
