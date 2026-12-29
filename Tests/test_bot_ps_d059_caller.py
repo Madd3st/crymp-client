@@ -49,6 +49,8 @@ struct CGame { IGameFramework* GetIGameFramework() { return &g_fw; } } g_game, *
 struct CGameRules { int GetTeam(unsigned id) const { for (const IActor& a : g_actors) if (a.id == id) return a.team; return 0; } };
 struct TeamRuntime { std::map<int, float> lastEnemy; bool tac = false; };
 struct Commander { TeamRuntime teams[3]; };
+static bool g_earnTank = false;
+struct BotConfig { static BotConfig Get() { return {}; } bool EarnTacTank() const { return g_earnTank; } };
 '''
 
 MAIN = r'''
@@ -87,6 +89,10 @@ int main() {
     g_actors[1].ent.pos = Vec3(39, 0, 0);
     D059Scan(k, rules, points, 6.f);
     check(k.teams[1].lastEnemy[344] == 6.f, "enemy at 39 m: contact time refreshed");
+    // 4. the energy link rule follows the tank flag
+    check(!PlanConfig(k.teams[1]).tankLink, "tank flag off: no energy link rule");
+    g_earnTank = true;
+    check(PlanConfig(k.teams[1]).tankLink, "tank flag on: energy link rule");
     if (fails) { std::printf("D-059 caller FAILED (%d)\n", fails); return 1; }
     std::printf("D-059 TAC/contact caller PASS\n");
     return 0;
