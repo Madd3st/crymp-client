@@ -507,6 +507,8 @@ void BotManager::Sweep()
 
 void BotManager::EndLevel()
 {
+	m_nextTankPlan=0;
+	for (auto& plan:m_tankPlans) plan={};
     m_demo.EndLevel();
 	PathTimesLevelEnd(); // D-042 gate evidence: "PATHTIME level-end" for the level that just ended
 	m_probe.Stop(); // DS-047: a scenario cannot outlive its level
@@ -563,6 +565,12 @@ void BotManager::OnPostUpdate(float dt)
 	m_frames[sample] = realFrame;
 	m_gameFrames[sample] = dt;
 	const auto aiStart = std::chrono::steady_clock::now();
+	if (m_config.EarnTacTank() && m_clock>=m_nextTankPlan && CanRunLocalIA())
+	{
+		m_nextTankPlan=m_clock+1.f;
+		for (int team=1; team<=2; ++team) BotBrain::PlanHqTanks(m_tankPlans[team],team,m_clock);
+	}
+	else if (!m_config.EarnTacTank() && m_nextTankPlan) m_nextTankPlan=0;
 	// Stable order by display number; vector copy keeps iteration valid if a callback sweeps.
 	for (BotInstance* bot : Ordered()) bot->Update(dt);
 	m_aiSeconds += std::chrono::duration<float>(std::chrono::steady_clock::now() - aiStart).count(); ++m_aiFrames;

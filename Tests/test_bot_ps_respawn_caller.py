@@ -62,6 +62,8 @@ struct ILevel {
     ILevel* GetCurrentLevel() { return this; }
     ILevel* GetLevelInfo() { return this; }
     const char* GetName() { return "shore"; }
+    struct Tank { bool fallback=false; unsigned factory=0,crew=0,cover[2]={}; int Guard(unsigned) const { return 0; } };
+    const Tank* TankPlan(int) { return nullptr; }
     ILevel& GetBotManager() { return *this; }
     template<class F> void ForEachBot(F f) { for (auto& a : actors) if (a.id != 5 || handover) f(BotInstance{&a}); }
 } game, *g_pGame = &game;

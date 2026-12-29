@@ -486,8 +486,7 @@ end
 
 
 ----------------------------------------------------------------------------------------------------
--- Called only from the dedicated loopback Shore gate in BotBrain. The factory
--- still owns the queue, refunds, build, vehicle lock and unclaimed timer.
+-- The factory owns the queue, refunds, build, vehicle lock and unclaimed timer.
 local function restoreTankFactory(task)
 	local factory=System.GetEntity(task.factory);
 	if factory and task.proxy and factory.onClient==task.proxy then factory.onClient=task.client; end
@@ -513,12 +512,24 @@ function PowerStruggle:WarsBotsTankReset()
 	self.wbTanks=nil;
 end
 
-function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
+-- GetProductionFactory checks team, level and CanBuild. Also check the
+-- scaled energy cost and the buy limit before committing a bot to the trip.
+function PowerStruggle:WarsBotsTankPrice(team)
+	local name="ustactank";
+	local price,energy=self:GetPrice(name);
+	if self:GetTeamPower(team)<energy then return -1; end
+	if not self:CheckBuyLimit(name,team) then return -2; end
+	return price;
+end
+
+function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId,probe)
 	local team=self.game:GetTeam(id);
 	local p=System.GetEntity(id);
 	local factory=System.GetEntity(factoryId);
 	local name="ustactank";
-	if tonumber(System.GetCVar("wb_qa_hq_tank"))~=1 or not self.isServer or self:GetState()~="InGame"
+	local grant=tonumber(System.GetCVar("wb_qa_hq_tank"))==1;
+	if grant~=(probe==1) or (not grant and tonumber(System.GetCVar("wb_bot_ps_tactank"))~=1)
+		or not self.isServer or self:GetState()~="InGame"
 		or not self.botPlayers or not self.botPlayers[id] or not p or not p.warsBot or p.actor:GetChannel()~=0
 		or not team or team==0 or p.actor:GetHealth()<=0 or self.game:IsFrozen(id)
 		or not factory or not self:ItemExists(id,name) or not self:IsVehicle(name)
@@ -526,22 +537,26 @@ function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
 	self.wbTanks=self.wbTanks or {};
 	-- A crew can die before it leaves the factory. Diagnostics allow six tanks per team.
 	local last=self.wbTanks[team];
-	if last and (last.actor or last.attempt>=6) then return 0; end
+	if last and (last.actor or (grant and last.attempt>=6)) then return 0; end
 	for _,other in pairs(self.wbTanks) do
-		if other.actor and not other.claimed then return 0; end
+		if other.actor and not other.claimed and (grant or other.factory==factoryId) then return 0; end
 	end
-	local task={actor=id,factory=factoryId,hq=hqId,attempt=(last and last.attempt or 0)+1};
+	if not grant and (self:WarsBotsTankPrice(team)<0 or not self:EnoughPP(id,name)
+		or self:GetProductionFactory(id,name,true)~=factory) then return 0; end
+	local task={actor=id,factory=factoryId,hq=hqId,attempt=(last and last.attempt or 0)+(grant and 1 or 0)};
 	self.wbTanks[team]=task;
-	if self.game:GetTeam(factoryId)~=team then
-		if factory.Capture then factory:Capture(team); else self.game:SetTeam(team,factoryId); end
+	if grant then
+		if self.game:GetTeam(factoryId)~=team then
+			if factory.Capture then factory:Capture(team); else self.game:SetTeam(team,factoryId); end
+		end
+		local price,energy=self:GetPrice(name);
+		self:SetTeamPower(team,100);
+		self:AwardPPCount(id,math.max(0,price-self:GetPlayerPP(id)));
+		System.LogAlways(string.format("[WarsBots] QA GRANT team=%d attempt=%d actor=%s factory=%s owner=%d pp=%d power=%d",
+			team,task.attempt,tostring(id),tostring(factoryId),self.game:GetTeam(factoryId),self:GetPlayerPP(id),self:GetTeamPower(team)));
+		if self:GetProductionFactory(id,name,true)~=factory or not self:EnoughPP(id,name)
+			or self:GetTeamPower(team)<energy then return -1; end
 	end
-	local price,energy=self:GetPrice(name);
-	self:SetTeamPower(team,100);
-	self:AwardPPCount(id,math.max(0,price-self:GetPlayerPP(id)));
-	System.LogAlways(string.format("[WarsBots] QA GRANT team=%d attempt=%d actor=%s factory=%s owner=%d pp=%d power=%d",
-		team,task.attempt,tostring(id),tostring(factoryId),self.game:GetTeam(factoryId),self:GetPlayerPP(id),self:GetTeamPower(team)));
-	if self:GetProductionFactory(id,name,true)~=factory or not self:EnoughPP(id,name)
-		or self:GetTeamPower(team)<energy then return -1; end
 
 	-- Factory.lua is supplied by the game. Scope its production notifications
 	-- to this job on a dedicated server. Broadcasts and real clients stay live.
@@ -1453,6 +1468,15 @@ function PowerStruggle:PowerTick()
 				end
 				
 				self:SetTeamPower(teamId, self:GetTeamPower(teamId)+sum*scale);
+			end
+		end
+
+		if (WarsBotsPSEvents()) then
+			-- WarsBots: the energy balance decides when a team may buy a TAC tank
+			self.wbPowerLog=(self.wbPowerLog or 0)+1;
+			if (self.wbPowerLog>=30) then
+				self.wbPowerLog=0;
+				System.LogAlways(string.format("[WarsBots] PS EVENT energy team1=%.1f team2=%.1f", self:GetTeamPower(1), self:GetTeamPower(2)));
 			end
 		end
 

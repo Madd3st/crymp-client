@@ -18,7 +18,9 @@ bool BotBrain::PSTryBuy(BotInstance& bot,CPlayer& actor)
 	int pp=0;
 	if(ss->BeginCall(table,"GetPlayerPP")) { ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id)); ss->EndCall(pp); }
 	PsBuyInput in;
-	in.pp=pp; in.style=int(m_profile.style); in.skill=int(m_profile.skill);
+	const auto* tank=g_pGame->GetBotManager().TankPlan(rules->GetTeam(id));
+	in.pp=tank ? tank->Spendable(id,pp) : pp;
+	in.style=int(m_profile.style); in.skill=int(m_profile.skill);
 	in.preferredRange=PickupRange(); in.hasPrimary=BotWeapons::HasPrimary(actor); in.alive=actor.GetHealth()>0;
 	const PsBuyPlan plan=ChoosePsBuy(in);
 	if(!plan.buyPrimary)
@@ -700,6 +702,8 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 		PSCaptureSnapshot(m_psPoints,*rules,from, waterStart?&water:nullptr);
 	}
 	if (BotConfig::Get().psSquads==1) return UpdatePSSquad(actor,decisionTime,*rules,team,feet);
+	if (const auto* tank=g_pGame->GetBotManager().TankPlan(team); tank && tank->Guard(actor.GetEntityId()))
+		return UpdatePSSquad(actor,decisionTime,*rules,team,feet);
 	if (m_psHoldTarget) ResetPSHold(team);
 	// DS-072: hold on native area membership of the current target, not a 6 m sphere around the entity pivot.
 	bool inside=false;
@@ -754,6 +758,14 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	Change(State::SEARCHING_ENEMY);
 	const PsCapturePoint* point=nullptr;
 	for(const PsCapturePoint& p:m_psPoints) if(p.id==order.target){point=&p;break;}
+	PsCapturePoint fixed;
+	if (const auto* tank=g_pGame->GetBotManager().TankPlan(team);
+		tank && tank->fallback && tank->Guard(order.bot)==order.target && order.target)
+	{
+		fixed.id=order.target; fixed.ownerTeam=team; fixed.kind=int(order.kind); fixed.hasDestination=true;
+		fixed.x=tank->goal[0]; fixed.y=tank->goal[1]; fixed.z=tank->goal[2];
+		point=&fixed;
+	}
 	const bool reachable=order.kind!=PsKind::Spawn&&point&&point->hasDestination;
 	m_travel.ObserveOrder(order.target,reachable && !order.hold);
 	if(m_psTarget!=order.target||m_psOrderKind!=int(order.kind))
@@ -769,7 +781,7 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	}
 	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
-	if (BotConfig::Get().psVehicles==1 && reachable && !order.hold && !m_link.Active() && !m_subSwim &&
+	if (!m_tank.actor && BotConfig::Get().psVehicles==1 && reachable && !order.hold && !m_link.Active() && !m_subSwim &&
         !m_trapResort.Active() && TryRide(actor,rules,*point,decisionTime)) return true;
     if (!m_ride.boarded) m_ride={};
     // Local shoreline exit. Keep native SafeStep checks across the gap.

@@ -42,6 +42,7 @@ struct TeamBot
 	bool alive = true;        // false: dead, waiting for the respawn. It stays a member of the plan (audit 14.11 p. 2)
 	bool insideCapture = false;  // in the native area of this bot's previous capture order
 	bool riding = false;      // physically seated when the commander samples the roster
+	int tankGuard = 0;         // owned factory to defend while a TAC tank is in production
 };
 
 struct TeamOrder
