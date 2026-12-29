@@ -106,6 +106,7 @@ struct TeamPlanConfig
 	float releaseAfter = 45.f; // D-059: a point with no enemy within 40 m for 45 s loses its defender, who attacks
 	float giveUp = 240.f;      // a pair that has not taken its target by then may try another free one
 	bool teamHasTac = false;   // D-059: the team has had a TACGun (native inventory, sticky for the level; engine side)
+	bool tankLink = false;     // wb_bot_ps_tactank: team energy grows only while the team holds the prototype AND an energy point
 };
 
 namespace TeamOrdersDetail {

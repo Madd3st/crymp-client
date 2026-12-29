@@ -482,6 +482,7 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr)
 {
 	TeamPlanConfig cfg;
 	cfg.teamHasTac = tr.tac;
+	cfg.tankLink = BotConfig::Get().EarnTacTank();
 	return cfg;
 }
 

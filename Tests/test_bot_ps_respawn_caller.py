@@ -73,7 +73,7 @@ struct Clock {
     float now = 296.20f;
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
-struct BotConfig { int psHold = 1, psVehicles = 1, pathTrace = 1; static BotConfig Get() { return {}; } };
+struct BotConfig { int psHold = 1, psVehicles = 1, pathTrace = 1; static BotConfig Get() { return {}; } bool EarnTacTank() const { return false; } };
 int snapshots;
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;

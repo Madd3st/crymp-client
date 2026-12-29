@@ -33,11 +33,11 @@ static bool Same(const TeamOrder* a, const TeamOrder* b) { return a && b && a->t
 static unsigned g_seed = 4242u;
 static unsigned Rnd() { g_seed = g_seed * 1103515245u + 12345u; return (g_seed >> 16) & 0x7fffu; }
 
-struct Score { int captures = 0, given = 0, cancelled = 0; float wasted = 0; };
+struct Score { int captures = 0, given = 0, cancelled = 0; float wasted = 0, power = 0; };
 
 // Two teams, 5 m/s, straight lines, 15 s in the zone to take a point, a random death now and then, respawn after 10 s.
 // Not a forecast for the game: it only shows what the planner itself does to otherwise equal matches.
-static Score Play(unsigned seed)
+static Score Play(unsigned seed, bool link = false)
 {
 	g_seed = seed;
 	const P base[3] = {{0, 0}, {0, 0}, {500, 500}};
@@ -68,7 +68,10 @@ static Score Play(unsigned seed)
 				t[i].path = Dist(base[team], kPos[i]);
 				for (int j = 0; j < 9; ++j) if (j != i && map[j].owner == team) t[i].path = std::min(t[i].path, Dist(kPos[i], kPos[j]));
 			}
-			const TeamPlanConfig cfg;
+			TeamPlanConfig cfg; cfg.tankLink = link;
+			int points = 0;
+			for (int i = 0; i < 9; ++i) points += map[i].kind == PsKind::Energy && map[i].owner == team;
+			if (map[8].owner == team) s.power += 0.1125f * points;   // measured: nothing without the prototype
 			const auto cost = [&](unsigned bot, int id) { for (int i = 0; i < 9; ++i) if (kIds[i] == id) return Dist(units[team][bot - 100].p, kPos[i]); return 1e9f; };
 			orders[team] = PlanStickyOrders(t, bots, team, now, pending[team], orders[team], cfg, cost);
 			pending[team] = TeamEvent::None;
@@ -278,15 +281,41 @@ int main()
 			prev = o;
 		}
 	}
+	// 8b. The energy link (wb_bot_ps_tactank): the missing half comes first, and only with the flag.
+	{
+		TeamPlanConfig cfg; const TeamPathCost none;
+		const auto pairsOn = [](const Orders& o, int id) { std::set<int> p; for (const TeamOrder& x : o) if (x.target == id && !x.hold) p.insert(x.pair); return int(p.size()); };
+		auto m = Map(); At(m, 64).owner = 1;
+		CHECK(pairsOn(PlanStickyOrders(m, Bots(8), 1, 100, TeamEvent::None, {}, cfg, none), 344) == 1);
+		cfg.tankLink = true;
+		const Orders two = PlanStickyOrders(m, Bots(8), 1, 100, TeamEvent::None, {}, cfg, none);
+		CHECK(pairsOn(two, 344) == 2);
+		CHECK(pairsOn(PlanStickyOrders(m, Bots(8), 1, 200, TeamEvent::None, two, cfg, none), 344) == 2);   // not spread again
+		CHECK(pairsOn(PlanStickyOrders(m, Bots(4), 1, 100, TeamEvent::None, {}, cfg, none), 344) == 1);
+		At(m, 64).owner = 0;
+		CHECK(pairsOn(PlanStickyOrders(m, Bots(8), 1, 100, TeamEvent::None, {}, cfg, none), 344) == 1);
+		At(m, 344).owner = 1; At(m, 344).quiet = 100;
+		cfg.tankLink = false;
+		const Orders old = PlanStickyOrders(m, Bots(3), 1, 100, TeamEvent::None, {}, cfg, none);
+		CHECK(On(old, 64, false) + On(old, 316, false) == 0);   // the nearest bunker used to win
+		cfg.tankLink = true;
+		CHECK(On(PlanStickyOrders(m, Bots(3), 1, 100, TeamEvent::None, {}, cfg, none), 64, false) + On(PlanStickyOrders(m, Bots(3), 1, 100, TeamEvent::None, {}, cfg, none), 316, false) > 0);
+		const Orders moved = PlanStickyOrders(m, Bots(3), 1, 130, TeamEvent::None, old, cfg, none);
+		CHECK(On(moved, 64, false) + On(moved, 316, false) > 0);
+	}
 	// 9. Toy matches: most orders are carried through. The removed list-index planner took 979 points on the same seeds
 	//    and dropped 5719 of its 8374 orders.
 	Score sum;
 	for (unsigned seed = 1; seed <= 40; ++seed)
 	{
 		const Score s = Play(seed);
-		sum.captures += s.captures; sum.given += s.given; sum.cancelled += s.cancelled; sum.wasted += s.wasted;
+		sum.captures += s.captures; sum.given += s.given; sum.cancelled += s.cancelled; sum.wasted += s.wasted; sum.power += s.power;
 	}
 	std::printf("toy match x40: captures %d, orders %d, cancelled %d, %.0f km wasted\n", sum.captures, sum.given, sum.cancelled, sum.wasted / 1000);
+	Score tank;
+	for (unsigned seed = 1; seed <= 40; ++seed) { const Score s = Play(seed, true); tank.captures += s.captures; tank.power += s.power; }
+	std::printf("energy link: %.0f against %.0f, captures %d\n", tank.power, sum.power, tank.captures);
+	CHECK(tank.power > sum.power);
 	CHECK(sum.cancelled * 3 < sum.given);
 	CHECK(sum.captures >= 979);
 	std::printf(failures ? "BotStickyOrdersTests FAIL %d\n" : "BotStickyOrdersTests PASS\n", failures);

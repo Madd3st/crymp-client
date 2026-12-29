@@ -31,6 +31,10 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	});
 	const bool protoFirst = !freeT.empty() && freeT[0].kind == PsKind::Prototype && (n >= cfg.prototypeFrom || freeT.size() == 1);
 	const bool reserveOnly = protoFirst && freeT.size() == 1;   // one pair there, the others are a reserve
+	// The missing half of the energy link comes first: two pairs for the prototype, or energy before bunkers.
+	const auto has = [&](PsKind k) { for (const TeamTarget& t : targets) if (t.kind == k && t.owner == team) return true; return false; };
+	const bool needProto = cfg.tankLink && protoFirst && n >= 6 && has(PsKind::Energy);
+	const bool needEnergy = cfg.tankLink && has(PsKind::Prototype) && !has(PsKind::Energy);
 	const TeamTarget* mandatory = nullptr;
 	const std::vector<const TeamTarget*> guard = D059Guards(targets, owned, n, freeT.empty(), cfg, mandatory);
 
@@ -132,6 +136,8 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 
 	auto attackers = [&](int id) { int c = 0; for (const TeamOrder& o : out) if (attacks(o) && o.target == id) ++c; return c; };
 	auto pairOn = [&](int id) { for (const TeamOrder& o : out) if (attacks(o) && o.target == id) return o.pair; return 0; };
+	auto pairs = [&](int id) { std::map<int, int> p; for (const TeamOrder& o : out) if (attacks(o) && o.target == id) ++p[o.pair]; return int(p.size()); };
+	auto protoShort = [&] { return protoFirst && pairs(freeT[0].id) < (needProto ? 2 : 1); };
 	auto newPair = [&]
 	{
 		for (int id = 1;; ++id)
@@ -159,7 +165,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	for (const std::vector<TeamBot>& g : groups)
 	{
 		const TeamTarget* pick = nullptr;
-		if (protoFirst && attackers(freeT[0].id) == 0) pick = &freeT[0];
+		if (protoShort()) pick = &freeT[0];
 		else if (!freeT.empty())
 		{
 			// best class first: a lone attacker to join, an open target, else the least crowded one; the prototype never doubles
@@ -169,7 +175,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 				const int c = attackers(t.id);
 				const bool join = g.size() == 1 && c == 1;
 				if (protoFirst && t.id == freeT[0].id && !join) continue;
-				const int cls = join ? 0 : 10 * (c + 1) + Rank(t.kind);
+				const int cls = join ? 0 : 10 * (c + (needEnergy && t.kind == PsKind::Energy ? 0 : 1)) + Rank(t.kind);
 				const float w = groupWalk(g, t);
 				if (cls < bestClass || (cls == bestClass && w < bestWalk)) { bestClass = cls; bestWalk = w; pick = &t; }
 			}
@@ -214,8 +220,15 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 		const float w = groupWalk(s.live, t);
 		if (!mover || w < bestWalk) { mover = &s; open = &t; why = reason; bestWalk = w; }
 	};
-	if (protoFirst && attackers(freeT[0].id) == 0)          // D-057: one pair always goes for the prototype
-		for (const Squad& s : squads) offer(s, freeT[0], "prototype");
+	if (protoShort())          // D-057: one pair always goes for the prototype
+		for (const Squad& s : squads) if (s.target != freeT[0].id) offer(s, freeT[0], "prototype");
+	if (needEnergy && !mover)
+	{
+		bool going = false;
+		for (const TeamTarget& t : freeT) going |= t.kind == PsKind::Energy && attackers(t.id) > 0;
+		if (!going)
+			for (const TeamTarget& t : freeT) if (t.kind == PsKind::Energy) for (const Squad& s : squads) offer(s, t, "energy");
+	}
 	if (!mover)
 		for (const TeamTarget& t : freeT)
 		{
@@ -224,6 +237,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 			{
 				bool doubled = false;
 				for (const Squad& x : squads) doubled |= x.pair != s.pair && x.target == s.target;
+				if (needProto && s.target == freeT[0].id) doubled = false;
 				if (doubled) offer(s, t, "spread");
 				else if (!s.inside && now - s.begun >= cfg.giveUp) offer(s, t, "stalled");
 			}
