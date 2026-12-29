@@ -31,6 +31,9 @@ History:
 #include "CryGame/GameRules.h"
 #include "CryCommon/CryMath/Cry_Geo.h"
 #include "CryGame/Actors/Player/IPlayerInput.h"
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+#include "CryGame/Bots/BotManager.h"
+#endif
 
 #include "../ZoomModes/IronSight.h"
 
@@ -2429,6 +2432,13 @@ float CSingle::GetSpread() const
 	pe_status_dynamics dyn;
 
 	IPhysicalEntity* pPhysicalEntity = pActor->GetEntity()->GetPhysics();
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	// A seated bot keeps the motion its body had when it boarded, and 3 degrees of spread with it.
+	// Take the motion of the vehicle it sits in. Players are not affected.
+	if (gEnv->bServer && pActor->GetChannelId() == 0 && g_pGame->GetBotManager().Owns(pActor->GetEntityId()))
+		if (IVehicle* pVehicle = pActor->GetLinkedVehicle())
+			pPhysicalEntity = pVehicle->GetEntity()->GetPhysics();
+#endif
 	if (pPhysicalEntity && pPhysicalEntity->GetStatus(&dyn))
 	{
 		speedSpread = dyn.v.len() * m_spreadparams.speed_m;
