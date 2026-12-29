@@ -241,6 +241,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
         // Keep polling a paid job and the factory lock during the revive wave.
         // ResetLife clears the walking path, so also recalculate the pad approach.
         m_tank.routed=m_tank.leading=m_tank.direct=false;
+        m_tank.route=0;
         UpdateHqTank(actor,dt);
     }
     if(UpdateDead(bot,actor,dt))return;

@@ -106,7 +106,7 @@ private:
     struct TankTask {
         EntityId actor=0, factory=0, hq=0, vehicle=0, gun=0;
         int team=0, shots=0, retries=0, path=0, blocker=0;
-        float check=0, until=0, progress=0, gap=0, reverse=0, lastShot=0, hold=0, open=0;
+        float check=0, until=0, progress=0, gap=0, reverse=0, lastShot=0, hold=0, open=0, route=0;
         bool grant=false, boarded=false, driving=false, aiming=false;
         bool routed=false, leading=false, direct=false;
         RidePoint via={};

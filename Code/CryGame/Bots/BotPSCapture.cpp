@@ -625,7 +625,7 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		std::vector<TeamBot> bots; std::set<unsigned> roster; std::map<unsigned, Vec3> where;
 		const auto* tank = g_pGame->GetBotManager().TankPlan(team);
 		// A fixed factory has no capture area. Only its own team can defend it.
-		if (tank && tank->fallback && tank->cover[0])
+		if (tank && tank->fallback && tank->crew)
 			targets.push_back({int(tank->factory),PsKind::Prototype,team,true});
 		g_pGame->GetBotManager().ForEachBot([&](const BotInstance& inst)
 		{

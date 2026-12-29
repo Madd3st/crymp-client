@@ -153,6 +153,30 @@ const char* loss(bool live=true,bool present=true,bool same=true,bool seated=tru
     return approach() ? "approach" : result;
 
 }
+bool rolls=false,doorOpen=false;
+int rollCalls=0,approaches=0;
+struct Detour {
+    bool routed=false,leading=false; float route=0; int vehicle=4; RidePoint via={};
+} walk;
+void detour(float m_now){
+    struct Mesh {
+        bool Ready() const {return true;}
+        bool Reachable(const float*,const float* to,float,const void*) const {return doorOpen || to[0]>1;}
+        bool Project(const float* p,float* q,float,float,float) const {std::copy(p,p+3,q); return true;}
+    } sheet, *mesh=&sheet;
+    struct Body {Body* GetEntity(){return this;}} actor;
+    int tank=0,*v=&tank,m_blackboard=0,id=7;
+    using NavQueryBounds=int;
+    auto WaterStartBounds=[](int,float,int&){return false;};
+    auto TankCanRoll=[](int&,Body&,const Vec3&,const Vec3&){++rollCalls; return rolls;};
+    auto World=[](const RidePoint& p){return Vec3(p[0],p[1],p[2]);};
+    auto& t=walk;
+    const Vec3 pos(0,0,10),feet(50,0,10);
+    const RidePoint from={50,0,10},door={0,0,10},park={0,0,10};
+#undef WB_LOG
+#define WB_LOG(...) (++approaches)
+    @DETOUR@
+}
 int calls=0;
 struct {int actor=0;} m_tank;
 bool UpdateHqTank(int,float){++calls;return true;}
@@ -191,13 +215,13 @@ int main(){
     Plan p; p.price=750; p.Select(bots,0,0);
     assert(p.buyer==3 && !p.saver && p.Spendable(3,780)==30 && p.Spendable(1,810)==810);
     p={}; p.factory=8; p.Select(bots,0,3);
-    assert(!p.buyer && !p.saver && p.Guard(2) && p.Guard(5) && !p.Guard(3) && !p.Guard(4) && !p.Guard(1));
+    assert(!p.buyer && !p.saver && p.Guard(2) && p.Guard(5) && p.Guard(3) && !p.Guard(4) && !p.Guard(1));
     std::vector<TeamBot> team;
     for (auto& b:bots) { TeamBot bot{b.id}; bot.tankGuard=p.Guard(b.id); team.push_back(bot); }
     std::vector<TeamTarget> targets={{8,PsKind::Prototype,1,true},{9,PsKind::Energy,0,true}};
     auto orders=PlanStickyOrders(targets,team,1,1,TeamEvent::None,{}, {}, {});
     assert(orders.size()==team.size());
-    for (auto& o:orders) assert((o.hold && o.target==8)==(o.bot==2 || o.bot==5));
+    for (auto& o:orders) assert((o.hold && o.target==8)==(o.bot==2 || o.bot==3 || o.bot==5));
     for (auto& b:team) b.tankGuard=0;
     orders=PlanStickyOrders(targets,team,1,2,TeamEvent::None,orders,{}, {});
     assert(std::count_if(orders.begin(),orders.end(),[](auto& o){return o.hold && o.target==8;})==1);
@@ -207,6 +231,12 @@ int main(){
     PsBuyInput in; in.pp=p.Spendable(2,620); assert(!ChoosePsBuy(in).buyPrimary);
     in.pp=p.Spendable(2,800); assert(ChoosePsBuy(in).primaryPrice==50);
     in.pp=p.Spendable(1,390); assert(ChoosePsBuy(in).primaryPrice==125);
+    detour(1); assert(!walk.routed && !walk.leading && approaches==1 && rollCalls==kAround);
+    detour(1.5f); assert(rollCalls==kAround);          // one search a second
+    detour(2.1f); assert(rollCalls==2*kAround && approaches==1);
+    rolls=true; detour(3.2f); assert(walk.routed && walk.leading && approaches==2);
+    const int used=rollCalls; detour(9); assert(rollCalls==used);
+    walk={}; doorOpen=true; detour(10); assert(walk.routed && !walk.leading && rollCalls==used);
     NavMeshCore mesh;
     auto grade=[](RidePoint p){return p[0]<20?3:p[0]<28?2:p[0]<32?1:0;};
     Search s;
@@ -255,6 +285,7 @@ code = (code.replace("@LANE@", part(source, "Vec3 FutureMuzzle(", "// The entity
         .replace("@LOCK@", part(source, "if (v->GetOwnerId()!=id", "if ((pos-feet)"))
         .replace("@SAMPLE@", part(source, "const Vec3 hit=single->", "// Give team mates"))
         .replace("@GATE@", part(brain, "if ((m_tank.actor ||", "if (BotConfig::Get().qaMotion"))
+        .replace("@DETOUR@", part(source, "if (!t.routed && m_now>=t.route)", "if (t.leading && RideDistance"))
         .replace("@SOLUTION@", part(source, "auto solution=", "auto& search="))
         .replace("@RELEASE@", part(source, "const Vec3 impact=origin+", "const EntityId projectile=")))
 out = root / "units/hq-tank"

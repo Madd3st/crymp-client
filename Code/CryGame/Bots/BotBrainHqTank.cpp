@@ -393,22 +393,33 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
             const Vec3 goal=entry ? entry->GetWorldTM().GetTranslation() : pos;
             const RidePoint from={feet.x,feet.y,feet.z}, door={goal.x,goal.y,goal.z}, park={pos.x,pos.y,pos.z};
             auto* mesh=CurrentNavMesh();
-            if (!t.routed)
+            if (!t.routed && m_now>=t.route)
             {
                 // The factory pad can be an island for a walker too. Go round to a point
-                // that has a proven straight line to the tank.
-                t.routed=true;
+                // that has a proven straight line to the tank. A search right after the
+                // build can fail, so repeat it until there is a way.
+                const bool first=t.route<=0;
+                t.route=m_now+1.f;
+                int spots=0,roll=0;
                 NavQueryBounds water;
                 const auto* bounds=WaterStartBounds(m_blackboard,feet.z,water) ? &water : nullptr;
-                if (mesh && mesh->Ready() && !mesh->Reachable(from.data(),door.data(),2.6f,bounds))
+                const bool ready=mesh && mesh->Ready();
+                t.routed=ready && mesh->Reachable(from.data(),door.data(),2.6f,bounds);
+                if (ready && !t.routed)
                     for (int k=0;k<HqTank::kAround && !t.leading;++k)
                     {
                         const RidePoint s=HqTank::Around(park,k);
-                        t.leading=mesh->Project(s.data(),t.via.data(),0.35f,2.f,3.f) &&
-                            mesh->Reachable(from.data(),t.via.data(),2.6f,bounds) && TankCanRoll(*v,*actor.GetEntity(),pos,World(t.via));
+                        if (!mesh->Project(s.data(),t.via.data(),0.35f,2.f,3.f)) continue;
+                        ++spots;
+                        if (!TankCanRoll(*v,*actor.GetEntity(),pos,World(t.via))) continue;
+                        ++roll;
+                        t.leading=mesh->Reachable(from.data(),t.via.data(),2.6f,bounds);
                     }
-                WB_LOG(1,"[WarsBots] HQ TANK approach actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) detour=%d via=(%.1f,%.1f,%.1f)",
-                       id,t.vehicle,feet.x,feet.y,feet.z,int(t.leading),t.via[0],t.via[1],t.via[2]);
+                const bool open=t.routed;
+                t.routed=open || t.leading;
+                if (first || t.routed)
+                    WB_LOG(1,"[WarsBots] HQ TANK approach actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) open=%d detour=%d via=(%.1f,%.1f,%.1f) spots=%d roll=%d",
+                           id,t.vehicle,feet.x,feet.y,feet.z,int(open),int(t.leading),t.via[0],t.via[1],t.via[2],spots,roll);
             }
             if (t.leading && RideDistance(from,t.via)<1.5f) { t.leading=false; t.direct=true; }
             const Vec3 leg=t.leading ? World(t.via) : goal;

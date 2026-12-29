@@ -20,7 +20,7 @@ struct Plan
     RidePoint goal={};
     bool fallback=false;
     int price=0;
-    unsigned cover[2]={};
+    unsigned crew=0, cover[2]={};
     float nextWait=0;
 
     int Spendable(unsigned id,int pp) const
@@ -30,16 +30,18 @@ struct Plan
 
     int Guard(unsigned id) const
     {
-        return id && (cover[0]==id || cover[1]==id) ? int(factory) : 0;
+        return id && (crew==id || cover[0]==id || cover[1]==id) ? int(factory) : 0;
     }
 
     // Keep an eligible buyer on the way. A dead saver still needs protection
     // from revive purchases. A paid job needs defenders, never a second buyer.
+    // The buyer holds the factory too: the lock lasts only 90 s after the build.
     void Select(std::vector<Candidate>& bots,unsigned previous,unsigned building)
     {
         std::sort(bots.begin(),bots.end(),[](const Candidate& a,const Candidate& b) {
             return a.distance==b.distance ? a.id<b.id : a.distance<b.distance;
         });
+        crew=building;
         int richest=-1, guards=0;
         for (const auto& bot:bots)
         {
