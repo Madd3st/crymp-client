@@ -201,6 +201,14 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
             member=bot.GetEntityId();
     });
     if (!member || (job && (job->grant || job->vehicle))) return;
+    float energy=0;
+    query("GetTeamPower",energy,team);
+    plan.nextWait=old.nextWait>0 ? old.nextWait : now+30.f;
+    const auto wait=[&](const char* reason) {
+        if (now<plan.nextWait) return;
+        WB_LOG(1,"[WarsBots] HQ TANK wait team=%d actor=%u energy=%.1f reason=%s",team,plan.buyer ? plan.buyer : plan.saver,energy,reason);
+        plan.nextWait=now+30.f;
+    };
 
     // Ask PS which factory can produce this vehicle, independent of its map
     // label or capturability. After payment its power level may have dropped.
@@ -208,9 +216,9 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
     else
     {
         ScriptHandle factory;
-        if (!query("GetProductionFactoryId",factory,ScriptHandle(member),"ustactank",false) || !factory.n) return;
+        if (!query("GetProductionFactoryId",factory,ScriptHandle(member),"ustactank",false) || !factory.n) return wait("rules");
         plan.factory=EntityId(factory.n);
-        if (!query("WarsBotsTankPrice",plan.price,team) || plan.price==-1) return;
+        if (!query("WarsBotsTankPrice",plan.price,team) || plan.price==-1) return wait("energy");
         plan.hq=EnemyHq(*rules,team);
         if (!plan.hq) return;
     }
@@ -246,20 +254,12 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
     });
     plan.Select(bots,old.factory==plan.factory ? old.buyer : 0,job ? job->actor : 0);
     if (job) return;
-    float energy=0;
-    query("GetTeamPower",energy,team);
     if (plan.buyer && (old.buyer!=plan.buyer || old.factory!=plan.factory))
         for (const auto& b:bots) if (b.id==plan.buyer)
             WB_LOG(1,"[WarsBots] HQ TANK order actor=%u team=%d factory=%u pp=%d energy=%.1f distance=%.1f",
                    b.id,team,plan.factory,b.pp,energy,b.distance);
-    plan.nextWait=old.nextWait>0 ? old.nextWait : now+30.f;
-    if (now>=plan.nextWait)
-    {
-        const char* reason=plan.price<0 ? "limit" : plan.buyer ? "buy_zone" :
-            !bots.empty() && std::all_of(bots.begin(),bots.end(),[&](const auto& b){return b.pp<plan.price;}) ? "saving" : "unavailable";
-        WB_LOG(1,"[WarsBots] HQ TANK wait team=%d actor=%u energy=%.1f reason=%s",team,plan.buyer ? plan.buyer : plan.saver,energy,reason);
-        plan.nextWait=now+30.f;
-    }
+    wait(plan.price<0 ? "limit" : plan.buyer ? "buy_zone" :
+            !bots.empty() && std::all_of(bots.begin(),bots.end(),[&](const auto& b){return b.pp<plan.price;}) ? "saving" : "unavailable");
 }
 
 void BotBrain::EndHqTank(CPlayer* actor,const char* why)

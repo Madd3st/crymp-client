@@ -1471,6 +1471,15 @@ function PowerStruggle:PowerTick()
 			end
 		end
 
+		if (WarsBotsPSEvents()) then
+			-- WarsBots: the energy balance decides when a team may buy a TAC tank
+			self.wbPowerLog=(self.wbPowerLog or 0)+1;
+			if (self.wbPowerLog>=30) then
+				self.wbPowerLog=0;
+				System.LogAlways(string.format("[WarsBots] PS EVENT energy team1=%.1f team2=%.1f", self:GetTeamPower(1), self:GetTeamPower(2)));
+			end
+		end
+
 		--Log("RESOURCE TICK: %s=%.2f  %s=%.2f", "tan", self:GetTeamPower(1), "black", self:GetTeamPower(2));
 	end
 end
