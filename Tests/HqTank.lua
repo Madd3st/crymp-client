@@ -76,7 +76,9 @@ r.inBuyZone[7][8]=true
 assert(buy()==1 and pp==0 and power==90 and queued and sent==1)
 assert(buy()==0 and r:WarsBotsTankBuilt(7,1)==0)
 r:WarsBotsTankEnd(7,1)
-assert(not queued and pp==750 and power==100 and factory.onClient==client and buy()==0)
+assert(not queued and pp==750 and power==100 and factory.onClient==client)
+for _=2,3 do assert(buy()==1); r:WarsBotsTankEnd(7,1); end
+assert(buy()==0 and not queued and factory.onClient==client)
 r:WarsBotsTankReset()
 assert(buy()==1)
 r.Server.OnVehicleBuilt(r,factory,"ustactank",12,99,1,1)

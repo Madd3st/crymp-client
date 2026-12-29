@@ -25,6 +25,33 @@ bool ClearTankRay(const Vec3& a,const Vec3& b,IVehicle& v,IEntity* target=nullpt
         gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider)==target);
 }
 
+// A tank rolls over a ledge that ends the pedestrian mesh. Prove the hull corridor
+// and the ground under both tracks before leaving the mesh in a straight line.
+bool TankCanRoll(IVehicle& v,IEntity& driver,const Vec3& from,const Vec3& to)
+{
+    const Vec3 up(0,0,1);
+    const float range=(to-from).GetLength2D();
+    const Vec3 dir=Vec3(to.x-from.x,to.y-from.y,0).GetNormalizedSafe(FORWARD_DIRECTION);
+    const Vec3 side=dir.Cross(up);
+    for (float offset : {-2.f,0.f,2.f})
+        if (!ClearTankRay(from+side*offset+up*1.2f,to+side*offset+up*1.2f,v,nullptr,&driver)) return false;
+    for (float offset : {-1.5f,1.5f})
+    {
+        float z=from.z;
+        for (float d=0;d<=range;d+=0.75f)
+        {
+            ray_hit hit;
+            const Vec3 p=from+dir*d+side*offset;
+            if (!gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(p.x,p.y,z+1.f),up*-2.f,ent_all,
+                rwi_stop_at_pierceable|rwi_colltype_any,&hit,1,v.GetEntity()->GetPhysics(),driver.GetPhysics())) return false;
+            if (std::fabs(hit.pt.z-z)>(d>0?0.6f:1.f)) return false;
+            z=hit.pt.z;
+        }
+        if (std::fabs(z-to.z)>0.6f) return false;
+    }
+    return true;
+}
+
 // Clear the chord and the curved flight, including the shell radius at release.
 bool TankLane(IVehicle& v,IEntity& hq,const Vec3& from,const Vec3& to,float rise,float radius)
 {
@@ -273,11 +300,17 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
             const Vec3 side=(target-from).Cross(up).GetNormalizedSafe(FORWARD_DIRECTION)*1.5f;
             if (!ClearTankRay(from+side,target,*v,hq) || !ClearTankRay(from-side,target,*v,hq)) return 3;
             return TurretRisk(*v,from,t.turrets);
-        })) return true;
-        if (route.empty()) return end("no_position");
+        },[&](const RidePoint& p) { return TankCanRoll(*v,*actor.GetEntity(),pos,World(p)); })) return true;
+        if (route.empty())
+        {
+            const Vec3 facing=tank->GetWorldRotation().GetColumn1();
+            WB_LOG(1,"[WarsBots] HQ TANK search actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) facing=(%.2f,%.2f) starts=%d cells=%d",
+                   id,t.vehicle,pos.x,pos.y,pos.z,facing.x,facing.y,search.start,int(search.cells.size()));
+            return end("no_position");
+        }
         t.driving=true; t.progress=m_now; t.gap=1e6f;
-        WB_LOG(1,"[WarsBots] HQ TANK drive actor=%u vehicle=%u waypoints=%d risk=%d goal=(%.1f,%.1f,%.1f)",
-               id,t.vehicle,int(route.size()),search.risk,route.front()[0],route.front()[1],route.front()[2]);
+        WB_LOG(1,"[WarsBots] HQ TANK drive actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) starts=%d waypoints=%d risk=%d goal=(%.1f,%.1f,%.1f)",
+               id,t.vehicle,pos.x,pos.y,pos.z,search.start,int(route.size()),search.risk,route.front()[0],route.front()[1],route.front()[2]);
     }
     if (!t.aiming)
     {
@@ -293,6 +326,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         {
             if (m_now-t.progress>6.f)
             {
+                WB_LOG(1,"[WarsBots] HQ TANK stall actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) next=(%.1f,%.1f,%.1f) left=%d retry=%d",
+                       id,t.vehicle,pos.x,pos.y,pos.z,route.back()[0],route.back()[1],route.back()[2],int(route.size()),t.retries+1);
                 if (++t.retries>3) return end("stalled");
                 t.progress=m_now; t.reverse=m_now+1.6f;
             }

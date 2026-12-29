@@ -27,7 +27,8 @@ bool NavMeshCore::Project(const float* p,float* q,float,float,float,bool) const 
     std::copy(p,p+3,q);
     return p[0]>=-3 && p[0]<42 && fabs(p[1])<(narrow?1.5:3.0);
 }
-bool NavMeshCore::RayClear(const float*,const float*,const NavQueryBounds*) const {return true;}
+bool ledge=false; // the pad x<6 is a separate mesh island
+bool NavMeshCore::RayClear(const float* a,const float* b,const NavQueryBounds*) const {return !ledge || (a[0]<6)==(b[0]<6);}
 struct Vec3 {
     float x,y,z;
     Vec3(float a=0,float b=0,float c=0):x(a),y(b),z(c){}
@@ -122,6 +123,14 @@ int main(){
     Search s;
     assert(s.Step(mesh,{0,0,10},0,grade) && s.route.front()[0]==32 && s.risk==0);
     assert(!Strip(mesh,{0,0,10},{4,0,12},0,2));
+    ledge=true;
+    Search island;
+    assert(island.Step(mesh,{0,0,10},0,grade) && island.route.empty());
+    Search pad;
+    auto roll=[](const RidePoint& p){return p[0]>=6 && fabs(p[1])<0.1f;};
+    while (!pad.Step(mesh,{0,0,10},0,grade,roll)) {}
+    assert(!pad.route.empty() && pad.route.front()[0]>=32 && pad.route.back()[0]<=12 && pad.route.back()[0]>=6);
+    ledge=false;
     narrow=true;
     Search blocked;
     assert(blocked.Step(mesh,{0,0,10},0,grade) && blocked.route.empty());

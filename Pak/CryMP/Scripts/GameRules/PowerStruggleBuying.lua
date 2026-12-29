@@ -524,11 +524,13 @@ function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
 		or not factory or not self:ItemExists(id,name) or not self:IsVehicle(name)
 		or not self.inBuyZone[id] or not self.inBuyZone[id][factoryId] then return 0; end
 	self.wbTanks=self.wbTanks or {};
-	if self.wbTanks[team] then return 0; end
+	-- A crew can die before it leaves the factory. Diagnostics allow three tanks per team.
+	local last=self.wbTanks[team];
+	if last and (last.actor or last.attempt>=3) then return 0; end
 	for _,other in pairs(self.wbTanks) do
 		if other.actor and not other.claimed then return 0; end
 	end
-	local task={actor=id,factory=factoryId,hq=hqId};
+	local task={actor=id,factory=factoryId,hq=hqId,attempt=(last and last.attempt or 0)+1};
 	self.wbTanks[team]=task;
 	if self.game:GetTeam(factoryId)~=team then
 		if factory.Capture then factory:Capture(team); else self.game:SetTeam(team,factoryId); end
@@ -536,8 +538,8 @@ function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
 	local price,energy=self:GetPrice(name);
 	self:SetTeamPower(team,100);
 	self:AwardPPCount(id,math.max(0,price-self:GetPlayerPP(id)));
-	System.LogAlways(string.format("[WarsBots] QA GRANT team=%d actor=%s factory=%s owner=%d pp=%d power=%d",
-		team,tostring(id),tostring(factoryId),self.game:GetTeam(factoryId),self:GetPlayerPP(id),self:GetTeamPower(team)));
+	System.LogAlways(string.format("[WarsBots] QA GRANT team=%d attempt=%d actor=%s factory=%s owner=%d pp=%d power=%d",
+		team,task.attempt,tostring(id),tostring(factoryId),self.game:GetTeam(factoryId),self:GetPlayerPP(id),self:GetTeamPower(team)));
 	if self:GetProductionFactory(id,name,true)~=factory or not self:EnoughPP(id,name)
 		or self:GetTeamPower(team)<energy then return -1; end
 

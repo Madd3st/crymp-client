@@ -60,29 +60,54 @@ inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,
     return true;
 }
 
+struct NoExit { bool operator()(const RidePoint&) const { return false; } };
+
 struct Search
 {
     struct Cell { RidePoint p; int x,y,parent; };
     std::vector<Cell> cells;
     std::unordered_set<int> seen;
-    int head=0, best=-1, risk=3;
+    int head=0, best=-1, risk=3, start=0;
     float half=2.f;
     std::vector<RidePoint> route;
 
-    // Incremental breadth-first search. Grade 0 outside all turret ranges,
-    // 1 in cover, 2 exposed, 3 no shot. Prefer a short route within a grade.
-    template<class Grade>
-    bool Step(const NavMeshCore& mesh,const RidePoint& origin,float sea,Grade grade)
+    // A new tank stands on a factory pad. The pedestrian mesh ends at its ledge,
+    // so start 0 is the tank itself and the others are nearby mesh points which
+    // the caller proves the hull can reach in a straight line.
+    template<class Exit>
+    bool Start(const NavMeshCore& mesh,const RidePoint& origin,float sea,Exit& exit)
     {
-        if (cells.empty())
+        cells.clear(); seen.clear();
+        head=0;
+        while (start<=16*13)
         {
-            RidePoint p;
-            if (!mesh.Project(origin.data(),p.data(),1.f,2.f,3.f) || p[2]<=sea+0.25f) return true;
+            const int k=start++-1;
+            RidePoint s=origin,p;
+            if (k>=0)
+            {
+                const float a=(k%16)*0.392699f, d=6.f+2.f*(k/16);
+                s[0]+=std::cos(a)*d; s[1]+=std::sin(a)*d;
+            }
+            if (!mesh.Project(s.data(),p.data(),k<0?1.f:0.35f,2.f,3.f) || p[2]<=sea+0.25f || (k>=0 && !exit(p))) continue;
             cells.push_back({p,0,0,-1});
             seen.insert(0);
+            return true;
         }
-        for (int n=0;n<64 && head<int(cells.size()) && head<10000;++n,++head)
+        return false;
+    }
+
+    // Incremental breadth-first search. Grade 0 outside all turret ranges,
+    // 1 in cover, 2 exposed, 3 no shot. Prefer a short route within a grade.
+    template<class Grade,class Exit=NoExit>
+    bool Step(const NavMeshCore& mesh,const RidePoint& origin,float sea,Grade grade,Exit exit={})
+    {
+        for (int n=0;n<64 && head<10000;++n,++head)
         {
+            if (head>=int(cells.size()))
+            {
+                if (best>=0) break;
+                if (!Start(mesh,origin,sea,exit)) return true;
+            }
             const Cell c=cells[head];
             if (RideDistance(c.p,cells.front().p)>12.f)
             {
@@ -102,8 +127,9 @@ struct Search
                 cells.push_back({p,x,y,head});
             }
         }
-        if (risk && head<int(cells.size()) && head<10000 && (best<0 || head<=best+1800)) return false;
-        for (int i=best;i>0;i=cells[i].parent) route.push_back(cells[i].p);
+        if (risk && head<10000 && (best<0 || (head<int(cells.size()) && head<=best+1800))) return false;
+        // The first cell is the tank itself unless the search began outside the pad.
+        for (int i=best;i>(start>1?-1:0);i=cells[i].parent) route.push_back(cells[i].p);
         // Back is the next waypoint. Keep the end at the front for final braking.
         return true;
     }
