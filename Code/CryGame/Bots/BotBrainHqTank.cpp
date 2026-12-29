@@ -525,7 +525,10 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         { route.pop_back(); t.gap=1e6f; }
         const float gap=RideDistance(here,route.back());
         if (gap<t.gap-0.6f) { t.gap=gap; t.progress=m_now; }
-        if (route.size()>1 || gap>2.f)
+        // Blocked just short of the position: aim from here. The aiming stage proves the shell's
+        // lane itself and searches for another position when this one has none.
+        const bool close=route.size()==1 && gap<6.f && m_now-t.progress>6.f;
+        if (route.size()>1 || (gap>2.f && !close))
         {
             if (m_now-t.progress>6.f)
             {
@@ -552,7 +555,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         }
         DriveTo(*v,here,0.f);
         if (speed>=0.25f) return true;
-        WB_LOG(1,"[WarsBots] HQ TANK position actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) speed=%.2f",id,t.vehicle,pos.x,pos.y,pos.z,speed);
+        WB_LOG(1,"[WarsBots] HQ TANK position actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) speed=%.2f gap=%.1f",id,t.vehicle,pos.x,pos.y,pos.z,speed,gap);
         t.aiming=true; t.until=m_now+60.f; t.check=m_now; t.hold=m_now+15.f;
     }
     DriveTo(*v,here,0.f);
