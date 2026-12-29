@@ -12,7 +12,7 @@ public:
 	void Stop(CActor& actor);
 	bool ClearSwimLeg(CActor& actor, const float* end) const;
 	// Returns whether a safe local movement request was accepted, not arrival.
-	enum class Step { Travel, Retreat, QueueAlign };
+	enum class Step { Travel, Retreat, QueueAlign, LinkRun };
 	bool Move(CActor& actor, const Vec3& destination, const Vec3& lookAt, float dt, float speed=2.5f, EStance stance=STANCE_STAND, float probe=1.5f, bool jumpTraverse=false, bool strafe=false, float pseudo=-1.f, bool meshGuided=false, float arrive=0.8f, bool waterMovement=false, Step step=Step::Travel);
 	void Aim(CActor& actor, const Vec3& target);
 	// Look-only request (view/aim/fire targets); move target, speed and body target stay as requested last.

@@ -686,8 +686,8 @@ void BotBrain::ApplyLinkExecutor(CPlayer& actor)
 	if (!m_link.Active()) return;
 	WBI(move,true);
 	m_intent.destination=Vec3(o.moveTo.x,o.moveTo.y,o.moveTo.z);
-	// Active links skip SteerCorners: the default 0.8 m stop radius is
-	// outside RunUp's 0.7 m arrival test. Let the link own arrival.
+	m_intent.linkProbe=o.linkProbe;
+	// Active links skip SteerCorners. The default 0.8 m stop radius exceeds RunUp's 0.7 m arrival test.
 	WBI(gait,o.slow?BotGait::Walk:BotGait::Run);
 	if (in.linkReady && o.phase==LinkPhase::RunUp)
 	{

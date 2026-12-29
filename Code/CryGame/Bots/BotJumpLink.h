@@ -37,6 +37,7 @@ struct LinkInput {
 struct LinkOutput {
 	LinkPhase phase = LinkPhase::Idle;
 	JVec moveTo;                       // where to move this tick
+	float linkProbe = 0.f;             // limit ground checks to the run before the jump
 	bool slow = false;                 // walk (approach the edge precisely)
 	LinkJumpRequest jump = LinkJumpRequest::None;
 	bool wantStrength = false;         // suit should be in Strength
@@ -83,6 +84,7 @@ public:
 
 	void Start(float now, LinkMove move, const JVec& a, const JVec& b)
 	{
+		m_progressAt = -1.f;
 		m_move = move; m_a = a; m_b = b; m_start = now; m_phase = LinkPhase::Approach; m_phaseAt = now; m_wasAir = false; m_stillSince = -1.f; m_blockedSince = -1.f; m_landedSince = -1.f;
 	}
 
@@ -147,7 +149,11 @@ private:
 			const JVec r = RunUpPoint();
 			o.moveTo = r;
 			o.wantStrength = m_move == LinkMove::Strength; o.wantArmor = m_move == LinkMove::Jump;
-			if (Dist2D(in.feet, r) < 0.7f || in.now - m_phaseAt > 1.2f) Enter(LinkPhase::Act, in.now);
+			const float gap = Dist2D(in.feet, r);
+			// A clear mesh ray does not mean the actor can back up. Give the
+			// forward leg its own chance to accelerate even if retreat failed.
+			if (gap < 0.7f || in.now - m_phaseAt > 1.2f ||
+				(directed && in.grounded && Stalled(in.now, -gap))) Enter(LinkPhase::Act, in.now);
 			break;
 		}
 		case LinkPhase::Act:
@@ -162,14 +168,32 @@ private:
 			}
 			else
 			{
-				if (da > 0.6f && in.speed < 0.3f) { if (m_blockedSince < 0.f) m_blockedSince = in.now; }
+				const float along = (in.feet.x - m_a.x) * d.x + (in.feet.y - m_a.y) * d.y;    // > 0: past the take-off
+				const bool atTakeoff = da <= 0.6f || along > -0.2f;
+				const bool stalled = directed && in.grounded && Stalled(in.now, along);
+				const bool runReady = !directed || RunningAlong(in) || stalled;
+				// Inside the original jump window, don't spend the blocked
+				// retry budget while direction alone still withholds the request.
+				if (da > 0.6f && in.speed < 0.3f && (!atTakeoff || runReady))
+				{
+					if (m_blockedSince < 0.f) m_blockedSince = in.now;
+				}
 				else m_blockedSince = -1.f;
 				if (m_p.blockedFailFast && m_blockedSince >= 0.f && in.now - m_blockedSince > 0.6f) return Fail(o, LinkFail::NoTakeoff);
-				const float along = (in.feet.x - m_a.x) * d.x + (in.feet.y - m_a.y) * d.y;    // > 0: past the take-off
 				if (!in.grounded) Enter(LinkPhase::Air, in.now);
 				else if (in.now - m_phaseAt > m_p.noTakeoff) return Fail(o, LinkFail::NoTakeoff);
-				else if ((da <= 0.6f || along > -0.2f) && (!directed || (Ready(in) && RunningAlong(in))))
-					o.jump = m_move == LinkMove::Strength ? LinkJumpRequest::Strength : LinkJumpRequest::Normal;
+				else
+				{
+					// Check support up to the start of the take-off window, at
+					// least one short step ahead. SafeStep subtracts 0.3 m.
+					if (directed)
+					{
+						const float remaining = -along - 0.6f;
+						o.linkProbe = (remaining > 0.3f ? remaining : 0.3f) + 0.3f;
+					}
+					if (atTakeoff && runReady && (!directed || Ready(in)))
+						o.jump = m_move == LinkMove::Strength ? LinkJumpRequest::Strength : LinkJumpRequest::Normal;
+				}
 			}
 			break;
 		}
@@ -198,7 +222,24 @@ public:
 	static float Dist2D(const JVec& a, const JVec& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)); }
 
 private:
-	void Enter(LinkPhase p, float now) { m_phase = p; m_phaseAt = now; if (p != LinkPhase::Act) m_blockedSince = -1.f; if (p != LinkPhase::Air) m_landedSince = -1.f; }
+	// Track actual displacement along each leg, not scalar speed: a bot
+	// sliding sideways can be sprinting without advancing at all.
+	bool Stalled(float now, float progress)
+	{
+		if (m_progressAt < 0.f || progress - m_progress >= 0.3f * m_p.stillTime)
+		{
+			m_progress = progress;
+			m_progressAt = now;
+			return false;
+		}
+		return now - m_progressAt >= m_p.stillTime;
+	}
+	void Enter(LinkPhase p, float now)
+	{
+		m_phase = p; m_phaseAt = now; m_progressAt = -1.f;
+		if (p != LinkPhase::Act) m_blockedSince = -1.f;
+		if (p != LinkPhase::Air) m_landedSince = -1.f;
+	}
 	bool Ready(const LinkInput& in) const
 	{
 		if (m_move == LinkMove::Strength) return in.strengthActive && in.energy >= m_p.strengthEnergy;
@@ -218,6 +259,7 @@ private:
 	JVec m_a, m_b;
 	float m_start = 0.f, m_phaseAt = 0.f;
 	bool m_wasAir = false;
+	float m_progressAt = -1.f, m_progress = 0.f;
 	float m_stillSince = -1.f, m_blockedSince = -1.f, m_landedSince = -1.f;
 };
 
