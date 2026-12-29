@@ -12,6 +12,9 @@ namespace WarsBots {
 struct TeamOrder;
 // Mark an existing slot even when death and wave both fall between roster polls.
 void PSOrderDeath(unsigned actor, int team);
+// Spawn group for a dead bot: its team's captured bunker when the walk to its order target is shorter than from the base,
+// else the team base. 0: no base group.
+unsigned PSForwardSpawn(unsigned actor, int team, CGameRules& rules);
 // SPEC-005 stage 1 (wb_bot_ps_squads 1): the commander task of this bot, or null (dead, not in a team, no navmesh).
 // Ticks the team commander (4 Hz, plans every 5 s and on events); BotPSCapture.cpp.
 const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules);

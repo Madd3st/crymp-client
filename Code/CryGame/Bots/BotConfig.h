@@ -69,6 +69,7 @@ struct BotConfig {
  int qaDrive96=0;
  int qaHqTank=0;
  int psTacTank=0;
+ int psForwardSpawn=0; // respawn in the team's captured bunker nearest to the order target, default OFF
  bool EarnTacTank() const { return psTacTank==1 && qaHqTank!=1; }
  int qaMotion=0;
  int psVehicles=0;    // PS car and boat travel, default OFF

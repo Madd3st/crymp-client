@@ -712,6 +712,28 @@ bool PSReserveBase(int team, float* out)
     return true;
 }
 
+unsigned PSForwardSpawn(unsigned actor, int team, CGameRules& rules)
+{
+	if (team < 1 || team > 2) return 0;
+	const unsigned base = unsigned(rules.GetTeamDefaultSpawnGroup(team));
+	const Commander& c = Cmd();
+	const TeamOrder* order = nullptr;
+	for (const TeamOrder& o : c.teams[team].orders) if (o.bot == actor) { order = &o; break; }
+	if (!order) return base;
+	const auto home = c.fromBase[team].find(order->target);
+	float best = home != c.fromBase[team].end() ? home->second : 1e9f;
+	unsigned group = base;
+	for (const PsCapturePoint& p : c.points)
+	{
+		// The owner is read live: the snapshot can be older than the capture that took the bunker away.
+		if (PsKind(p.kind) != PsKind::Bunker || !p.hasDestination || rules.GetTeam(EntityId(p.id)) != team || !rules.IsSpawnGroup(EntityId(p.id))) continue;
+		const auto walk = c.between.find(std::make_pair(p.id, order->target));
+		const float cost = p.id == order->target ? 0.f : walk != c.between.end() ? walk->second : 1e9f;
+		if (cost < best) { best = cost; group = unsigned(p.id); }
+	}
+	return group;
+}
+
 bool PSBothTeamsInside(int target)
 {
     const auto& occupied = Cmd().contested;
