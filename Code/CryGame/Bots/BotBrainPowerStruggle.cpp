@@ -104,7 +104,6 @@ bool BotBrain::UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime)
 	return false; // never preempts capture in the same tick
 }
 
-namespace {
 bool DriverAllowed(CGameRules& rules, IEntity& e, EntityId id)
 {
     bool ok=false;
@@ -126,9 +125,6 @@ bool DriveTo(IVehicle& v,const RidePoint& goal,float speed)
     request.SetDesiredSpeed(speed);
     return v.GetMovement() && v.GetMovement()->RequestMovement(request);
 }
-}
-
-namespace {
 bool LocalShoreRange()
 {
     const auto& cfg=BotConfig::Get();
@@ -141,6 +137,7 @@ bool LocalShoreRange()
     return name && (!_stricmp(name,"multiplayer/ps/shore") || !_stricmp(name,"shore")) &&
         mode && !_stricmp(mode->GetString(),"PowerStruggle");
 }
+namespace {
 bool RangeEnabled()
 {
     const auto& cfg=BotConfig::Get();

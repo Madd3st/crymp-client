@@ -1,0 +1,374 @@
+#include "PortIncludes.h"
+#define WB_BRAIN_BASE 27000
+#include "BotBrainInternal.h"
+#include "CryCommon/Cry3DEngine/I3DEngine.h"
+#include "CryCommon/CryAction/IActionMapManager.h"
+#include "CryCommon/CryAction/IActorSystem.h"
+#include "CryCommon/CryAction/IItemSystem.h"
+#include "CryGame/Items/Item.h"
+#include "CryGame/Items/Weapons/WeaponSystem.h"
+#include "CryGame/Items/Weapons/AmmoParams.h"
+#include "CryGame/Items/Weapons/Projectile.h"
+
+namespace WarsBots
+{
+namespace
+{
+Vec3 World(const RidePoint& p) { return Vec3(p[0],p[1],p[2]); }
+
+bool ClearTankRay(const Vec3& a,const Vec3& b,IVehicle& v,IEntity* target=nullptr,IEntity* skip=nullptr)
+{
+    ray_hit hit;
+    if (!gEnv->pPhysicalWorld->RayWorldIntersection(a,b-a,ent_all,rwi_stop_at_pierceable|rwi_colltype_any,
+        &hit,1,v.GetEntity()->GetPhysics(),skip ? skip->GetPhysics() : nullptr)) return true;
+    return target && hit.pCollider && (hit.pCollider==target->GetPhysics() ||
+        gEnv->pEntitySystem->GetEntityFromPhysics(hit.pCollider)==target);
+}
+
+// Clear the chord and the curved flight, including the shell radius at release.
+bool TankLane(IVehicle& v,IEntity& hq,const Vec3& from,const Vec3& to,float rise,float radius)
+{
+    const Vec3 delta=to-from;
+    if (!ClearTankRay(from,to,v,&hq)) return false;
+    const Vec3 side=Vec3(-delta.y,delta.x,0).GetNormalizedSafe(FORWARD_DIRECTION)*radius;
+    const Vec3 up(0,0,radius);
+    Vec3 a=from;
+    for (int i=1;i<=16;++i)
+    {
+        const float u=i/16.f;
+        const Vec3 b=from+delta*u+Vec3(0,0,rise*u*(1-u));
+        if (!ClearTankRay(a,b,v,&hq)) return false;
+        if (radius>0)
+            for (const Vec3& d : {side,-side,up,-up})
+                if (!ClearTankRay(a+d,b+d,v,&hq)) return false;
+        a=b;
+    }
+    return true;
+}
+
+bool FriendlyBlast(CGameRules& rules,int team,const Vec3& target,float radius)
+{
+    IActorIteratorPtr it=g_pGame->GetIGameFramework()->GetIActorSystem()->CreateActorIterator();
+    while (IActor* other=it->Next())
+        if (other->GetHealth()>0 && other->GetEntity() && rules.GetTeam(other->GetEntityId())==team &&
+            (other->GetEntity()->GetWorldPos()-target).GetLength()<radius+6.f) return true;
+    return false;
+}
+
+int TurretRisk(IVehicle& v,const Vec3& muzzle,const std::vector<EntityId>& turrets)
+{
+    int risk=0;
+    for (EntityId id:turrets)
+    {
+        IEntity* e=gEnv->pEntitySystem->GetEntity(id);
+        if (!e || e->IsHidden()) continue;
+        SmartScriptTable props,gun;
+        float mg=20,rocket=20;
+        if (e->GetScriptTable() && e->GetScriptTable()->GetValue("Properties",props) && props->GetValue("GunTurret",gun))
+        {
+            gun->GetValue("MGRange",mg);
+            gun->GetValue("RocketRange",rocket);
+        }
+        const Vec3 start=e->GetWorldPos()+Vec3(0,0,1.6f);
+        if ((muzzle-start).GetLength()>std::max(mg,rocket)+5.f) continue;
+        if (ClearTankRay(start,muzzle,v,nullptr,e)) return 2;
+        risk=1;
+    }
+    return risk;
+}
+
+void AimTank(IVehicle& v,EntityId actor,const Vec3& aim,const Vec3& dir,const Vec3& barrel)
+{
+    CMovementRequest request;
+    request.SetLookTarget(aim);
+    request.SetAimTarget(aim);
+    request.SetFireTarget(aim);
+    request.SetDesiredSpeed(0.f);
+    if (auto* controller=v.GetPassengerMovementController(actor)) controller->RequestMovement(request);
+    const Vec3 up=v.GetEntity()->GetWorldRotation().GetColumn2();
+    const float yaw=atan2f(barrel.Cross(dir).Dot(up),barrel.Dot(dir)-barrel.Dot(up)*dir.Dot(up));
+    const float pitch=dir.Dot(up)-barrel.Dot(up);
+    v.OnAction(eVAI_RotateYaw,eAAM_OnPress,clamp_tpl(-yaw*4.f,-1.f,1.f),actor);
+    v.OnAction(eVAI_RotatePitch,eAAM_OnPress,clamp_tpl(-pitch*4.f,-1.f,1.f),actor);
+}
+}
+
+void BotBrain::EndHqTank(CPlayer* actor,const char* why)
+{
+    TankTask t=std::move(m_tank);
+    m_tank={};
+    m_tank.check=m_now+2.f;
+    m_nextRepath=m_nextPsCapture=0;
+    WB_LOG(1,"[WarsBots] HQ TANK end actor=%u team=%d vehicle=%u shots=%d reason=%s",t.actor,t.team,t.vehicle,t.shots,why);
+    auto* rules=g_pGame ? g_pGame->GetGameRules() : nullptr;
+    if (rules && rules->GetEntity() && rules->GetEntity()->GetScriptTable())
+        Script::CallMethod(rules->GetEntity()->GetScriptTable(),"WarsBotsTankEnd",ScriptHandle(t.actor),t.team);
+    if (!actor || actor->GetEntityId()!=t.actor || actor->GetChannelId()!=0 || actor->GetHealth()<=0 ||
+        !g_pGame || !g_pGame->GetBotManager().Owns(t.actor)) return;
+    auto* v=actor->GetLinkedVehicle();
+    if (!v || v->GetEntityId()!=t.vehicle || v->IsDestroyed()) return;
+    auto* seat=v->GetSeatForPassenger(t.actor);
+    if (!seat || !seat->IsDriver() || seat->GetPassenger()!=t.actor) return;
+    DriveTo(*v,{},0.f);
+    v->OnAction(eVAI_RotateYaw,eAAM_OnRelease,0.f,t.actor);
+    v->OnAction(eVAI_RotatePitch,eAAM_OnRelease,0.f,t.actor);
+    seat->Exit(false,false);
+}
+
+bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
+{
+    auto& t=m_tank;
+    if (!t.actor && m_now<t.check) return false;
+    const EntityId id=actor.GetEntityId();
+    auto* rules=g_pGame->GetGameRules();
+    auto* entity=rules ? rules->GetEntity() : nullptr;
+    auto* table=entity ? entity->GetScriptTable() : nullptr;
+    auto* script=entity ? static_cast<IEntityScriptProxy*>(entity->GetProxy(ENTITY_PROXY_SCRIPT)) : nullptr;
+    auto* ss=gEnv->pScriptSystem;
+    const int team=rules ? rules->GetTeam(id) : 0;
+    auto* fw=g_pGame->GetIGameFramework();
+    auto* vehicles=fw ? fw->GetIVehicleSystem() : nullptr;
+    auto* v=t.vehicle && vehicles ? vehicles->GetVehicle(t.vehicle) : nullptr;
+    auto* seat=v ? v->GetSeatById(1) : nullptr;
+    const auto end=[&](const char* reason) { EndHqTank(&actor,reason); return true; };
+    const bool playing=script && script->IsInState("InGame");
+    const bool owned=actor.GetChannelId()==0 && g_pGame->GetBotManager().Owns(id) && (!t.actor || t.actor==id);
+    const char* stop=HqTank::Abort(BotConfig::Get().qaHqTank,owned && LocalShoreRange(),playing,
+        actor.GetHealth()>0,team && (!t.team || team==t.team) &&
+        (!v || ((!v->GetOwnerId() || v->GetOwnerId()==id) && (!t.boarded || rules->GetTeam(t.vehicle)==team))),
+        !t.vehicle || (v && !v->IsDestroyed() && seat && seat->IsDriver()),
+        !t.boarded || (seat && seat->GetPassenger()==id && actor.GetLinkedVehicle()==v));
+    if (stop || !vehicles || !table || !ss || !gEnv->pPhysicalWorld || !gEnv->p3DEngine)
+        return t.actor ? end(stop ? stop : "world_lost") : false;
+    if (t.actor && (rules->IsFrozen(id) || (!t.boarded && actor.GetLinkedVehicle()))) return end("driver_unavailable");
+    const Vec3 feet=actor.GetEntity()->GetWorldPos();
+    if (!t.actor)
+    {
+        // Let normal PS orders bring the first eligible buyer into the real buy zone.
+        t.check=m_now+1.f;
+        if (actor.GetLinkedVehicle() || m_ride.vehicle || m_blackboard.swimming || m_subSwim) return false;
+        std::vector<PsCapturePoint> points;
+        PSCaptureSnapshot(points,*rules,nullptr);
+        for (const auto& p:points)
+        {
+            if (p.kind!=int(PsKind::Prototype) || (feet-Vec3(p.x,p.y,p.z)).GetLength()>60.f) continue;
+            EntityId target=0;
+            IEntityItPtr it=gEnv->pEntitySystem->GetEntityIterator();
+            while (IEntity* e=it->Next())
+                if (!strcmp(e->GetClass()->GetName(),"HQ") && rules->GetTeam(e->GetId())>0 && rules->GetTeam(e->GetId())!=team)
+                { target=e->GetId(); break; }
+            if (!target || !ss->BeginCall(table,"WarsBotsTankBuy")) return false;
+            ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id));
+            ss->PushFuncParam(ScriptHandle(p.id)); ss->PushFuncParam(ScriptHandle(target));
+            int result=0;
+            if (ss->EndCall(result) && !result) return false;
+            t.actor=id; t.team=team; t.factory=p.id; t.hq=target; t.until=m_now+150.f;
+            if (result!=1) return end("buy_refused");
+            WB_LOG(1,"[WarsBots] HQ TANK buy actor=%u team=%d factory=%u hq=%u",id,team,t.factory,target);
+            break;
+        }
+        if (!t.actor) return false;
+    }
+    IEntity* hq=gEnv->pEntitySystem->GetEntity(t.hq);
+    if (!hq || rules->GetTeam(t.hq)<=0 || rules->GetTeam(t.hq)==team || strcmp(hq->GetClass()->GetName(),"HQ")) return end("hq_lost");
+    if (m_now>t.until) return end(!t.vehicle?"build_timeout":!t.boarded?"board_timeout":!t.aiming?"drive_timeout":"aim_timeout");
+    if (!t.vehicle)
+    {
+        if (rules->GetTeam(t.factory)!=team) return end("factory_lost");
+        if (!ss->BeginCall(table,"WarsBotsTankBuilt")) return end("rules_lost");
+        ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id)); ss->PushFuncParam(team);
+        ScriptHandle handle;
+        if (!ss->EndCall(handle)) return end("cancelled");
+        if (!handle.n)
+        {
+            if (m_combat.FindEnemy(actor,m_now,m_verbose,false) && m_combat.Visible())
+            {
+                WBI(aim,m_combat.LastPosition()+Vec3(0,0,1.f));
+                m_intent.combat=BotCombatIntent::Fire;
+            }
+            ExecuteIntent(actor,dt);
+            return true;
+        }
+        t.vehicle=EntityId(handle.n); t.until=m_now+45.f;
+        m_combat.StopFire();
+        WB_LOG(1,"[WarsBots] HQ TANK built actor=%u vehicle=%u",id,t.vehicle);
+        return true;
+    }
+    IEntity* tank=v->GetEntity();
+    if (!tank || strcmp(tank->GetClass()->GetName(),"US_tank")) return end("wrong_vehicle");
+    const Vec3 pos=tank->GetWorldPos();
+    if (!t.boarded)
+    {
+        if (v->GetOwnerId()!=id || seat->GetPassenger() || actor.GetLinkedVehicle()) return end("lock_lost");
+        if ((pos-feet).GetLength()>4.5f)
+        {
+            auto* entry=v->GetHelper("driverEnterPos");
+            const Vec3 goal=entry ? entry->GetWorldTM().GetTranslation() : pos;
+            Change(State::SEARCHING_ENEMY);
+            WBI_MOVETO(Steer(feet,goal,t.vehicle),pos);
+            TravelGait((goal-feet).GetLength());
+            ExecuteIntent(actor,dt);
+            return true;
+        }
+        if (!DriverAllowed(*rules,*tank,id) || seat->IsLocked() || !seat->Enter(id,false)) return end("enter_refused");
+        t.boarded=true; t.until=m_now+190.f;
+        return true;
+    }
+    const EntityId gun=v->GetCurrentWeaponId(id,false);
+    IItem* item=fw->GetIItemSystem()->GetItem(gun);
+    IWeapon* weapon=item ? item->GetIWeapon() : nullptr;
+    if (!weapon || !item->GetEntity() || (t.gun && gun!=t.gun) || item->GetOwnerId()!=id || weapon->GetHostId()!=t.vehicle ||
+        strcmp(item->GetEntity()->GetClass()->GetName(),"TACCannon")) return end("gun_lost");
+    auto* fire=weapon->GetFireMode(weapon->GetCurrentFireMode());
+    auto* ammo=fire ? fire->GetAmmoType() : nullptr;
+    auto* params=ammo ? g_pGame->GetWeaponSystem()->GetAmmoParams(ammo) : nullptr;
+    auto* cannon=v->GetHelper("cannonOut");
+    if (!cannon || !params || !params->pParticleParams || !params->pExplosion ||
+        _stricmp(ammo->GetName(),"tacprojectile")) return end("ammo_params");
+    if (!t.gun)
+    {
+        t.gun=gun;
+        Script::CallMethod(table,"WarsBotsTankShot",ScriptHandle(id),team,ScriptHandle());
+        WB_LOG(1,"[WarsBots] HQ TANK board actor=%u vehicle=%u gun=%u ammo=%d",id,t.vehicle,gun,v->GetAmmoCount(ammo));
+        IEntityItPtr it=gEnv->pEntitySystem->GetEntityIterator();
+        while (IEntity* e=it->Next())
+            if (!strncmp(e->GetClass()->GetName(),"AutoTurret",10) && rules->GetTeam(e->GetId())>0 && rules->GetTeam(e->GetId())!=team)
+                t.turrets.push_back(e->GetId());
+    }
+    const HqTank::Ballistics shell{params->speed,-params->pParticleParams->gravity.z,params->lifetime};
+    const float blast=params->pExplosion->maxRadius;
+    AABB box;
+    hq->GetWorldBounds(box);
+    if (box.min.x>=box.max.x) return end("hq_bounds");
+    const Vec3 center=box.GetCenter();
+    const float speed=v->GetStatus().vel.GetLength();
+    auto* mesh=CurrentNavMesh();
+    if (!mesh || !mesh->Ready()) return end("mesh_lost");
+    const float sea=gEnv->p3DEngine->GetWaterLevel();
+    const RidePoint here={pos.x,pos.y,pos.z};
+    const Vec3 up(0,0,1);
+    auto solution=[&](const Vec3& origin,Vec3& target,float& rise,float radius) {
+        for (float height : {0.15f,0.32f,0.f})
+        {
+            target=center+up*((box.max.z-box.min.z)*height);
+            const Vec3 d=target-origin;
+            const float range=d.GetLength2D();
+            if (range<=blast+12.f || !shell.Aim(range,d.z,rise)) continue;
+            const float pitch=(d.z+rise)/range;
+            if (pitch>=-0.087f && pitch<=0.7f && TankLane(*v,*hq,origin,target,rise,radius)) return true;
+        }
+        return false;
+    };
+    auto& search=t.search;
+    auto& route=search.route;
+    if (!t.driving)
+    {
+        DriveTo(*v,here,0.f);
+        if (!search.Step(*mesh,here,sea,[&](const RidePoint& p) {
+            Vec3 target;
+            float rise=0;
+            const Vec3 from=World(p)+up*2.12f;
+            if (!solution(from,target,rise,0.f)) return 3;
+            // Avoid a slit that vanishes with normal braking error.
+            const Vec3 side=(target-from).Cross(up).GetNormalizedSafe(FORWARD_DIRECTION)*1.5f;
+            if (!ClearTankRay(from+side,target,*v,hq) || !ClearTankRay(from-side,target,*v,hq)) return 3;
+            return TurretRisk(*v,from,t.turrets);
+        })) return true;
+        if (route.empty()) return end("no_position");
+        t.driving=true; t.progress=m_now; t.gap=1e6f;
+        WB_LOG(1,"[WarsBots] HQ TANK drive actor=%u vehicle=%u waypoints=%d risk=%d goal=(%.1f,%.1f,%.1f)",
+               id,t.vehicle,int(route.size()),search.risk,route.front()[0],route.front()[1],route.front()[2]);
+    }
+    if (!t.aiming)
+    {
+        // Skip a bend only after proving the whole shortcut is tank-wide.
+        while (route.size()>1 && RideDistance(here,route.back())<3.f)
+        { route.pop_back(); t.gap=1e6f; }
+        while (route.size()>1 && RideDistance(here,route[route.size()-2])<14.f &&
+               HqTank::Strip(*mesh,here,route[route.size()-2],sea,search.half))
+        { route.pop_back(); t.gap=1e6f; }
+        const float gap=RideDistance(here,route.back());
+        if (gap<t.gap-0.6f) { t.gap=gap; t.progress=m_now; }
+        if (route.size()>1 || gap>2.f)
+        {
+            if (m_now-t.progress>6.f)
+            {
+                if (++t.retries>3) return end("stalled");
+                t.progress=m_now; t.reverse=m_now+1.6f;
+            }
+            const Vec3 forward=tank->GetWorldRotation().GetColumn1();
+            const bool backing=m_now<t.reverse;
+            const Vec3 heading=backing ? -forward : (World(route.back())-pos).GetNormalizedSafe(forward);
+            const Vec3 side=heading.Cross(up);
+            const float desired=backing ? -2.f : gap<7.f || forward.Dot(heading)<0.75f ? 3.f : 7.f;
+            bool clear=true;
+            for (float offset : {-2.f,0.f,2.f})
+            {
+                const Vec3 start=pos+up+side*offset;
+                if (!ClearTankRay(start,start+heading*(5.f+speed),*v,nullptr,actor.GetEntity())) clear=false;
+            }
+            const Vec3 back=pos-forward*5.f;
+            const RidePoint goal=backing ? RidePoint{back.x,back.y,back.z} : route.back();
+            DriveTo(*v,goal,clear ? desired : 0.f);
+            return true;
+        }
+        DriveTo(*v,here,0.f);
+        if (speed>=0.25f) return true;
+        WB_LOG(1,"[WarsBots] HQ TANK position actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) speed=%.2f",id,t.vehicle,pos.x,pos.y,pos.z,speed);
+        t.aiming=true; t.until=m_now+60.f; t.check=m_now;
+    }
+    DriveTo(*v,here,0.f);
+    // Stay registered until the last shell lands, so its hit is still attributed.
+    if (t.shots>=3 || (t.shots && v->GetAmmoCount(ammo)<=0))
+    {
+        if (m_now-t.lastShot>params->lifetime) return end("shells_spent");
+        return true;
+    }
+    const Vec3 muzzle=fire->GetFiringPos(center);
+    if (!muzzle.IsValid() || (muzzle-pos).GetLength()>12.f) return end("bad_muzzle");
+    Vec3 target;
+    float rise=0;
+    // The barrel can still face a wall on arrival. Turn from the pivot first,
+    // but allow release only on the real muzzle path below.
+    if (!solution(muzzle,target,rise,0.f) && !solution(pos+up*2.12f,target,rise,0.f))
+    {
+        if (t.shots || ++t.retries>3) return end("lane_blocked");
+        search={}; t.aiming=t.driving=false; t.until=m_now+120.f;
+        return true;
+    }
+    const Vec3 aim=target+up*rise;
+    const Vec3 dir=(aim-muzzle).GetNormalizedSafe(FORWARD_DIRECTION);
+    const Vec3 barrel=cannon->GetWorldTM().GetColumn1().GetNormalizedSafe(FORWARD_DIRECTION);
+    WBI(aim,aim);
+    m_locomotion.Look(actor,aim);
+    AimTank(*v,id,aim,dir,barrel);
+    const Vec3 shot=fire->GetFiringDir(aim,muzzle);
+    const float distance=(aim-muzzle).GetLength();
+    const float error=(shot-dir).GetLength()*distance;
+    const float barrelError=(barrel-dir).GetLength()*distance;
+    if (t.check<=m_now)
+    {
+        WB_LOG(1,"[WarsBots] HQ TANK aim actor=%u hq=%u range=%.1f rise=%.2f barrelError=%.2f shotError=%.2f",
+               id,t.hq,distance,rise,barrelError,error);
+        t.check=t.until;
+    }
+    if (v->GetAmmoCount(ammo)<=0) return end("empty");
+    if (!shot.IsValid() || !weapon->CanFire()) return true;
+    if (!HqTank::Ready(speed,barrelError,error,fire->CanFire(true),
+        !FriendlyBlast(*rules,team,target,blast) && TankLane(*v,*hq,muzzle,muzzle+shot*distance-up*rise,
+            rise,params->pParticleParams->size*0.5f))) return true;
+    const EntityId before=fire->GetProjectileId();
+    const int rounds=v->GetAmmoCount(ammo);
+    weapon->StartFire();
+    weapon->StopFire();
+    const EntityId projectile=fire->GetProjectileId();
+    auto* round=g_pGame->GetWeaponSystem()->GetProjectile(projectile);
+    if (!projectile || before==projectile || !round || round->GetOwnerId()!=id || round->GetHostId()!=t.vehicle)
+        return end("fire_refused");
+    Script::CallMethod(table,"WarsBotsTankShot",ScriptHandle(id),team,ScriptHandle(projectile));
+    ++t.shots; t.lastShot=m_now; t.until=m_now+params->lifetime+10.f; t.check=m_now;
+    WB_LOG(1,"[WarsBots] HQ TANK fire actor=%u vehicle=%u hq=%u shot=%d projectile=%u ammo_before=%d ammo_after=%d",
+           id,t.vehicle,t.hq,t.shots,projectile,rounds,v->GetAmmoCount(ammo));
+    return true;
+}
+}

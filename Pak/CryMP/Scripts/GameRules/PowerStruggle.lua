@@ -302,6 +302,7 @@ end
 
 ----------------------------------------------------------------------------------------------------
 function PowerStruggle:Reset(forcePregame)
+	if self.wbTanks then self:WarsBotsTankReset(); end
 	self.inBuyZone={};
 	self.inServiceZone={};
 	self.unclaimedVehicle={};
@@ -489,6 +490,8 @@ end
 
 ----------------------------------------------------------------------------------------------------
 function PowerStruggle:OnPurchaseCancelled(playerId, teamId, itemName)
+	local task=self.wbTanks and self.wbTanks[teamId];
+	if task and task.actor==playerId and itemName=="ustactank" then task.cancelled=true; end
 	local price,energy=self:GetPrice(itemName);
 	if (price>0) then
 		self:AwardPPCount(playerId, price);

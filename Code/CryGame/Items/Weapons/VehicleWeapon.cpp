@@ -21,6 +21,22 @@ History:
 #include "CryGame/HUD/HUDRadar.h"
 #include "CryGame/HUD/HUDVehicleInterface.h"
 #include "CryGame/GameCVars.h"
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+#include "CryGame/Game.h"
+#include "CryGame/Bots/BotManager.h"
+#endif
+
+// Native AI never spends vehicle ammo. A match bot pays for its rounds like a player.
+static bool HasFreeVehicleAmmo(IActor* pOwner)
+{
+	if (!pOwner || pOwner->IsPlayer())
+		return false;
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	if (gEnv->bServer && pOwner->GetChannelId() == 0 && g_pGame->GetBotManager().Owns(pOwner->GetEntityId()))
+		return false;
+#endif
+	return true;
+}
 
 //------------------------------------------------------------------------
 CVehicleWeapon::CVehicleWeapon()
@@ -209,7 +225,7 @@ void CVehicleWeapon::SetAmmoCount(IEntityClass* pAmmoType, int count)
 {
 	IActor* pOwner = GetOwnerActor();
 
-	if (pOwner && !pOwner->IsPlayer() && count < m_ammo[pAmmoType])
+	if (HasFreeVehicleAmmo(pOwner) && count < m_ammo[pAmmoType])
 		return;
 
 	CWeapon::SetAmmoCount(pAmmoType, count);
@@ -220,7 +236,7 @@ void CVehicleWeapon::SetInventoryAmmoCount(IEntityClass* pAmmoType, int count)
 {
 	IActor* pOwner = GetOwnerActor();
 
-	if (pOwner && !pOwner->IsPlayer() && m_pVehicle)
+	if (HasFreeVehicleAmmo(pOwner) && m_pVehicle)
 	{
 		if (count < m_pVehicle->GetAmmoCount(pAmmoType))
 			return;
