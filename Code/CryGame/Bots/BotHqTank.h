@@ -118,9 +118,10 @@ inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,
 
 // Points around a tank from near to far, 16 directions, 6 to 30 m.
 constexpr int kAround=16*13;
+constexpr float kNear=6.f;
 inline RidePoint Around(RidePoint p,int k)
 {
-    const float a=(k%16)*0.392699f, d=6.f+2.f*(k/16);
+    const float a=(k%16)*0.392699f, d=kNear+2.f*(k/16);
     p[0]+=std::cos(a)*d; p[1]+=std::sin(a)*d;
     return p;
 }

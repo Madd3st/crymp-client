@@ -422,9 +422,10 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
                            id,t.vehicle,feet.x,feet.y,feet.z,int(open),int(t.leading),t.via[0],t.via[1],t.via[2],spots,roll);
             }
             if (t.leading && RideDistance(from,t.via)<1.5f) { t.leading=false; t.direct=true; }
-            const Vec3 leg=t.leading ? World(t.via) : goal;
+            // The proven line ends at the tank, not at its door. Turning to the door early leads off the pad.
+            const Vec3 leg=t.leading ? World(t.via) : t.direct && RideDistance(from,park)>HqTank::kNear ? pos : goal;
             Change(State::SEARCHING_ENEMY);
-            WBI_MOVETO(t.direct ? goal : Steer(feet,leg,t.vehicle),leg);
+            WBI_MOVETO(t.direct ? leg : Steer(feet,leg,t.vehicle),leg);
             TravelGait((leg-feet).GetLength());
             ExecuteIntent(actor,dt);
             return true;
