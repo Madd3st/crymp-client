@@ -63,6 +63,10 @@ public:
 	// SPEC-005 commander (BotPSCapture.cpp): read-only walk over the bot instances.
 	template<class F> void ForEachBot(F f) const { for (const auto& e : m_bots) if (e.second) f(*e.second); }
 	int MaxBots() const;
+	const HqTank::Plan* TankPlan(int team) const
+	{
+		return m_config.EarnTacTank() && team>=1 && team<=2 ? &m_tankPlans[team] : nullptr;
+	}
 
 	// Spawn point selection shared by initial spawn and revive: safe from other Player
 	// bodies and level geometry; `avoid` is used only when nothing else passes.
@@ -182,6 +186,8 @@ private:
 	float m_frames[kFrameSamples] = {}; int m_frameCount = 0, m_frameNext = 0;
 	float m_nextFrameLog = 0, m_aiSeconds = 0; int m_aiFrames = 0;
 	float m_clock = 0;
+	float m_nextTankPlan = 0;
+	HqTank::Plan m_tankPlans[3];
 	float m_gameFrames[kFrameSamples] = {};
 	BotNav m_nav;
     BotMoveTrace m_moveTrace;

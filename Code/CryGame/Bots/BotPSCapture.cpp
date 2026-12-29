@@ -623,6 +623,10 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		}
 		// the team's bots: AI running, alive or waiting for the respawn; respawn and roster events
 		std::vector<TeamBot> bots; std::set<unsigned> roster; std::map<unsigned, Vec3> where;
+		const auto* tank = g_pGame->GetBotManager().TankPlan(team);
+		// A fixed factory has no capture area. Only its own team can defend it.
+		if (tank && tank->fallback && tank->cover[0])
+			targets.push_back({int(tank->factory),PsKind::Prototype,team,true});
 		g_pGame->GetBotManager().ForEachBot([&](const BotInstance& inst)
 		{
 			CActor* a = inst.GetActor();
@@ -637,6 +641,9 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 			// bot keeps its slot in the plan, so only that bot is replanned (on its respawn)
 			roster.insert(id);
 			TeamBot b; b.id = id; b.skill = int(inst.Profile().skill); b.respawned = respawned; b.alive = isAlive;
+			b.tankGuard = tank ? tank->Guard(id) : 0;
+			const auto* prev = TeamOrdersDetail::FindPrev(tr.orders, id);
+			if (b.tankGuard && (!prev || !prev->hold || prev->target != b.tankGuard)) tr.nextPlan = 0;
 			b.riding = isAlive && !respawned && BotConfig::Get().psVehicles == 1 && a->GetLinkedVehicle() != nullptr;
 			if (isAlive && a->GetEntity()) where[id] = a->GetEntity()->GetWorldPos();
 			bots.push_back(b);

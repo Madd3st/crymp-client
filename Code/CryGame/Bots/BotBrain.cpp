@@ -236,7 +236,13 @@ void BotBrain::Update(BotInstance& bot, float dt)
     if (actor.GetHealth()<=0 && (m_ladder.Active() || m_ladderNativeLocked)) CancelLadder(actor,"death",false);
     // SPEC-006a p. 4 (Codex #41): death or a ResetLife without the actor clears the swim-out and its native bit here
     if ((m_subSwim && actor.GetHealth()<=0) || m_subSwimClear) CancelSubSwim(actor,"death",actor.GetEntity()->GetWorldPos());
-    if (m_tank.actor && actor.GetHealth()<=0) EndHqTank(&actor,"driver_dead");
+    if (m_tank.actor && actor.GetHealth()<=0)
+    {
+        // Keep polling a paid job and the factory lock during the revive wave.
+        // ResetLife clears the walking path, so also recalculate the pad approach.
+        m_tank.routed=m_tank.leading=m_tank.direct=false;
+        UpdateHqTank(actor,dt);
+    }
     if(UpdateDead(bot,actor,dt))return;
 	if (BotConfig::Get().botTurnCap==1) UpdateTurnCap(actor,dt); // C-044: per-frame capped view toward the decided look point
 	m_tick += dt;
@@ -260,7 +266,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
         if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
     }
     if (m_ride.vehicle && DriveRide(actor)) return;
-    if ((m_tank.actor || BotConfig::Get().qaHqTank==1) && UpdateHqTank(actor,decisionTime)) return;
+    if ((m_tank.actor || BotConfig::Get().qaHqTank==1 || BotConfig::Get().EarnTacTank()) && UpdateHqTank(actor,decisionTime)) return;
     if (BotConfig::Get().qaMotion && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;
     if (BotConfig::Get().qaDrive96 && DriveRange(actor,decisionTime)) return;
     if(UpdateTest(actor,decisionTime))return;
@@ -274,6 +280,13 @@ void BotBrain::Update(BotInstance& bot, float dt)
     if(UpdateWeaponSeek(actor,decisionTime,socomQA))return;
 	const bool contested = m_psTarget && BotConfig::Get().psHold==1 && PSBothTeamsInside(m_psTarget);
 	IActor* enemy = m_combat.FindEnemy(actor, m_now, m_verbose, contested);
+	if (!enemy && BotConfig::Get().EarnTacTank())
+	{
+		auto* rules=g_pGame->GetGameRules();
+		const auto* plan=rules ? g_pGame->GetBotManager().TankPlan(rules->GetTeam(m_actorId)) : nullptr;
+		if (plan && plan->Guard(m_actorId) &&
+			(UpdatePSDoors(bot,actor,decisionTime) || UpdatePSCapture(bot,actor,decisionTime))) return;
+	}
 	// DS-044 #1 (wb_bot_first_primary): a spawn pistol is not a plan. Go to a rifle before roam/fight unless an enemy
 	// is within 10 m; the candidate is scored by navmesh walk length, not straight distance (UpdateUpgrade pathCost).
 	{

@@ -56,9 +56,22 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	};
 
 	// 1. Defenders. A living one stays; otherwise somebody of the pair that took the point, then the nearest bot.
-	std::vector<TeamBot> pool = bots;
+	std::vector<TeamBot> pool;
+	int building = 0;
+	for (const TeamBot& b : bots)
+	{
+		const TeamTarget* post = nullptr;
+		if (b.alive && b.tankGuard)
+			for (const auto& t : owned) if (t.id == b.tankGuard) post = &t;
+		if (!post) { pool.push_back(b); continue; }
+		building = post->id;
+		const auto* p = FindPrev(prev, b.id);
+		if (p && p->hold && p->target == building && !b.respawned) out.push_back(*p);
+		else put(b, post, true, 0, "tank");
+	}
 	for (const TeamTarget* g : guard)
 	{
+		if (g->id == building) continue;
 		auto rank = [&](const TeamBot& b)
 		{
 			const TeamOrder* p = FindPrev(prev, b.id);

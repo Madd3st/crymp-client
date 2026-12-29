@@ -6,6 +6,56 @@
 
 namespace WarsBots::HqTank
 {
+struct Candidate
+{
+    unsigned id;
+    int pp;
+    float distance;
+    bool available;
+};
+
+struct Plan
+{
+    unsigned factory=0, hq=0, buyer=0, saver=0;
+    RidePoint goal={};
+    bool fallback=false;
+    int price=0;
+    unsigned cover[2]={};
+    float nextWait=0;
+
+    int Spendable(unsigned id,int pp) const
+    {
+        return id==saver || id==buyer ? std::max(0,pp-price) : pp;
+    }
+
+    int Guard(unsigned id) const
+    {
+        return id && (cover[0]==id || cover[1]==id) ? int(factory) : 0;
+    }
+
+    // Keep an eligible buyer on the way. A dead saver still needs protection
+    // from revive purchases. A paid job needs defenders, never a second buyer.
+    void Select(std::vector<Candidate>& bots,unsigned previous,unsigned building)
+    {
+        std::sort(bots.begin(),bots.end(),[](const Candidate& a,const Candidate& b) {
+            return a.distance==b.distance ? a.id<b.id : a.distance<b.distance;
+        });
+        int richest=-1, guards=0;
+        for (const auto& bot:bots)
+        {
+            if (building)
+            {
+                if (bot.id!=building && bot.available && guards<2)
+                    cover[guards++]=bot.id;
+                continue;
+            }
+            if (bot.pp>richest) { richest=bot.pp; saver=bot.id; }
+            if (bot.available && bot.pp>=price && (!buyer || bot.id==previous)) buyer=bot.id;
+        }
+        if (buyer) saver=0;
+    }
+};
+
 struct Ballistics
 {
     float speed, gravity, lifetime;
@@ -22,12 +72,12 @@ struct Ballistics
     }
 };
 
-inline const char* Abort(int flag,bool local,bool playing,bool alive,bool sameTeam,
+inline const char* Abort(bool enabled,bool owned,bool playing,bool canContinue,bool sameTeam,
                          bool tankPresent,bool driver)
 {
-    if (flag!=1 || !local) return "disabled";
+    if (!enabled || !owned) return "disabled";
     if (!playing) return "match_end";
-    if (!alive) return "driver_dead";
+    if (!canContinue) return "driver_dead";
     if (!sameTeam) return "owner_changed";
     if (!tankPresent) return "tank_lost";
     if (!driver) return "driver_lost";

@@ -34,6 +34,7 @@
 | Значение | Переменные |
 | --- | --- |
 | 0 | `wb_demo_record`, `wb_move_trace`, `wb_fire_diagnostics`, `wb_physics_diagnostics`, `wb_probe_runner`, `wb_qa_socom_only`, `wb_qa_drive96`, `wb_qa_motion`, `wb_qa_hq_tank` |
+| `wb_bot_ps_tactank` | Команда сама копит на TAC-танк, покупает его по правилам и атакует штаб. Без выдачи ресурсов. С `wb_qa_hq_tank 1` побеждает проба. Не принят, матчей ещё не было. |
 | 1 | `wb_log` |
 | 4 | `wb_move_trace_hz`, `wb_move_trace_server_hz` |
 | 20 | `wb_demo_hz` |
