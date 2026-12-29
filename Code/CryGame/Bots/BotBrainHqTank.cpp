@@ -226,17 +226,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         ss->PushFuncParam(table); ss->PushFuncParam(ScriptHandle(id)); ss->PushFuncParam(team);
         ScriptHandle handle;
         if (!ss->EndCall(handle)) return end("cancelled");
-        if (!handle.n)
-        {
-            if (m_combat.FindEnemy(actor,m_now,m_verbose,false) && m_combat.Visible())
-            {
-                WBI(aim,m_combat.LastPosition()+Vec3(0,0,1.f));
-                m_intent.combat=BotCombatIntent::Fire;
-            }
-            ExecuteIntent(actor,dt);
-            return true;
-        }
-        t.vehicle=EntityId(handle.n); t.until=m_now+45.f;
+        if (!handle.n) return false; // hold the prototype and fight as usual during the build
+        t.vehicle=EntityId(handle.n); t.until=m_now+90.f;
         m_combat.StopFire();
         WB_LOG(1,"[WarsBots] HQ TANK built actor=%u vehicle=%u",id,t.vehicle);
         return true;
@@ -251,9 +242,28 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         {
             auto* entry=v->GetHelper("driverEnterPos");
             const Vec3 goal=entry ? entry->GetWorldTM().GetTranslation() : pos;
+            const RidePoint from={feet.x,feet.y,feet.z}, door={goal.x,goal.y,goal.z}, park={pos.x,pos.y,pos.z};
+            auto* mesh=CurrentNavMesh();
+            if (!t.routed)
+            {
+                // The factory pad can be an island for a walker too. Go round to a point
+                // that has a proven straight line to the tank.
+                t.routed=true;
+                if (mesh && mesh->Ready() && !mesh->Reachable(from.data(),door.data()))
+                    for (int k=0;k<HqTank::kAround && !t.leading;++k)
+                    {
+                        const RidePoint s=HqTank::Around(park,k);
+                        t.leading=mesh->Project(s.data(),t.via.data(),0.35f,2.f,3.f) &&
+                            mesh->Reachable(from.data(),t.via.data()) && TankCanRoll(*v,*actor.GetEntity(),pos,World(t.via));
+                    }
+                WB_LOG(1,"[WarsBots] HQ TANK approach actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) detour=%d via=(%.1f,%.1f,%.1f)",
+                       id,t.vehicle,feet.x,feet.y,feet.z,int(t.leading),t.via[0],t.via[1],t.via[2]);
+            }
+            if (t.leading && RideDistance(from,t.via)<1.5f) { t.leading=false; t.direct=true; }
+            const Vec3 leg=t.leading ? World(t.via) : goal;
             Change(State::SEARCHING_ENEMY);
-            WBI_MOVETO(Steer(feet,goal,t.vehicle),pos);
-            TravelGait((goal-feet).GetLength());
+            WBI_MOVETO(t.direct ? goal : Steer(feet,leg,t.vehicle),leg);
+            TravelGait((leg-feet).GetLength());
             ExecuteIntent(actor,dt);
             return true;
         }
@@ -329,8 +339,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
             return end("no_position");
         }
         t.driving=true; t.progress=m_now; t.gap=1e6f;
-        WB_LOG(1,"[WarsBots] HQ TANK drive actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) starts=%d waypoints=%d risk=%d goal=(%.1f,%.1f,%.1f)",
-               id,t.vehicle,pos.x,pos.y,pos.z,search.start,int(route.size()),search.risk,route.front()[0],route.front()[1],route.front()[2]);
+        WB_LOG(1,"[WarsBots] HQ TANK drive actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) starts=%d slope=%.2f waypoints=%d risk=%d goal=(%.1f,%.1f,%.1f)",
+               id,t.vehicle,pos.x,pos.y,pos.z,search.start,search.slope,int(route.size()),search.risk,route.front()[0],route.front()[1],route.front()[2]);
     }
     if (!t.aiming)
     {
@@ -338,7 +348,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
         while (route.size()>1 && RideDistance(here,route.back())<3.f)
         { route.pop_back(); t.gap=1e6f; }
         while (route.size()>1 && RideDistance(here,route[route.size()-2])<14.f &&
-               HqTank::Strip(*mesh,here,route[route.size()-2],sea,search.half))
+               HqTank::Strip(*mesh,here,route[route.size()-2],sea,search.half,search.slope))
         { route.pop_back(); t.gap=1e6f; }
         const float gap=RideDistance(here,route.back());
         if (gap<t.gap-0.6f) { t.gap=gap; t.progress=m_now; }
@@ -349,7 +359,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
                 WB_LOG(1,"[WarsBots] HQ TANK stall actor=%u vehicle=%u pos=(%.1f,%.1f,%.1f) next=(%.1f,%.1f,%.1f) left=%d retry=%d path=%d type=%d",
                        id,t.vehicle,pos.x,pos.y,pos.z,route.back()[0],route.back()[1],route.back()[2],int(route.size()),t.retries+1,t.path,t.blocker);
                 if (++t.retries>3) return end("stalled");
-                t.progress=m_now; t.reverse=m_now+1.6f;
+                t.progress=m_now; t.reverse=m_now+1.6f; t.gap=1e6f;
             }
             const Vec3 forward=tank->GetWorldRotation().GetColumn1();
             const bool backing=m_now<t.reverse;

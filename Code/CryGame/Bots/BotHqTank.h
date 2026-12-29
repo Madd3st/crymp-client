@@ -42,10 +42,10 @@ inline bool Ready(float speed,float barrelError,float shotError,bool canFire,boo
 
 // Search only the connected dry footprint. A pedestrian path can use a ladder
 // or a doorway. Both tracks must instead stay on continuous ground.
-inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,float sea,float half)
+inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,float sea,float half,float slope=0.24f)
 {
     const float d=RideDistance(a,b);
-    if (d<0.1f || std::fabs(a[2]-b[2])>0.42f*d || !mesh.RayClear(a.data(),b.data())) return false;
+    if (d<0.1f || std::fabs(a[2]-b[2])>slope*d || !mesh.RayClear(a.data(),b.data())) return false;
     for (float side : {-half,half})
     {
         const float x=(a[1]-b[1])*side/d, y=(b[0]-a[0])*side/d;
@@ -60,6 +60,15 @@ inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,
     return true;
 }
 
+// Points around a tank from near to far, 16 directions, 6 to 30 m.
+constexpr int kAround=16*13;
+inline RidePoint Around(RidePoint p,int k)
+{
+    const float a=(k%16)*0.392699f, d=6.f+2.f*(k/16);
+    p[0]+=std::cos(a)*d; p[1]+=std::sin(a)*d;
+    return p;
+}
+
 struct NoExit { bool operator()(const RidePoint&) const { return false; } };
 
 struct Search
@@ -68,7 +77,8 @@ struct Search
     std::vector<Cell> cells;
     std::unordered_set<int> seen;
     int head=0, best=-1, risk=3, start=0;
-    float half=2.f;
+    // A tank slides back on a 20 degree climb. Take steep ground only when no gentle route exists.
+    float half=2.f, slope=0.24f;
     std::vector<RidePoint> route;
 
     // A new tank stands on a factory pad. The pedestrian mesh ends at its ledge,
@@ -79,15 +89,12 @@ struct Search
     {
         cells.clear(); seen.clear();
         head=0;
-        while (start<=16*13)
+        while (start<=kAround || slope<0.4f)
         {
+            if (start>kAround) { start=0; slope=0.42f; }
             const int k=start++-1;
-            RidePoint s=origin,p;
-            if (k>=0)
-            {
-                const float a=(k%16)*0.392699f, d=6.f+2.f*(k/16);
-                s[0]+=std::cos(a)*d; s[1]+=std::sin(a)*d;
-            }
+            const RidePoint s=k<0 ? origin : Around(origin,k);
+            RidePoint p;
             if (!mesh.Project(s.data(),p.data(),k<0?1.f:0.35f,2.f,3.f) || p[2]<=sea+0.25f || (k>=0 && !exit(p))) continue;
             cells.push_back({p,0,0,-1});
             seen.insert(0);
@@ -122,7 +129,7 @@ struct Search
                 if (seen.count(key)) continue;
                 RidePoint s={cells.front().p[0]+x*4.f,cells.front().p[1]+y*4.f,c.p[2]},p;
                 if (!mesh.Project(s.data(),p.data(),0.35f,2.4f,2.4f) || p[2]<=sea+0.25f ||
-                    RideDistance(s,p)>0.4f || !Strip(mesh,c.p,p,sea,half)) continue;
+                    RideDistance(s,p)>0.4f || !Strip(mesh,c.p,p,sea,half,slope)) continue;
                 seen.insert(key);
                 cells.push_back({p,x,y,head});
             }

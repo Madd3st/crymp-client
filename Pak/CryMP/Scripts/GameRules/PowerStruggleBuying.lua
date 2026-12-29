@@ -524,9 +524,9 @@ function PowerStruggle:WarsBotsTankBuy(id,factoryId,hqId)
 		or not factory or not self:ItemExists(id,name) or not self:IsVehicle(name)
 		or not self.inBuyZone[id] or not self.inBuyZone[id][factoryId] then return 0; end
 	self.wbTanks=self.wbTanks or {};
-	-- A crew can die before it leaves the factory. Diagnostics allow three tanks per team.
+	-- A crew can die before it leaves the factory. Diagnostics allow six tanks per team.
 	local last=self.wbTanks[team];
-	if last and (last.actor or last.attempt>=3) then return 0; end
+	if last and (last.actor or last.attempt>=6) then return 0; end
 	for _,other in pairs(self.wbTanks) do
 		if other.actor and not other.claimed then return 0; end
 	end

@@ -105,6 +105,10 @@ void dispatch(){
     int actor=0,decisionTime=0;
     @GATE@
 }
+bool blockedSlope(){ // 0.35 is refused by the gentle pass and allowed by the fallback
+    NavMeshCore mesh;
+    return !HqTank::Strip(mesh,{0,0,10},{4,0,11.4f},0,2) && HqTank::Strip(mesh,{0,0,10},{4,0,11.4f},0,2,0.42f);
+}
 int main(){
     dispatch(); assert(calls==0);
     BotConfig::Get().qaHqTank=1;
@@ -130,6 +134,7 @@ int main(){
     auto roll=[](const RidePoint& p){return p[0]>=6 && fabs(p[1])<0.1f;};
     while (!pad.Step(mesh,{0,0,10},0,grade,roll)) {}
     assert(!pad.route.empty() && pad.route.front()[0]>=32 && pad.route.back()[0]<=12 && pad.route.back()[0]>=6);
+    assert(pad.slope<0.3f && blockedSlope());
     ledge=false;
     narrow=true;
     Search blocked;

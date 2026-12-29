@@ -107,6 +107,8 @@ private:
         int team=0, shots=0, retries=0, path=0, blocker=0;
         float check=0, until=0, progress=0, gap=0, reverse=0, lastShot=0;
         bool boarded=false, driving=false, aiming=false;
+        bool routed=false, leading=false, direct=false;
+        RidePoint via={};
         HqTank::Search search;
         std::vector<EntityId> turrets;
     } m_tank;
