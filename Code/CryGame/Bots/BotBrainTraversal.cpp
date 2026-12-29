@@ -538,78 +538,6 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 }
 
 // ---------------------------------------------------------------------------------------------- C-036 links
-// After normal suit arbitration. Reserve the next switch for the first off-mesh edge
-// only. Never set the urgent bit or restart the two-second cooldown with a short Speed burst.
-void BotBrain::PrepareLinkSuit()
-{
-	const auto& bb=m_blackboard;
-	const auto& cfg=BotConfig::Get();
-	constexpr float maxPreparation=2.25f; // one suit cooldown plus two decision ticks
-	const auto previous=m_linkPrepRef;
-	const bool wasPreparing=previous && m_linkPrepLast-m_linkPrepSince<=maxPreparation;
-	m_linkPrepRef=0;
-	if (m_link.Active()) return; // the executor has taken over the suit
-	const bool safe=cfg.linkReady==1 && cfg.jumpLinks==1 && m_meshPathActive && m_intent.meshPath &&
-		m_intent.move && m_intent.combat==BotCombatIntent::None && !m_intent.strafe &&
-		m_intent.jump==BotJump::None && !m_intent.unstickStrength && !m_intent.queueAlign &&
-		!m_trapResort.Active() && m_trap.Level()==0 && m_unstickSteps.Step()==UnstickStep::None &&
-		m_now>=m_escapeUntil && m_now>=m_withdrawUntil && m_now>=m_testModeUntil &&
-		bb.canMove && bb.suitActive && !bb.waterMovement && bb.energy>=LinkParams{}.strengthEnergy &&
-		!bb.visible && !m_combat.Visible() && !m_combat.DamageMemory(m_now) && m_now>=bb.damagedUntil &&
-		m_intent.suitMode!=NANOMODE_CLOAK && (bb.grounded || (wasPreparing && bb.velocity.z> -3.f));
-	if (safe && m_pathIndex<m_path.size() && (m_intent.destination-m_path[m_pathIndex]).GetLengthSquared()<.25f)
-	{
-		for (const auto& link : m_pathLinks)
-		{
-			if (size_t(link.corner)<m_pathIndex) continue;
-			if (link.kind!=NavLinkStrength || !link.ref || size_t(link.corner)>=m_path.size() ||
-				link.b[2]-link.a[2]>LinkParams{}.maxStrengthRise) break;
-			Vec3 from=bb.position;
-			float distance=0.f;
-			for (size_t i=m_pathIndex; i<=size_t(link.corner); ++i)
-			{
-				distance+=(m_path[i]-from).GetLength();
-				from=m_path[i];
-				if (distance>20.f) break;
-			}
-			const float speed=bb.velocity.GetLength2D();
-			if (speed<1.f || distance>20.f) break;
-			const float eta=distance/speed;
-			const float cooldown=max(0.f,bb.nextSuitChange-m_now);
-			if (previous && previous!=link.ref) break;
-			// After the deadline, leave the regular policy in control until
-			// we leave this approach. A stalled bot cannot refresh the timer.
-			if (previous && !wasPreparing)
-			{
-				m_linkPrepRef=previous;
-				m_linkPrepLast=m_now;
-				return;
-			}
-			// Preserve Armor if starting Speed now would lock out Strength.
-			if (eta<=maxPreparation && bb.mode==NANOMODE_DEFENSE && m_intent.suitMode==NANOMODE_SPEED)
-			{ WBI(suitMode,NANOMODE_DEFENSE); m_speedTravel=false; }
-			if (eta>max(previous?1.3f:.9f,cooldown+.25f)) break;
-			if (!previous)
-			{
-				m_linkPrepSince=m_now;
-				WB_LOG(2,"[WarsBots] #%d LINK ready plan link=%llu eta=%.2f cooldown=%.2f actor=%u.",
-					m_number,link.ref,eta,cooldown,m_actorId);
-			}
-			m_linkPrepRef=link.ref;
-			m_linkPrepLast=m_now;
-			if (m_now-m_linkPrepSince>maxPreparation) break;
-			if (cooldown<=0.f || bb.mode==NANOMODE_STRENGTH)
-			{ WBI(suitMode,NANOMODE_STRENGTH); m_speedTravel=false; }
-			return;
-		}
-	}
-	if (wasPreparing)
-		WB_LOG(2,"[WarsBots] #%d LINK ready cancel link=%llu actor=%u.",m_number,previous,m_actorId);
-	// Defense can always interrupt Strength, including during cooldown.
-	if (wasPreparing && bb.mode==NANOMODE_STRENGTH && m_intent.jump==BotJump::None && !m_intent.unstickStrength)
-	{ WBI(suitMode,NANOMODE_DEFENSE); m_speedTravel=false; }
-}
-
 // Takes over at a link take-off corner of a Detour path and runs BotJumpLink until landing; a failed link is banned.
 void BotBrain::ApplyLinkExecutor(CPlayer& actor)
 {
@@ -637,22 +565,7 @@ void BotBrain::ApplyLinkExecutor(CPlayer& actor)
 	in.armorActive=!m_blackboard.suitActive || m_blackboard.mode==NANOMODE_DEFENSE;
 	in.energy=m_blackboard.energy;
 	in.speed=m_blackboard.velocity.GetLength2D();
-	in.linkReady=BotConfig::Get().linkReady==1 && m_link.Move()==LinkMove::Strength;
-	in.vx=m_blackboard.velocity.x; in.vy=m_blackboard.velocity.y;
-	const LinkPhase before=m_link.Phase();
-	if (in.linkReady && in.grounded && in.strengthActive &&
-		(before==LinkPhase::RunUp || (before==LinkPhase::Approach && !m_link.RunningAlong(in))))
-	{
-		const JVec r=m_link.RunUpPoint();
-		const float from[3]={feet.x,feet.y,feet.z}, goal[3]={r.x,r.y,r.z};
-		float floor[3];
-		in.clearRunUp=fabs_tpl(feet.z-r.z)<.4f && mesh->Project(goal,floor,.2f,.4f,.4f) && fabs_tpl(floor[2]-r.z)<.4f &&
-			mesh->RayClear(from,goal) && mesh->RayClear(goal,m_linkNow.a);
-	}
 	const LinkOutput o=m_link.Update(in);
-	if (in.linkReady && before!=o.phase)
-		WB_LOG(2,"[WarsBots] #%d LINK phase=%d from=%d speed=%.2f aligned=%d backGap=%.2f actor=%u.",
-			m_number,int(o.phase),int(before),in.speed,int(m_link.RunningAlong(in)),BotJumpLink::Dist2D(in.feet,m_link.RunUpPoint()),actor.GetEntityId());
 	if (o.phase==LinkPhase::Done)
 	{
 		WB_LOG(2,"[WarsBots] #%d LINK done kind=%s at=(%.2f,%.2f,%.2f) actor=%u.",m_number,NavLinkName(m_linkNow.kind),feet.x,feet.y,feet.z,actor.GetEntityId());
@@ -686,20 +599,7 @@ void BotBrain::ApplyLinkExecutor(CPlayer& actor)
 	if (!m_link.Active()) return;
 	WBI(move,true);
 	m_intent.destination=Vec3(o.moveTo.x,o.moveTo.y,o.moveTo.z);
-	m_intent.linkProbe=o.linkProbe;
-	// Active links skip SteerCorners. The default 0.8 m stop radius exceeds RunUp's 0.7 m arrival test.
 	WBI(gait,o.slow?BotGait::Walk:BotGait::Run);
-	if (in.linkReady && o.phase==LinkPhase::RunUp)
-	{
-		m_intent.arrive=.2f;
-		// Carry the approach sprint only on a verified straight leg, while
-		// heading toward the staging point. Leave room to reverse at a run.
-		const Vec3 back=m_intent.destination-feet;
-		const float distance=back.GetLength2D();
-		if (in.clearRunUp && in.energy>=LinkParams{}.strengthEnergy && distance>1.8f &&
-			back.x*in.vx+back.y*in.vy > .7f*distance*in.speed && m_intent.combat==BotCombatIntent::None)
-			WBI(gait,BotGait::Sprint);
-	}
 	if (m_link.Phase()==LinkPhase::Act && m_link.Move()!=LinkMove::Drop) WBI(gait,BotGait::Sprint); // c066: Strength links still land short
 	WBI(jump,o.jump==LinkJumpRequest::Strength?BotJump::Strength:(o.jump==LinkJumpRequest::Normal?BotJump::Normal:BotJump::None));
 	m_intent.linkJump=m_intent.jump!=BotJump::None;

@@ -27,7 +27,6 @@ struct BotIntent
 	ENanoMode suitMode = NANOMODE_DEFENSE;
 	BotCombatIntent combat = BotCombatIntent::None;
 	bool linkJump = false; // C-036: jump on a baked navmesh link (arc checked offline) - skip the local JumpSpace probe
-	float linkProbe = 0.f; // positive only on a directed Strength take-off leg
 	bool unstickStrength = false; // SPEC-004 Strength exit step: keep the Strength suit (no policy override); JumpSpace still checked
 	bool unstickClimb = false;    // SPEC-004 Jump/Strength exit steps: JumpSpace accepts an uphill landing on a slope
 	bool meshPath = false;

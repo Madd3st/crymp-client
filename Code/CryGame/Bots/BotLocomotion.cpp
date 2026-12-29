@@ -150,12 +150,8 @@ bool BotLocomotion::Execute(CPlayer& actor, const BotIntent& intent, BotBlackboa
         // follows the aim while strafing (Player.cpp:5085-5090), so strafing in water would swim toward the aim.
         const bool strafe=intent.strafe && !state.waterMovement;
         const auto step=intent.trapStep ? BotMovement::Step::Retreat :
-            intent.queueAlign ? BotMovement::Step::QueueAlign :
-            intent.linkProbe>0.f && !state.waterMovement ? BotMovement::Step::LinkRun : BotMovement::Step::Travel;
-        const float probe=sprint?2.7f:1.5f;
-        accepted=m_movement.Move(actor,intent.destination,intent.aim,dt,base,stance,
-            step==BotMovement::Step::LinkRun ? min(probe,intent.linkProbe) : probe,
-            (jump||m_pending||m_airborne)&&!state.waterMovement,strafe,pseudo,intent.meshPath,intent.arrive,state.waterMovement,step);
+            intent.queueAlign ? BotMovement::Step::QueueAlign : BotMovement::Step::Travel;
+        accepted=m_movement.Move(actor,intent.destination,intent.aim,dt,base,stance,sprint?2.7f:1.5f,(jump||m_pending||m_airborne)&&!state.waterMovement,strafe,pseudo,intent.meshPath,intent.arrive,state.waterMovement,step);
     }else {m_movement.Stop(actor);m_movement.Aim(actor,intent.aim);}
 	state.blocked=intent.move && !accepted;
 	actor.SetWarsBotActions(sprint && accepted,intent.move && accepted,stance);

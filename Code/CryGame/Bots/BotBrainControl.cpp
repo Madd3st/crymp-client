@@ -85,7 +85,6 @@ void BotBrain::ExecuteIntent(CPlayer& actor, float dt)
     // sprinting; C-112 had 12 visible combat gaps / 116.5 s at 60-89 % sprint. After the suit policy on purpose.
     if (ProFireBlocksSprint(BotConfig::Get().proFire==1,m_blackboard.visible,m_blackboard.distance,m_profile.holdRange,m_intent.jump!=BotJump::None,m_intent.gait==BotGait::Sprint))
     { WBI(gait,BotGait::Run); m_speedTravel=false; if (m_intent.suitMode==NANOMODE_SPEED) WBI(suitMode,NANOMODE_DEFENSE); } // DS-043 (c): no Speed suit in the fight either
-    if (BotConfig::Get().linkReady==1 || m_linkPrepRef) PrepareLinkSuit();
     if (m_cornerSlow && !m_link.Active() && m_intent.jump==BotJump::None)
     { // wb_bot_corners: no sprint / Speed into a sharp turn; after the suit policy on purpose (c071: 6.3 m/s down the 1 m Steelmill stair, overshoot)
         if (m_intent.gait==BotGait::Sprint) WBI(gait,BotGait::Run);

@@ -213,9 +213,6 @@ private:
 	std::vector<NavPathLink> m_pathLinks; // C-036: links on m_path (corner = take-off index)
 	BotJumpLink m_link;
 	NavPathLink m_linkNow;
-	unsigned long long m_linkPrepRef = 0;
-	float m_linkPrepSince = 0.f, m_linkPrepLast = 0.f;
-	void PrepareLinkSuit();
 	void ApplyLinkExecutor(CPlayer& actor);
 	// DS-107: native ladder edge (wb_bot_ladder). The policy is pure; the adapter performs the native calls.
 	BotLadder m_ladder;

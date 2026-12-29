@@ -150,9 +150,7 @@ jobs:
           'UNIT PASS actual jumplink roof landing caller'
           & python Tests/test_bot_ladder_follow_caller.py *> units/BotLadderFollowCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotLadderFollowCaller-run.log; throw 'UNIT FAIL: ladder follow caller' }
-          & python Tests/test_bot_link_ready_caller.py *> units/BotLinkReadyCaller-run.log
-          if ($LASTEXITCODE) { Get-Content units/BotLinkReadyCaller-run.log; throw 'UNIT FAIL: link preparation caller' }
-          'UNIT PASS ladder follow and Strength link preparation callers'
+          'UNIT PASS ladder follow caller'
           & python Tests/test_bot_vantage_combat_hold_caller.py *> units/BotVantageCombatHoldCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotVantageCombatHoldCaller-run.log; throw 'UNIT FAIL: actual vantage combat hold caller' }
           'UNIT PASS actual vantage combat hold caller'

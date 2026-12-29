@@ -134,7 +134,6 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	// level is how ramps and stairs get found without a pathfinder. Only arrival stops here.
 	const bool retreat=step==Step::Retreat;
 	const bool align=step==Step::QueueAlign;
-	const bool linkRun=step==Step::LinkRun;
 	if (direction.GetLengthSquared() < arrive * arrive)
 	{
 		Stop(actor);
@@ -146,7 +145,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	// C-074: when corner following owns arrival (wb_bot_corners) the destination is a corner the mesh already cleared;
 	// obstacles beyond it are the next leg's business. A 1.5/2.7 m probe near a corner hits the wall behind it.
 	float slope = 0;
-	if (meshGuided && arrive < 0.5f && !linkRun)
+	if (meshGuided && arrive < 0.5f)
 	{
 		probe = min(probe, distance + 0.3f);
 		// Body rays follow the leg's slope: on stairs the steps rise ~1 m per 1.5 m and level rays at 1.1/1.6 m hit
@@ -166,7 +165,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	}
 	m_avoidTime = max(0.0f, m_avoidTime - dt);
 	const char* reason=jumpTraverse ? "jump" : "avoid";
-	bool safe = (jumpTraverse && !align) || ((retreat || align || linkRun || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
+	bool safe = (jumpTraverse && !align) || ((retreat || align || m_avoidTime <= 0) && SafeStep(actor, direction, probe, meshGuided, slope, waterMovement, reason,retreat));
 	float turn=0.f;
 	const char* last="none";
 	auto trace=[&](bool accepted) {
@@ -177,8 +176,7 @@ bool BotMovement::Move(CActor& actor, const Vec3& destination, const Vec3& lookA
 	m_turned = false;
 	// A blocked step back onto the deck must wait. A fan turn could walk
 	// out over the edge or push through another bot waiting for the ladder.
-	// A fan turn on the take-off leg destroys the velocity the link needs.
-	if (!safe && !align && !linkRun)
+	if (!safe && !align)
 	{
 		// Wider fan, including backing out of corners.
 		for (float angle : {m_side * 0.8f, -m_side * 0.8f, m_side * 1.57f, -m_side * 1.57f, m_side * 2.36f, -m_side * 2.36f, 3.14159f})
