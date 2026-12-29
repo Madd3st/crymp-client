@@ -177,6 +177,15 @@ void detour(float m_now){
 #define WB_LOG(...) (++approaches)
     @DETOUR@
 }
+// Where the buyer walks: the way round, the proven line to the tank, then its door.
+Vec3 walkTo(RidePoint from,bool leading,bool direct){
+    struct {bool leading,direct; RidePoint via;} t={leading,direct,{0,-20,10}};
+    auto World=[](const RidePoint& p){return Vec3(p[0],p[1],p[2]);};
+    const Vec3 pos(0,0,10),goal(3,0,10);
+    const RidePoint park={0,0,10};
+    @LEG@
+    return leg;
+}
 int calls=0;
 struct {int actor=0;} m_tank;
 bool UpdateHqTank(int,float){++calls;return true;}
@@ -237,6 +246,10 @@ int main(){
     rolls=true; detour(3.2f); assert(walk.routed && walk.leading && approaches==2);
     const int used=rollCalls; detour(9); assert(rollCalls==used);
     walk={}; doorOpen=true; detour(10); assert(walk.routed && !walk.leading && rollCalls==used);
+    assert(walkTo({0,-40,10},true,false).y==-20);
+    assert(walkTo({0,-21,10},true,false).x==0 && walkTo({0,-21,10},true,false).y==0);
+    assert(walkTo({0,-8,10},false,true).x==0);
+    assert(walkTo({0,-5,10},false,true).x==3 && walkTo({0,-40,10},false,false).x==3);
     NavMeshCore mesh;
     auto grade=[](RidePoint p){return p[0]<20?3:p[0]<28?2:p[0]<32?1:0;};
     Search s;
@@ -286,6 +299,7 @@ code = (code.replace("@LANE@", part(source, "Vec3 FutureMuzzle(", "// The entity
         .replace("@SAMPLE@", part(source, "const Vec3 hit=single->", "// Give team mates"))
         .replace("@GATE@", part(brain, "if ((m_tank.actor ||", "if (BotConfig::Get().qaMotion"))
         .replace("@DETOUR@", part(source, "if (!t.routed && m_now>=t.route)", "if (t.leading && RideDistance"))
+        .replace("@LEG@", part(source, "if (t.leading && RideDistance", "Change(State::SEARCHING_ENEMY);\n            WBI_MOVETO(t.direct"))
         .replace("@SOLUTION@", part(source, "auto solution=", "auto& search="))
         .replace("@RELEASE@", part(source, "const Vec3 impact=origin+", "const EntityId projectile=")))
 out = root / "units/hq-tank"
