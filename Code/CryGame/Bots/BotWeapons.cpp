@@ -30,14 +30,29 @@ bool Suitable(IItem* item)
 		!strcmp(name,"Shotgun") || !strcmp(name,"SOCOM") || !strcmp(name,"DSG1") ||
 		!strcmp(name,"GaussRifle") || !strcmp(name,"Hurricane");
 }
+bool IsLauncher(IItem* item)
+{ return BotConfig::Get().launcher==1 && item && item->GetIWeapon() && !strcmp(item->GetEntity()->GetClass()->GetName(),"LAW"); }
 IItemSystem* Items() { return g_pGame->GetIGameFramework()->GetIItemSystem(); }
 }
 
 IWeapon* BotWeapons::Current(CActor& actor)
 {
 	IItem* item = actor.GetCurrentItem();
-	return Suitable(item) && item->GetOwnerId() == actor.GetEntityId() ? item->GetIWeapon() : nullptr;
+	return (Suitable(item) || IsLauncher(item)) && item->GetOwnerId() == actor.GetEntityId() ? item->GetIWeapon() : nullptr;
 }
+
+IItem* BotWeapons::Launcher(CActor& actor)
+{
+	auto* inventory = actor.GetInventory();
+	for (int i=0; inventory && i<inventory->GetCount(); ++i)
+	{
+		IItem* item = Items()->GetItem(inventory->GetItem(i));
+		if (IsLauncher(item)) return item;
+	}
+	return nullptr;
+}
+
+bool BotWeapons::HoldsLauncher(CActor& actor) { return IsLauncher(actor.GetCurrentItem()); }
 
 bool BotWeapons::HasAmmunition(CActor& actor, IWeapon& weapon)
 {
@@ -63,11 +78,11 @@ bool BotWeapons::HasPrimary(CActor& actor)
 	return false;
 }
 
-bool BotWeapons::SelectAvailable(CActor& actor)
+bool BotWeapons::SelectAvailable(CActor& actor, bool putLauncherAway)
 {
 	IItem* currentItem = actor.GetCurrentItem();
 	auto* current = Current(actor);
-	if (current && IsPrimary(currentItem) && HasAmmunition(actor, *current)) return true;
+	if (current && ((IsLauncher(currentItem) && !putLauncherAway) || (IsPrimary(currentItem) && HasAmmunition(actor, *current)))) return true;
 	auto* inventory = actor.GetInventory();
 	if (!inventory) return false;
 	// Prefer a primary weapon with ammunition over the pistol, then anything usable.

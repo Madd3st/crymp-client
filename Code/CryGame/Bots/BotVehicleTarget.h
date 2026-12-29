@@ -21,4 +21,10 @@ inline bool VehicleAimAtHull(bool inVehicle, bool hidden, bool vehicleTargets)
 // A sight or fire ray that stops on the target's own vehicle reaches the target (the hull is what gets hit).
 inline bool VehicleRayReaches(unsigned hitEntity, unsigned targetVehicle, bool vehicleTargets)
 { return vehicleTargets && targetVehicle != 0 && hitEntity == targetVehicle; }
+
+// Rocket launcher in hand (wb_bot_launcher): the target sits in a closed hull that bullets do not hurt. The blast is
+// 5 m and a hull reaches 4 m from its centre. A flying rocket follows the shooter's view, so the launcher stays up
+// for a moment after the last shot.
+inline bool WantLauncher(bool closedHull, bool rockets, bool holding, float distance, float sinceShot)
+{ return closedHull && distance > (holding ? 7.f : 9.f) && (rockets || (holding && sinceShot < 3.f)); }
 }

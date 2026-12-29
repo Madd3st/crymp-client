@@ -30,6 +30,12 @@ int main()
     CHECK(!std::strcmp(ChoosePsBuy(In(125, 0, 8)).primary, "fy71"));    // short range: FY71 too
     CHECK(!std::strcmp(ChoosePsBuy(In(124, 1, 20)).primary, "shotgun")); // close style below the price
     CHECK(!ChoosePsBuy(In(200, 0, 20, false, true)).buyPrimary);    // one primary per life, even with FY71 money
+    PsBuyInput rich = In(355, 0, 20);                                // the whole FY71 kit and exactly 200 PP more
+    CHECK(!ChoosePsBuy(rich).buyLauncher);                           // flag OFF
+    rich.launcher = true;
+    CHECK(ChoosePsBuy(rich).buyLauncher);
+    rich.pp = 354; CHECK(!ChoosePsBuy(rich).buyLauncher && ChoosePsBuy(rich).buyAmmo);
+    rich.pp = 900; rich.hasPrimary = true; CHECK(!ChoosePsBuy(rich).buyLauncher);
     std::puts("BotPSBuyTests OK");
     return 0;
 }

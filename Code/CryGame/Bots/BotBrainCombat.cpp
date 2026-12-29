@@ -4,6 +4,32 @@
 
 namespace WarsBots
 {
+// wb_bot_launcher: the launcher is in the hands only while the target sits in a closed vehicle.
+void BotBrain::UpdateLauncher(CPlayer& actor,IActor* enemy)
+{
+	const bool holding=BotWeapons::HoldsLauncher(actor);
+	if (!holding && BotConfig::Get().launcher!=1) return;
+	IItem* item=BotWeapons::Launcher(actor);
+	if (!item) return;
+	IVehicle* v=enemy ? enemy->GetLinkedVehicle() : nullptr;
+	const bool closed=v && VehicleAimAtHull(true,enemy->GetEntity()->IsHidden(),BotConfig::Get().vehicleTargets==1);
+	const float distance=v ? (v->GetEntity()->GetWorldPos()-actor.GetEntity()->GetWorldPos()).GetLength() : 0.f;
+	const bool rockets=BotWeapons::HasAmmunition(actor,*item->GetIWeapon());
+	const bool want=WantLauncher(closed,rockets,holding,distance,m_now-m_combat.LastBurstRequest());
+	if (closed && holding && fabsf(v->GetDamageRatio()-m_hullLogged)>0.01f)
+	{
+		m_hullLogged=v->GetDamageRatio();
+		WB_LOG(1,"[WarsBots] LAUNCHER hull actor=%u vehicle=%u damage=%.2f.",m_actorId,v->GetEntityId(),m_hullLogged);
+	}
+	if (want==holding || (want && !item->CanSelect())) return;
+	m_combat.StopFire();
+	if (want) g_pGame->GetIGameFramework()->GetIItemSystem()->SetActorItem(&actor,item->GetEntityId(),false);
+	else BotWeapons::SelectAvailable(actor,true);
+	if (BotWeapons::HoldsLauncher(actor)!=want) return; // nothing else to hold, or the item system refused
+	WB_LOG(1,"[WarsBots] LAUNCHER %s actor=%u vehicle=%u distance=%.1f rockets=%d visible=%d.",want?"up":"down",m_actorId,
+		v?v->GetEntityId():0,distance,rockets?1:0,m_combat.Visible()?1:0);
+}
+
 void BotBrain::UpdateCombat(BotInstance& bot,CPlayer& actor,float decisionTime)
 {
 	const bool visible = m_combat.Visible();
@@ -13,7 +39,7 @@ void BotBrain::UpdateCombat(BotInstance& bot,CPlayer& actor,float decisionTime)
 	const float distance = (destination - actor.GetEntity()->GetWorldPos()).GetLength();
 	m_blackboard.distance=distance;
 	// C-022: hold the best primary for this fight distance; not mid-burst, at most every 2 s (switch costs time).
-	if (BotConfig::Get().weaponRank==1 && m_now>=m_nextRangeSelect && m_now-m_combat.LastBurstRequest()>0.5f)
+	if (BotConfig::Get().weaponRank==1 && !BotWeapons::HoldsLauncher(actor) && m_now>=m_nextRangeSelect && m_now-m_combat.LastBurstRequest()>0.5f)
 	{
 		// wb_bot_pro_fire: a switch costs 0.6-1 s without shooting -> mid-fight only for a clear gain, at most every 4 s
 		const bool pro=BotConfig::Get().proFire==1 && visible;

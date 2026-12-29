@@ -14,6 +14,7 @@ struct PsBuyInput
     float preferredRange = 20.f;
     bool hasPrimary = false;
     bool alive = false;
+    bool launcher = false;    // wb_bot_launcher
 };
 
 struct PsBuyPlan
@@ -27,6 +28,7 @@ struct PsBuyPlan
     bool buyPrimary = false;
     bool buyLaser = false;
     bool buyAmmo = false;
+    bool buyLauncher = false;        // "rpg", 200 PP, only with the FY71 kit complete
     bool armorMode = true;           // PS has no armor item; the free suit mode is set on revive
 };
 
@@ -48,6 +50,8 @@ inline PsBuyPlan ChoosePsBuy(const PsBuyInput& in)
     p.buyLaser = p.buyPrimary && left >= p.laserPrice;
     if (p.buyLaser) left -= p.laserPrice;
     p.buyAmmo = p.buyPrimary && left >= p.ammoPrice;
+    if (p.buyAmmo) left -= p.ammoPrice;
+    p.buyLauncher = in.launcher && p.buyPrimary && p.primaryPrice == 125 && left >= 200;
     return p;
 }
 

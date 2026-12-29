@@ -22,6 +22,7 @@ bool BotBrain::PSTryBuy(BotInstance& bot,CPlayer& actor)
 	in.pp=tank ? tank->Spendable(id,pp) : pp;
 	in.style=int(m_profile.style); in.skill=int(m_profile.skill);
 	in.preferredRange=PickupRange(); in.hasPrimary=BotWeapons::HasPrimary(actor); in.alive=actor.GetHealth()>0;
+	in.launcher=BotConfig::Get().launcher==1;
 	const PsBuyPlan plan=ChoosePsBuy(in);
 	if(!plan.buyPrimary)
 	{
@@ -41,7 +42,9 @@ bool BotBrain::PSTryBuy(BotInstance& bot,CPlayer& actor)
 	if (primary) SetUpgradeTarget(0); // Re-score against the new inventory, without banning the old item.
 	const bool laser=primary&&plan.buyLaser?buy(plan.laser):false;
 	const bool ammo=primary&&plan.buyAmmo?buy(plan.ammo):false;
-	m_psBuys+=int(primary)+int(laser)+int(ammo);
+	const bool launcher=primary&&plan.buyLauncher?buy("rpg"):false;
+	m_psBuys+=int(primary)+int(laser)+int(ammo)+int(launcher);
+	if (plan.buyLauncher) WB_LOG(1,"[WarsBots] #%d LAUNCHER buy pp=%d ok=%d actor=%u.",m_number,pp,launcher?1:0,id);
 	WB_LOG(1,"[WarsBots] #%d PS BUY pp=%d primary=%s price=%d ok=%d laser=%s ok=%d ammo=%s ok=%d actor=%u.",
 		m_number,pp,plan.primary,plan.primaryPrice,primary?1:0,plan.buyLaser?plan.laser:"-",laser?1:0,
 		plan.buyAmmo?plan.ammo:"-",ammo?1:0,id);

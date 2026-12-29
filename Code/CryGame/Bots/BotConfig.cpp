@@ -27,6 +27,7 @@ const IntBinding kInts[]={
  {"wb_ps_doors",&BotConfig::psDoors,"DS-052/DS-054: in PowerStruggle a bot opens (never closes) a closed Door ahead within 5 m by calling the stock server handler Door:Open(user, DOOR_OPEN); Door:OnUsed is the client RMI path and fails on a bot. 2 s per-door cooldown, no client RMI. 0 OFF default."},
  {"wb_qa_hq_tank",&BotConfig::qaHqTank,"Loopback PS Shore TAC tank probe, one crew per team. Default OFF."},
  {"wb_bot_ps_tactank",&BotConfig::psTacTank,"Power Struggle: earn and buy a TAC tank to attack the enemy HQ. Default OFF."},
+ {"wb_bot_launcher",&BotConfig::launcher,"Power Struggle: buy a rocket launcher (LAW, 200 PP) after the main weapon and use it against an enemy in a closed vehicle. Needs wb_ps_buy 1 and wb_bot_vehicle_targets 1. Default OFF."},
  {"wb_bot_ps_forward_spawn",&BotConfig::psForwardSpawn,"Power Struggle: a dead bot picks the respawn place like a player, the team base or its captured bunker, whichever is nearer to its order target. Needs wb_bot_ps_squads 1. Default OFF."},
  {"wb_qa_drive96",&BotConfig::qaDrive96,"Loopback PS Shore driving range: 1 current, 2 original steering, 3 pedestrian, 4 parked car, 5 boat to 243. Default OFF."},
  {"wb_qa_motion",&BotConfig::qaMotion,"Dedicated loopback Shore: bank plus recovery 1=#2, 2=#14, 3=#12, 4=#14 queue order, 5=#14 rejected slot, 6=#2 hull swim. Default OFF."},

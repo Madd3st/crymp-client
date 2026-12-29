@@ -452,6 +452,8 @@ bool BotCombat::Attack(CActor& actor, IActor& target, float now, bool verbose)
 		m_nextBurst = now + fire.startInterval;
 		m_lastBurstRequest=now;
 		weapon->StartFire();
+		if (BotWeapons::HoldsLauncher(actor))
+			WB_LOG(1,"[WarsBots] LAUNCHER fire actor=%u target=%u distance=%.1f.",actor.GetEntityId(),target.GetEntityId(),(shotPoint-state.weaponPosition).GetLength());
         if (fire.pulse) StopFire(); // release the native trigger; no repeated single-frame spam
 		if (verbose) WB_LOG(2, "[WarsBots] Stock weapon burst requested weapon=%u target=%u.", actor.GetCurrentItem()->GetEntityId(), target.GetEntityId());
 	}

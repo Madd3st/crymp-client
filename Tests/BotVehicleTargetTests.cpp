@@ -23,6 +23,10 @@ int main()
 	assert(VehicleAimAtHull(true, true, true) && !VehicleAimAtHull(true, false, true) && !VehicleAimAtHull(false, true, true));
 	assert(VehicleRayReaches(7, 7, true));
 	assert(!VehicleRayReaches(8, 7, true) && !VehicleRayReaches(0, 0, true));   // other entity, static geometry (0)
+	// launcher: only against a closed hull, never inside the blast, and held while the last rocket flies
+	assert(WantLauncher(true, true, false, 30, 100) && !WantLauncher(false, true, false, 30, 100));
+	assert(!WantLauncher(true, true, false, 8, 100) && WantLauncher(true, true, true, 8, 100) && !WantLauncher(true, true, true, 6, 0));
+	assert(WantLauncher(true, false, true, 30, 1) && !WantLauncher(true, false, true, 30, 4) && !WantLauncher(true, false, false, 30, 1));
 	std::puts("BotVehicleTarget OK");
 	return 0;
 }

@@ -281,6 +281,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
     if(UpdateWeaponSeek(actor,decisionTime,socomQA))return;
 	const bool contested = m_psTarget && BotConfig::Get().psHold==1 && PSBothTeamsInside(m_psTarget);
 	IActor* enemy = m_combat.FindEnemy(actor, m_now, m_verbose, contested);
+	UpdateLauncher(actor,enemy);
 	if (!enemy && BotConfig::Get().EarnTacTank())
 	{
 		auto* rules=g_pGame->GetGameRules();

@@ -18,6 +18,7 @@
 #include "CryGame/Bots/BotWeapons.h"
 #include "CryGame/Bots/BotWeaponRank.h"
 #include "CryGame/Bots/BotUpgradeGate.h"
+#include "CryGame/Bots/BotVehicleTarget.h"
 #include "CryGame/Bots/BotDoorPath.h"
 #include "CryGame/Bots/BotLootClaim.h"
 #include "CryGame/Bots/BotWeaponGoal.h"
