@@ -195,7 +195,7 @@ int main() {
 '''
 
 
-def build(repo: Path, out: Path) -> int:
+def build(repo: Path, out: Path, scenario: str = MAIN) -> int:
     rd = lambda p: (repo / p).read_text(encoding='utf-8-sig')
     brain, manager = brain_source(rd), rd('Code/CryGame/Bots/BotManager.cpp')
     m = base.method
@@ -235,7 +235,8 @@ def build(repo: Path, out: Path) -> int:
                   '    bool ShouldYieldLadder(unsigned long long ref, const Vec3& a, float myDist2, int myNumber) const;\n'
                   '    int LadderQueueAhead(unsigned long long ref, const Vec3& a, float myDist2, int myNumber) const;')
     assert 'bool LadderQueued() const;' in t and 'int LadderQueueAhead(' in t and 'MockSteps' in t, 'fixture anchors moved'
-    real = [m(brain, 'bool BotBrain::UpdateLadderQueue('), m(brain, 'bool BotBrain::LadderQueued() const'),
+    real = [m(brain, 'LadderTraffic BotBrain::LadderAhead('),
+            m(brain, 'bool BotBrain::UpdateLadderQueue('), m(brain, 'bool BotBrain::LadderQueued() const'),
             m(brain, 'void BotBrain::CancelLadderQueue('), m(brain, 'bool BotBrain::LadderQueuedAhead('),
             m(manager, 'int BotManager::LadderQueueAhead(')]
     t = t.replace('@YIELD_LADDER_TO@', m(brain, 'bool BotBrain::YieldLadderTo('))
@@ -244,7 +245,7 @@ def build(repo: Path, out: Path) -> int:
     t = t.replace('@CANCEL_LADDER@', m(brain, 'void BotBrain::CancelLadder(').replace('void BotBrain::CancelLadder(', 'void BotBrain::CancelLadderBody('))
     t = t.replace('@UPDATE_LADDER@', m(brain, 'void BotBrain::UpdateLadder('))
     t = t.replace('@STEER_CORNERS@', m(brain, 'Vec3 BotBrain::SteerCorners('))
-    t += MAIN
+    t += scenario
     out.mkdir(parents=True, exist_ok=True)
     inc = out / 'include' / 'CryGame' / 'Bots'; inc.mkdir(parents=True, exist_ok=True)
     (inc / 'BotLadder.h').write_text(rd('Code/CryGame/Bots/BotLadder.h'), encoding='utf-8')

@@ -76,11 +76,73 @@ void BotBrain::ReleaseLadderBans()
 // Starts at a real NavLinkLadder corner. The pure policy owns approach/grab/forward-climb/native-exit/settle; the
 // native CPlayerMovement top ray and animation/OnLadder completion initiate and complete the exit. Bot logic never
 // requests eLAT_ExitTop, never steers sideways while attached, never snaps and never treats height alone as success.
+// Read native occupants, including humans, without acquiring ownership. Before the grab
+// match the same envelope as SetNative. Once attached compare the actual shaft frames.
+LadderTraffic BotBrain::LadderAhead(CPlayer& actor, const NavPathLink& link, bool attached) const
+{
+	LadderTraffic out;
+	auto* framework = g_pGame ? g_pGame->GetIGameFramework() : nullptr;
+	auto* system = framework ? framework->GetIActorSystem() : nullptr;
+	if (!system) { out.hold = true; return out; }
+	const auto* mine = actor.GetPlayerStats();
+	const Vec3 feet = actor.GetEntity()->GetWorldPos();
+	const Vec3 base(link.a[0],link.a[1],link.a[2]), top(link.b[0],link.b[1],link.b[2]);
+	bool descending = false;
+	IActorIteratorPtr it = system->CreateActorIterator();
+	while (IActor* other = it->Next())
+	{
+		CPlayer* player = CPlayer::FromIActor(other);
+		if (!player || player->GetEntityId()==actor.GetEntityId() || player->GetHealth()<=0) continue;
+		const auto* s = player->GetPlayerStats();
+		if (!s || s->spectatorMode) continue;
+		const Vec3 p = player->GetEntity()->GetWorldPos();
+		if (!s->isOnLadder.Value() && !s->isExitingLadder)
+		{
+			// A live leader detached inside the shaft. Never drive into a falling actor.
+			if (attached && player->GetEntityId()==m_ladder.Leader() &&
+				(p-mine->ladderBottom).GetLength2D()<.8f &&
+				!NativeLadderExitPhysicalReady({p.x,p.y,p.z},
+					{mine->ladderBottom.x,mine->ladderBottom.y,mine->ladderBottom.z},
+					{mine->ladderTop.x,mine->ladderTop.y,mine->ladderTop.z}))
+				out.unsafe = true;
+			continue;
+		}
+		if (attached)
+		{
+			if ((s->ladderBottom-mine->ladderBottom).len()>.3f || (s->ladderTop-mine->ladderTop).len()>.3f) continue;
+			if (p.z < feet.z && player->GetEntityId()!=m_ladder.Leader()) continue;
+		}
+		else if ((s->ladderBottom-base).GetLength2D()>1.5f || fabs_tpl(s->ladderBottom.z-base.z)>1.5f ||
+			(s->ladderTop-top).GetLength2D()>2.5f || fabs_tpl(s->ladderTop.z-top.z)>2.5f) continue;
+		const float gap = p.z - (attached ? feet.z : max(max(feet.z,base.z),s->ladderBottom.z));
+		if (gap >= out.gap) continue;
+		pe_status_dynamics dynamics;
+		auto* physics = player->GetEntity()->GetPhysics();
+		const float vz = physics && physics->GetStatus(&dynamics) ? dynamics.v.z : s->velocity.z;
+		out.actor = player->GetEntityId();
+		out.gap = gap;
+		descending = !s->isExitingLadder && vz < -.1f;
+		// During the rising part of a native exit the gap can still be growing.
+		// Hold on the slow crossing, or whenever the leader stops. No new
+		// starts behind an exit. A normal climb is 4.5 * .5 * .5 * .8 m/s.
+		const bool rising = s->isExitingLadder ? attached && vz > .9f : vz > .05f;
+		out.hold = !(gap >= LadderSpacing() && rising);
+	}
+	if (attached && (descending || out.gap<2.f)) out.unsafe = true;
+	return out;
+}
+
 bool BotBrain::YieldLadderTo(unsigned long long ref, const Vec3& a, float myDist2, int myNumber) const
 {
 	if (!m_running || m_number == myNumber || m_blackboard.health <= 0 || m_blackboard.swimming) return false;
 	if (m_ladder.Active())
+	{
+		// Native occupants are counted once by LadderAhead. Keep the reservation
+		// during approach, grab and settle, even between staggered decisions.
+		if (BotConfig::Get().ladderFollow==1 && m_ladderNativeLocked &&
+			(m_ladder.Phase()==LadderPhase::Climb || m_ladder.Phase()==LadderPhase::WaitExit)) return false;
 		return ShouldYieldLadderStart(ref, myDist2, myNumber, m_ladderNow.ref, true, false, 0.f, m_number);
+	}
 	if (m_link.Active() || !m_meshPathActive || m_intent.combat == BotCombatIntent::Fire)
 		return false;
 	const NavPathLink* l = LinkAtCorner(m_pathIndex);
@@ -108,7 +170,9 @@ bool BotBrain::ApplyLadderExecutor(CPlayer& actor)
 	const float dist2=(a-feet).GetLengthSquared2D();
 	if (BotConfig::Get().subExit==1 && UpdateLadderQueue(actor,*l,a,feet,dist2)) return m_subQueueStanding; // walking to the slot: the normal intent runs
 	if (dist2>4.0f || fabs_tpl(a.z-feet.z)>2.0f) return false;
-	if (l->ref && g_pGame && g_pGame->GetBotManager().ShouldYieldLadder(l->ref,a,dist2,m_number))
+	const bool follow=BotConfig::Get().ladderFollow==1 && l->ref;
+	const LadderTraffic ahead=follow ? LadderAhead(actor,*l,false) : LadderTraffic{};
+	if (ahead.hold || (l->ref && g_pGame && g_pGame->GetBotManager().ShouldYieldLadder(l->ref,a,dist2,m_number)))
 	{
 		m_nextRepath=max(m_nextRepath,m_now+1.0f);
 		m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0;
@@ -120,7 +184,8 @@ bool BotBrain::ApplyLadderExecutor(CPlayer& actor)
 		return true;
 	}
 	m_ladderNow=*l;
-	m_ladder.Start(m_now,LVec{l->a[0],l->a[1],l->a[2]},LVec{l->b[0],l->b[1],l->b[2]});
+	m_ladder.Start(m_now,LVec{l->a[0],l->a[1],l->a[2]},LVec{l->b[0],l->b[1],l->b[2]},follow);
+	if (ahead.actor) WB_LOG(2,"[WarsBots] #%d LADDER follow leader=%u gap=%.2f actor=%u.",m_number,ahead.actor,ahead.gap,actor.GetEntityId());
 	m_ladderNativeLocked=false; m_ladderCancelPending=false;
 	WB_LOG(2,"[WarsBots] #%d LADDER start a=(%.2f,%.2f,%.2f) b=(%.2f,%.2f,%.2f) actor=%u.",m_number,
 		l->a[0],l->a[1],l->a[2],l->b[0],l->b[1],l->b[2],actor.GetEntityId());
@@ -136,7 +201,8 @@ bool BotBrain::UpdateLadderQueue(CPlayer& actor,const NavPathLink& l,const Vec3&
 {
 	if (!SlowLadderLink(true,l.a,l.b) || dist2>7.0f*7.0f || fabs_tpl(a.z-feet.z)>2.0f || m_now<m_subQueueCooldown || !g_pGame)
 	{ CancelLadderQueue("out_of_queue"); return false; }
-	const int ahead=g_pGame->GetBotManager().LadderQueueAhead(l.ref,a,dist2,m_number);
+	const int ahead=g_pGame->GetBotManager().LadderQueueAhead(l.ref,a,dist2,m_number)
+		+ int(BotConfig::Get().ladderFollow==1 && LadderAhead(actor,l,false).hold);
 	// A transient empty queue releases movement immediately. Keep only the
 	// wait clock for the same ladder within the existing freshness interval.
 	if (m_subQueueRef && (m_subQueueRef!=l.ref || (m_subQueueSlot<0 && m_now-m_subQueueAt>0.5f)))
@@ -307,7 +373,7 @@ void BotBrain::CancelLadderQueue(const char* why)
 bool BotBrain::LadderQueuedAhead(unsigned long long ref, const Vec3& a, float myDist2, int myNumber) const
 {
 	if (!m_running || m_number == myNumber || m_blackboard.health <= 0 || m_blackboard.swimming) return false;
-	if (m_ladder.Active()) return m_ladderNow.ref == ref;
+	if (m_ladder.Active()) return BotConfig::Get().ladderFollow==1 ? YieldLadderTo(ref,a,myDist2,myNumber) : m_ladderNow.ref==ref;
 	const bool queued = LadderQueued() && m_subQueueRef == ref;
 	if (!queued && !YieldLadderTo(ref, a, 1e9f, myNumber)) return false;   // climbing or waiting at the 2 m gate
 	const float d2 = (a - m_blackboard.position).GetLengthSquared2D();
@@ -373,7 +439,18 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 	in.atTop=stats && (stats->ladderTop - feet).len() < 2.5f;
 	// Probe in the actual grab phase. Once attached, the native frame is locked: no ray may mutate it mid-climb.
 	const LadderPhase phase=m_ladder.Phase();
-	if ((phase==LadderPhase::Approach || phase==LadderPhase::Grab) && !in.onLadder && !m_ladderNativeLocked)
+	// Latch safety through a live flag change until this traversal ends.
+	if (m_ladder.Follow() && !in.exiting && phase!=LadderPhase::Settle && phase!=LadderPhase::WaitExit)
+	{
+		in.ahead=LadderAhead(actor,m_ladderNow,in.onLadder);
+		if (in.ahead.unsafe || (!in.onLadder && in.ahead.hold && phase!=LadderPhase::Climb &&
+			(!in.ahead.actor || in.ahead.gap<LadderSpacing())))
+		{
+			CancelLadder(actor,in.ahead.unsafe?"leader_lost":"occupied",false);
+			return;
+		}
+	}
+	if ((phase==LadderPhase::Approach || phase==LadderPhase::Grab) && !in.onLadder && !m_ladderNativeLocked && !in.ahead.hold)
 	{
 		m_locomotion.Look(actor,center);
 		// Validate in the actual grab phase, immediately before the native call. Lock only after attachment.
@@ -387,7 +464,11 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 				m_ladder.RejectNative();
 		}
 	}
+	const bool waiting=m_ladder.Waiting();
 	const LadderOutput o=m_ladder.Update(in);
+	if (waiting!=o.waiting)
+		WB_LOG(2,"[WarsBots] #%d LADDER wait=%d leader=%u gap=%.2f actor=%u.",m_number,int(o.waiting),in.ahead.actor,
+			in.ahead.actor?in.ahead.gap:0.f,actor.GetEntityId());
 	if (o.grab)
 	{
 		actor.RequestGrabOnLadder(CPlayer::eLAT_Use);
@@ -412,6 +493,7 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 	}
 	if (o.phase==LadderPhase::Failed)
 	{
+		if (o.fail==LadderFail::Timeout && m_ladder.Waited()) { CancelLadder(actor,"traffic_timeout",false); return; }
 		static const char* const why[]={"none","timeout","no_grab","lost","blocked_top","wrong_floor","wrong_ladder"};
 		WB_LOG(1,"[WarsBots] #%d LADDER failed reason=%s nativeOn=%d exiting=%d grounded=%d pos=(%.2f,%.2f,%.2f) actor=%u.",
 			m_number,why[int(o.fail)],in.onLadder?1:0,in.exiting?1:0,in.grounded?1:0,feet.x,feet.y,feet.z,actor.GetEntityId());
@@ -426,6 +508,7 @@ void BotBrain::UpdateLadder(CPlayer& actor, float dt)
 	{
 		// Native root motion owns the exit. Do not send Stop or a sideways target: wait for native completion.
 	}
+	else if (o.waiting) m_locomotion.Stop(actor);
 	else if (in.onLadder)
 	{
 		WBI(move,true);

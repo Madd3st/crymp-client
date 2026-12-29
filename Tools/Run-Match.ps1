@@ -132,6 +132,21 @@ function Assert-NoForeignGame {
     if ($busy.Count) { throw "Game or server already running (pid $($busy.Id -join ', ')); nothing stopped" }
 }
 
+# Windows 11 ignores timeBeginPeriod for a process without a visible window: Sleep(1) then takes about 8 ms and
+# an 8x game frame grows from 31 to 62 ms. Opt this server out of timer and execution-speed throttling.
+Add-Type -Namespace WarsBotsQA -Name Power -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct Throttling { public uint Version, ControlMask, StateMask; }
+[DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool SetProcessInformation(IntPtr process, int infoClass, ref Throttling state, int size);
+'@
+function Disable-TimerThrottling($process) {
+    $state = New-Object WarsBotsQA.Power+Throttling
+    $state.Version = 1; $state.ControlMask = 5; $state.StateMask = 0
+    if (![WarsBotsQA.Power]::SetProcessInformation($process.Handle, 4, [ref]$state, 12)) {
+        Write-Warning "Timer throttling stays on (error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())). Check QA GAME FRAME."
+    }
+}
+
 function Start-Match($m) {
     $g = $m.group
     if (!(Test-Path -LiteralPath "$Game/Game/Levels/Multiplayer/$($g.map)")) { throw "Map $($g.map) is not installed" }
@@ -176,6 +191,7 @@ function Start-Match($m) {
         throw
     } finally { $si.EnvironmentVariables.Remove('WARSBOTS_QA_PASSWORD') }
     $m.pid = $m.process.Id
+    if (!$m.process.HasExited) { Disable-TimerThrottling $m.process }
 }
 
 function Get-TraceTime([string]$path) {

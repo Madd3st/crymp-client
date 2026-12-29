@@ -226,6 +226,7 @@ private:
 	bool m_ladderNativeLocked = false;
 	bool m_ladderCancelPending = false; // ResetLife saw an active climb; next Update clears native mode
 	bool ApplyLadderExecutor(CPlayer& actor);
+	LadderTraffic LadderAhead(CPlayer& actor, const NavPathLink& link, bool attached) const;
 	bool UpdateLadderQueue(CPlayer& actor,const NavPathLink& l,const Vec3& a,const Vec3& feet,float dist2); // SPEC-006a
 	unsigned long long m_subQueueRef=0; float m_subQueueSince=0, m_subQueueCooldown=0, m_subQueueAt=-1e9f; int m_subQueueSlot=-1; bool m_subQueueStanding=false;
 	void UpdateLadder(CPlayer& actor, float dt);
