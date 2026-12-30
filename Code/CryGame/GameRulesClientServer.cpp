@@ -1573,6 +1573,14 @@ IMPLEMENT_RMI(CGameRules, SvRequestChatMessage)
 	if (ISSM* pSSM = g_pGame->GetSSM(); pSSM && !pSSM->IsRMILegitimate(pNetChannel, params.sourceId)) {
 		return true;
 	}
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	// Bot administration: consumed here, never shown in the chat. The channel, not the message, says who asks.
+	if (WarsBots::Admin::IsRequest(params.msg.c_str()) && g_pGame->GetBotManager().CanRunLocalIA())
+	{
+		g_pGame->GetBotManager().HandleAdminRequest(m_pGameFramework->GetGameChannelId(pNetChannel), params.msg.c_str());
+		return true;
+	}
+#endif
 	SendChatMessage((EChatMessageType)params.type, params.sourceId, params.targetId, params.msg.c_str());
 
 	return true;

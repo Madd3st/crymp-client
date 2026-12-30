@@ -23,6 +23,24 @@ namespace WarsBots
 BotInstance::BotInstance(BotManager& owner, int number, const BotProfile& profile)
 	: m_owner(owner), m_number(number), m_profile(profile)
 {
+	MakeName();
+	m_brain.Configure(profile, number);
+}
+
+void BotInstance::SetProfile(const BotProfile& profile)
+{
+	m_profile = profile;
+	m_brain.SetProfile(profile);
+	if (BotConfig::Get().nameProfile != 1) return;
+	MakeName();
+	CGameRules* rules = g_pGame->GetGameRules();
+	if (CActor* actor = rules ? GetActor() : nullptr) rules->RenamePlayer(actor, m_name);
+}
+
+void BotInstance::MakeName()
+{
+	const int number = m_number;
+	const BotProfile& profile = m_profile;
 	if (BotConfig::Get().nameProfile == 1)
 	{
 		// owner 25.10: the level of play shows at a glance, e.g. "WarsBot_02 [Normal/Assault]"
@@ -34,7 +52,6 @@ BotInstance::BotInstance(BotManager& owner, int number, const BotProfile& profil
 		_snprintf(m_name, sizeof(m_name) - 1, "WarsBot_%02d [%s/%s]", number, skill, style);
 	}
 	else _snprintf(m_name, sizeof(m_name) - 1, "WarsBot_%02d", number);
-	m_brain.Configure(profile, number);
 }
 
 bool BotInstance::Spawn(const Vec3& position)

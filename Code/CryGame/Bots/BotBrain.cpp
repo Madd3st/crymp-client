@@ -108,6 +108,14 @@ void BotBrain::Configure(const BotProfile& profile, int number)
 	m_traits = MakeTraits(int(profile.skill), int(profile.style), unsigned(number)); // T-8
 }
 
+void BotBrain::SetProfile(const BotProfile& profile)
+{
+	m_profile = profile;
+	m_combat.Configure(profile);
+	m_traits = MakeTraits(int(profile.skill), int(profile.style), unsigned(m_number));
+	m_aimModelInit = false; // rebuilt with the new skill at the next aim
+}
+
 void BotBrain::ResetLife()
 {
     m_ride={}; m_nextVehicle=0;

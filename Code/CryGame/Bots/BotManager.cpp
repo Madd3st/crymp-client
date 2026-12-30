@@ -97,9 +97,17 @@ bool ProbeSetupSupported(const std::string& command)
 	return true;
 }
 
+// One way to turn style and skill into numbers, for new bots and for a skill changed on the fly.
+BotProfile MakeProfile(BotStyle style, BotSkill skill)
+{
+	BotProfile profile = BotProfile::Make(style, skill);
+	if (BotConfig::Get().difficulty == 1) ApplyDifficulty(profile); // DS-014 ladder; a restored roster keeps its profile
+	return profile;
+}
+
 const char* kCommands[] = { "wb_demo_start", "wb_demo_stop", "wb_demo_mark", "wb_qa_time_scale", "wb_nav_audit",
 	"wb_spawn_box", "wb_revive_at", "wb_teleport", "wb_probe_item", "wb_watch", "wb_watch_info", "wb_watch_check", "wb_geom_export", "wb_nav_export", "wb_nav_explain",
-	"wb_add", "wb_remove", "wb_remove_all", "wb_kick_bots", "wb_fill", "wb_skill_all", "wb_mark", "wb_rules_info", "wb_list", "wb_status", "wb_debug", "wb_select", "wb_nav",
+	"wb_add", "wb_remove", "wb_remove_all", "wb_kick_bots", "wb_fill", "wb_skill_all", "wb_panel", "wb_admin_login", "wb_mark", "wb_rules_info", "wb_list", "wb_status", "wb_debug", "wb_select", "wb_nav",
 	"wb_probe_spawn", "wb_probe_remove", "wb_probe_status", "wb_probe_revive", "wb_ps_summary",
 	"wb_probe_load", "wb_probe_start", "wb_probe_run", "wb_probe_stop", "wb_probe_runner_status", "wb_probe_goal",
 	"wb_bot_start", "wb_bot_stop", "wb_bot_status", "wb_bot_verbose",
@@ -137,7 +145,10 @@ void BotManager::Initialize(IGameFramework* framework)
 	console->AddCommand("wb_remove_all", RemoveAllCommand, 0, "Remove every WarsBot");
 	console->AddCommand("wb_kick_bots", RemoveAllCommand, 0, "Same as wb_remove_all");
 	console->AddCommand("wb_fill", FillCommand, 0, "wb_fill <n> [beginner|normal|veteran|elite]: add or remove bots until there are n");
-	console->AddCommand("wb_skill_all", SkillAllCommand, 0, "wb_skill_all <beginner|normal|veteran|elite>: re-add every bot at that skill (styles kept, bots respawn)");
+	console->AddCommand("wb_skill_all", SkillAllCommand, 0, "wb_skill_all <beginner|normal|veteran|elite>: change the skill of every bot in place");
+	console->AddCommand("wb_panel", PanelCommand, 0, "Client: open or close the bot administration panel (F9)");
+	console->AddCommand("wb_admin_login", AdminLoginCommand, 0, "Client: wb_admin_login <password> - bot administration on a LAN server; a loopback server needs no login");
+	console->RegisterString("wb_admin_password", "", 0, "Server: password for wb_admin_login. Empty (default) = no remote administration.");
 	console->AddCommand("wb_rules_info", RulesInfoCommand, 0, "wb_rules_info: read-only game rules diagnostic (class, teams, spawn groups) - C-109 PS baseline");
 	console->AddCommand("wb_mark", MarkCommand, 0, "wb_mark [text]: mark this moment for the playtest report (bind to F8); works on the client and the server");
 	console->AddCommand("wb_list", ListCommand, 0, "List bots: number, EntityId, profile, state");
@@ -187,6 +198,8 @@ void BotManager::Shutdown()
     m_demo.Shutdown();
 	for (const char* name : kCommands) gEnv->pConsole->RemoveCommand(name);
 	m_config.Unregister(*gEnv->pConsole);
+	gEnv->pConsole->UnregisterVariable("wb_admin_password", true);
+	m_panel.Close();
 	EndLevel();
 	m_nav.Reset();
 	gEnv->pEntitySystem->RemoveSink(this);
@@ -370,10 +383,10 @@ EntityId BotManager::ChooseSpawnLocation(EntityId self, EntityId avoid, const st
 
 // ---------------------------------------------------------------- lifecycle
 
-int BotManager::FreeNumber() const
+int BotManager::FreeNumber(int team) const
 {
 	for (int n = 1; n <= kHardLimit; ++n)
-		if (!ByNumber(n)) return n;
+		if (!ByNumber(n) && (!team || TeamForSlot(n) == team)) return n;
 	return 0;
 }
 
@@ -400,7 +413,7 @@ BotInstance* BotManager::Selected() const
 	return bots.empty() ? nullptr : bots.front();
 }
 
-BotInstance* BotManager::Add(const Vec3* position, BotSkill skill, const BotStyle* style, bool startAI)
+BotInstance* BotManager::Add(const Vec3* position, BotSkill skill, const BotStyle* style, bool startAI, int team)
 {
     if(m_nav.AuditOnly()){WB_LOG(0,"[WarsBots] Add refused: export-only NAV AUDIT active");return nullptr;}
 	if (!CryMPEngineAdapter::LocalIAGate(m_framework, m_levelReady, m_config.gateOpen, true, true))
@@ -410,7 +423,7 @@ BotInstance* BotManager::Add(const Vec3* position, BotSkill skill, const BotStyl
 		WB_LOG(0, "[WarsBots] Add refused: %d/%d bots (raise wb_maxbots, hard limit %d).", Count(), MaxBots(), kHardLimit);
 		return nullptr;
 	}
-	const int number = FreeNumber();
+	const int number = FreeNumber(team);
 	if (!number) return nullptr;
 	const bool psGroups = g_pGame && g_pGame->GetGameRules() && BotMatch::Mode(*g_pGame->GetGameRules()).Policy().spawnGroups;
 	if (!position && !psGroups && !ChooseSpawnLocation(0, 0))   // C-136: PS picks inside the team group in AddWith
@@ -420,9 +433,7 @@ BotInstance* BotManager::Add(const Vec3* position, BotSkill skill, const BotStyl
 	}
 	// Default rotation through the six styles so a full roster never moves in lockstep.
 	const BotStyle chosenStyle = style ? *style : BotStyle((number - 1) % int(BotStyle::Count));
-	BotProfile profile=BotProfile::Make(chosenStyle, skill);
-	if (BotConfig::Get().difficulty==1) ApplyDifficulty(profile); // DS-014 ladder; a restored roster keeps its profile
-	return AddWith(position, profile, number, startAI);
+	return AddWith(position, MakeProfile(chosenStyle, skill), number, startAI);
 }
 
 BotInstance* BotManager::AddWith(const Vec3* position, const BotProfile& profile, int number, bool startAI)
@@ -550,6 +561,7 @@ void BotManager::OnPostUpdate(float dt)
 	if (scale > 1.f && (!CanAccelerate() || gEnv->pTimer->GetTimeScale() != scale))
 		ResetQATime("human_or_gate_or_timer");
     m_moveTrace.Update(m_framework,*this);
+	if ((m_adminWait -= gEnv->pTimer->GetRealFrameTime()) <= 0) { m_adminWait = 0.5f; PublishAdmin(); }
 	UpdateProbe(); // DS-047: runs even when the bot roster is empty (dummy/goal scenarios)
 	// Restore outside the action-event callback, once the reset level is usable again.
 	if (m_restorePending && m_levelReady && CanRunLocalIA() && RestoreDue(m_restoreSchedule, gEnv->pTimer->GetCurrTime())) { Sweep(); RestoreRoster(); }
@@ -888,12 +900,114 @@ void BotManager::SkillAllCommand(IConsoleCmdArgs* args)
 	BotSkill skill = BotSkill::Normal;
 	if (!self || !args || !gEnv->bServer || args->GetArgCount() != 2 || !BotProfile::ParseSkill(args->GetArg(1), skill))
 	{ WB_LOG(0, "[WarsBots] Usage: wb_skill_all <beginner|normal|veteran|elite>."); return; }
-	std::vector<BotStyle> styles;
-	for (auto& entry : self->m_bots) styles.push_back(entry.second->Profile().style);
-	self->RemoveAll("wb_skill_all");
-	int added = 0;
-	for (const BotStyle& style : styles) if (self->Add(nullptr, skill, &style, true)) ++added;
-	WB_LOG(0, "[WarsBots] wb_skill_all: %d bots re-added as %s.", added, BotProfile::SkillName(skill));
+	for (BotInstance* bot : self->Ordered()) bot->SetProfile(MakeProfile(bot->Profile().style, skill));
+	WB_LOG(0, "[WarsBots] wb_skill_all: %d bots are %s now.", self->Count(), BotProfile::SkillName(skill));
+}
+
+// ---------------------------------------------------------------- administration (BotAdmin.h, BotPanel.h)
+
+void BotManager::PanelCommand(IConsoleCmdArgs*)
+{
+	if (BotManager* self = Self()) if (gEnv->bClient) self->m_panel.Toggle();
+}
+
+void BotManager::AdminLoginCommand(IConsoleCmdArgs* args)
+{
+	BotManager* self = Self();
+	if (!self || !args || !gEnv->bClient || args->GetArgCount() != 2) { CryLogAlways("Usage: wb_admin_login <password>"); return; }
+	self->m_panel.Login(args->GetArg(1));
+}
+
+bool BotManager::TeamGame()
+{
+	CGameRules* rules = g_pGame ? g_pGame->GetGameRules() : nullptr;
+	return rules && BotMatch::Mode(*rules).Policy().teamBeforeSpawn;
+}
+
+bool BotManager::LoopbackServer()
+{
+	ICVar* bind = gEnv->pConsole->GetCVar("sv_bind");
+	return bind && !std::strcmp(bind->GetString(), "127.0.0.1");
+}
+
+// Unchanged values cost a map lookup: the storage sends only differences, and late joiners get a full copy.
+void BotManager::PublishAdmin()
+{
+	CGameRules* rules = g_pGame ? g_pGame->GetGameRules() : nullptr;
+	if (!rules || !gEnv->bServer || !CanRunLocalIA()) return;
+	Admin::ServerInfo info;
+	info.version = Admin::kVersion; info.max = MaxBots(); info.teams = TeamGame();
+	rules->SetSynchedGlobalValue(TSynchedKey(Admin::kKeyServer), Admin::Pack(info));
+	for (const auto& entry : m_bots)
+	{
+		const BotInstance& bot = *entry.second;
+		if (bot.Expired() || bot.RemovalPending()) continue;
+		Admin::BotInfo b;
+		b.number = bot.Number(); b.skill = bot.Profile().skill; b.style = bot.Profile().style;
+		rules->SetSynchedEntityValue(bot.GetEntityId(), TSynchedKey(Admin::kKeyBot), Admin::Pack(b));
+	}
+	const bool loopback = LoopbackServer();
+	IActorIteratorPtr it = m_framework->GetIActorSystem()->CreateActorIterator();
+	while (IActor* actor = it->Next())
+		if (actor->GetChannelId() > 0)
+			rules->SetSynchedEntityValue(actor->GetEntityId(), TSynchedKey(Admin::kKeyRights), m_adminRights.Allowed(actor->GetChannelId(), loopback) ? 1 : 0);
+}
+
+void BotManager::HandleAdminRequest(int channel, const char* text)
+{
+	CGameRules* rules = g_pGame ? g_pGame->GetGameRules() : nullptr;
+	CActor* player = rules && gEnv->bServer && channel > 0 ? rules->GetActorByChannelId(channel) : nullptr;
+	if (!player || !CanRunLocalIA()) return;
+	using Admin::Result;
+	using Admin::Verb;
+	const Admin::Request request = Admin::Parse(text);
+	Admin::Reply reply;
+	reply.sequence = ++m_adminSequence;
+	if (request.verb == Verb::Login)
+	{
+		ICVar* password = gEnv->pConsole->GetCVar("wb_admin_password");
+		reply.result = m_adminRights.Login(channel, request.password.c_str(), password ? password->GetString() : "") ? Result::LoggedIn : Result::BadPassword;
+	}
+	else if (!m_adminRights.Allowed(channel, LoopbackServer())) reply.result = Result::Denied;
+	else switch (request.verb)
+	{
+	case Verb::Add:
+	{
+		const BotStyle style = BotStyle(max(request.style, 0));
+		reply.result = Result::Added; reply.asked = request.count;
+		while (reply.done < request.count && Add(nullptr, BotSkill(request.skill), request.style < 0 ? nullptr : &style, true, TeamGame() ? request.team : 0)) ++reply.done;
+		break;
+	}
+	case Verb::Remove:
+	{
+		BotInstance* bot = ByNumber(request.number);
+		reply.result = bot && !bot->RemovalPending() ? Result::Removed : Result::NotFound;
+		if (reply.result == Result::Removed) RemoveInstance(*bot);
+		break;
+	}
+	case Verb::Clear:
+		RemoveAll("admin");
+		reply.result = Result::Cleared;
+		break;
+	case Verb::Skill:
+	{
+		int changed = 0;
+		for (BotInstance* bot : Ordered())
+			if (!request.number || bot->Number() == request.number) { bot->SetProfile(MakeProfile(bot->Profile().style, BotSkill(request.skill))); ++changed; }
+		reply.result = changed ? Result::SkillSet : Result::NotFound;
+		break;
+	}
+	case Verb::Limit:
+		m_config.maxBots = max(request.count, max(1, Count()));
+		reply.result = Result::LimitSet; reply.done = MaxBots();
+		break;
+	default:
+		reply.result = Result::BadRequest;
+	}
+	WB_LOG(0, "[WarsBots] ADMIN channel=%d name=%s verb=%d result=%d done=%d/%d bots=%d/%d.", channel, player->GetEntity()->GetName(),
+		int(request.verb), int(reply.result), reply.done, reply.asked, Count(), MaxBots());
+	PublishAdmin();
+	rules->SetSynchedEntityValue(player->GetEntityId(), TSynchedKey(Admin::kKeyReply), Admin::Pack(reply));
 }
 
 // Owner presses F8 when a bot does something dumb; the playtest report turns each mark into a "why did it do that" card
