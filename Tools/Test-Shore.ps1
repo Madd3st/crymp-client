@@ -21,9 +21,10 @@ try {
     if ($LASTEXITCODE) { throw 'ride reports' }
     & ./Tools/Test-PSDamage.ps1
     & ./Tests/Test-MatchBuild.ps1
-    foreach ($t in 'BotPerception','BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotStickyOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore') {
+    foreach ($t in 'BotPerception','BotBoatDriver','BotLadder','BotUnstick','BotTrapWatchdog','BotTeamOrders','BotStickyOrders','BotPsHold','BotSubSwim','BotMoveTraceEligibility','BotNavMeshCore','BotAdmin','BotPanelView') {
         $extra = @()
         if ($t -eq 'BotPerception') { $extra = @('/Dnear=') }
+        if ($t -eq 'BotPanelView') { $extra = @('/utf-8') }
         $inputs = @()
         if ($t -in 'BotNavMeshCore','BotSubSwim') {
             $extra = $detour

@@ -1242,6 +1242,7 @@ if(WARSBOTS_EXPERIMENTAL_SPAWNER)
         Code/CryGame/Bots/BotLog.cpp
         Code/CryGame/Bots/BotInstance.cpp
         Code/CryGame/Bots/BotManager.cpp
+        Code/CryGame/Bots/BotPanel.cpp
         Code/CryGame/Bots/BotTargeting.cpp
         Code/CryGame/Bots/BotMoveTrace.cpp
         Code/CryGame/Bots/BotMovement.cpp
@@ -1266,6 +1267,7 @@ if(WARSBOTS_EXPERIMENTAL_SPAWNER)
     target_include_directories(CryGame PRIVATE ThirdParty/recastnavigation/Detour/Include)
     # SPEC-004 / D-042: virtual dtQueryFilter so BotNavMeshCore's derived filter can price climbs and remembered transitions.
     target_compile_definitions(CryGame PRIVATE DT_VIRTUAL_QUERYFILTER)
+    set_source_files_properties(Code/CryGame/Bots/BotPanel.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
     target_compile_definitions(Base PUBLIC WARSBOTS_EXPERIMENTAL_SPAWNER)
 endif()
 

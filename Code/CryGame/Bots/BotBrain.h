@@ -41,6 +41,7 @@ public:
 		CHASING_ENEMY, ATTACKING, DEAD, RESPAWNING };
 	// Per-instance tuning and de-synchronisation phase; call once before Start.
 	void Configure(const BotProfile& profile, int number);
+	void SetProfile(const BotProfile& profile); // a new skill for a living bot
 	// Requires an existing owned actor; BotManager creates actors.
 	bool Start(BotInstance& bot);
 	void Stop(BotInstance& bot);

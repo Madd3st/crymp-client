@@ -677,6 +677,10 @@ bool CFlashMenuObject::OnInputEvent(const SInputEvent& rInputEvent)
 	{
 		if (eIS_Pressed == rInputEvent.state)
 		{
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+			if (rInputEvent.keyId == eKI_F9 && !gEnv->pConsole->GetStatus() && g_pGame->GetBotManager().Panel().OnHotkey())
+				return true;
+#endif
 			if (IsActive())
 			{
 				//CryMP: F5 for refreshing serverlist
@@ -1700,6 +1704,12 @@ bool CFlashMenuObject::IsOnScreen(EMENUSCREEN screen)
 
 void CFlashMenuObject::OnHardwareMouseEvent(int x, int y, EHARDWAREMOUSEEVENT eHardwareMouseEvent)
 {
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	// The bot panel lies over the menu: clicks must not fall through.
+	WarsBots::BotPanel& botPanel = g_pGame->GetBotManager().Panel();
+	if (botPanel.IsOpen() || (HARDWAREMOUSEEVENT_LBUTTONDOWN == eHardwareMouseEvent && m_bUpdate && botPanel.OnMenuClick(x, y)))
+		return;
+#endif
 	SFlashCursorEvent::ECursorState eCursorState = SFlashCursorEvent::eCursorMoved;
 	if (HARDWAREMOUSEEVENT_LBUTTONDOUBLECLICK == eHardwareMouseEvent)
 	{
@@ -3412,6 +3422,10 @@ void CFlashMenuObject::OnPostUpdate(float fDeltaTime)
 		m_pFlashPlayer->Advance(fDeltaTime);
 		m_pFlashPlayer->Render();
 	}
+
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	g_pGame->GetBotManager().Panel().Update(fDeltaTime, m_bUpdate && m_pCurrentFlashMenuScreen == m_apFlashMenuScreens[MENUSCREEN_FRONTENDINGAME]);
+#endif
 
 	UpdateNetwork(fDeltaTime);
 

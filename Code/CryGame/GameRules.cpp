@@ -630,6 +630,9 @@ bool CGameRules::OnClientConnect(int channelId, bool isReset)
 //------------------------------------------------------------------------
 void CGameRules::OnClientDisconnect(int channelId, EDisconnectionCause cause, const char* desc, bool keepClient)
 {
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	g_pGame->GetBotManager().OnClientDisconnected(channelId);
+#endif
 	if (m_pShotValidator)
 		m_pShotValidator->Disconnected(channelId);
 

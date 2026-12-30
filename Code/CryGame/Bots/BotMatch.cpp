@@ -1,4 +1,5 @@
 #include "PortIncludes.h"
+#include "CryGame/Bots/BotAdmin.h"
 #include "CryGame/Bots/BotLog.h"
 #include "BotMatch.h"
 #include "CryGame/Bots/BotModePlan.h"
@@ -133,6 +134,7 @@ void BotMatch::Unregister(EntityId id)
         int key=0;
         if (table->GetValue(name,key)) rules->ClearSynchedEntityValue(id,TSynchedKey(key));
     }
+    rules->ClearSynchedEntityValue(id,TSynchedKey(Admin::kKeyBot));
     if (IEntity* entity=gEnv->pEntitySystem->GetEntity(id))
         if (IScriptTable* actorTable=entity->GetScriptTable()) actorTable->SetToNull("warsBotParticipant");
     WB_LOG(0, "[WarsBots] Match participant removed EntityId=%u (scores cleared, no channel removed).",id);

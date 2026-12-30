@@ -13,6 +13,8 @@ struct IGameFramework;
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotProbeRunner.h"
 #include "CryGame/Bots/BotRemovalPolicy.h"
+#include "CryGame/Bots/BotAdmin.h"
+#include "CryGame/Bots/BotPanel.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -63,6 +65,10 @@ public:
 	// SPEC-005 commander (BotPSCapture.cpp): read-only walk over the bot instances.
 	template<class F> void ForEachBot(F f) const { for (const auto& e : m_bots) if (e.second) f(*e.second); }
 	int MaxBots() const;
+	BotPanel& Panel() { return m_panel; }
+	// Server: a "!wb ..." request of the player on this channel (BotAdmin.h). Checks the rights itself.
+	void HandleAdminRequest(int channel, const char* text);
+	void OnClientDisconnected(int channel) { m_adminRights.Disconnected(channel); }
 	const HqTank::Plan* TankPlan(int team) const
 	{
 		return m_config.EarnTacTank() && team>=1 && team<=2 ? &m_tankPlans[team] : nullptr;
@@ -103,7 +109,7 @@ public:
 	void ObserveProbeLine(const char* line);
 
 private:
-	BotInstance* Add(const Vec3* position, BotSkill skill, const BotStyle* style, bool startAI);
+	BotInstance* Add(const Vec3* position, BotSkill skill, const BotStyle* style, bool startAI, int team = 0);
 	BotInstance* AddWith(const Vec3* position, const BotProfile& profile, int number, bool startAI);
 	void RestoreRoster();
 	void RemoveInstance(BotInstance& instance);
@@ -112,13 +118,16 @@ private:
 	void EndLevel();
 	bool CanAccelerate() const;
 	void ResetQATime(const char* reason);
-	int FreeNumber() const;
+	int FreeNumber(int team = 0) const;
 	BotInstance* ByNumber(int number) const;
 	BotInstance* Selected() const;
 	std::vector<BotInstance*> Ordered() const;
 	void List() const;
 	void StatusReport();
 	void UpdateProbe();                  // DS-047
+	void PublishAdmin();                 // BotAdmin.h: limit, roster and rights for the panel
+	static bool TeamGame();
+	static bool LoopbackServer();
 
 	static BotManager* Self();
 	static void AddCommand(IConsoleCmdArgs* args);
@@ -129,6 +138,8 @@ private:
 	static void RulesInfoCommand(IConsoleCmdArgs* args); // C-109: wb_rules_info
 	static void MarkCommand(IConsoleCmdArgs* args);     // QoL: wb_mark [text] - owner marks a moment (client or server log)
 	static void ListCommand(IConsoleCmdArgs* args);
+	static void PanelCommand(IConsoleCmdArgs* args);      // client: wb_panel
+	static void AdminLoginCommand(IConsoleCmdArgs* args); // client: wb_admin_login <password>
 	static void StatusCommand(IConsoleCmdArgs* args);
 	static void DebugCommand(IConsoleCmdArgs* args);
 	static void SelectCommand(IConsoleCmdArgs* args);
@@ -197,6 +208,10 @@ private:
 	bool m_probeGoalDone=false;
 	bool m_probeObserving=false;
 	float m_probeNextGoalCheck=0;
+	BotPanel m_panel;
+	Admin::Rights m_adminRights;
+	float m_adminWait = 0;
+	int m_adminSequence = 0;
 };
 #endif
 }

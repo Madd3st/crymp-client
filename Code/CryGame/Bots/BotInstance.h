@@ -45,6 +45,7 @@ public:
 	int Number() const { return m_number; }
 	const char* Name() const { return m_name; }
 	const BotProfile& Profile() const { return m_profile; }
+	void SetProfile(const BotProfile& profile); // in place: position, weapons and score stay
 	BotBrain& Brain() { return m_brain; }
 	const BotBrain& Brain() const { return m_brain; }
 
@@ -74,6 +75,7 @@ private:
     unsigned m_physicsEpoch=0;
 	BotManager& m_owner;
 	const int m_number;
+	void MakeName();
 	char m_name[32] = {};
 	BotProfile m_profile;
 	EntityId m_entityId = 0;
