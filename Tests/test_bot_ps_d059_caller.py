@@ -47,7 +47,7 @@ struct IActorSystem { IActorIteratorPtr CreateActorIterator() { return IActorIte
 struct IGameFramework { IActorSystem* GetIActorSystem() { return &g_as; } } g_fw;
 struct CGame { IGameFramework* GetIGameFramework() { return &g_fw; } } g_game, *g_pGame = &g_game;
 struct CGameRules { int GetTeam(unsigned id) const { for (const IActor& a : g_actors) if (a.id == id) return a.team; return 0; } };
-struct TeamRuntime { std::map<int, float> lastEnemy; bool tac = false; };
+struct TeamRuntime { std::map<int, float> lastEnemy; bool tac = false, alarm = false; };
 struct Commander { TeamRuntime teams[3]; };
 '''
 

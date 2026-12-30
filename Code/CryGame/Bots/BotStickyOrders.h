@@ -12,6 +12,14 @@ namespace WarsBots {
 
 using TeamPathCost = std::function<float(unsigned bot, int target)>;   // metres; >= 1e8 = unknown
 
+// The enemy can order a TAC tank soon: it holds the prototype and its team energy passed the public 90 mark.
+inline bool TankAlarm(const std::vector<TeamTarget>& targets, int team, float enemyEnergy)
+{
+	if (enemyEnergy < 90.f) return false;
+	for (const TeamTarget& t : targets) if (t.kind == PsKind::Prototype && t.owner != 0 && t.owner != team) return true;
+	return false;
+}
+
 inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& targets, std::vector<TeamBot> bots, int team,
 	float now, TeamEvent event, const std::vector<TeamOrder>& prev, const TeamPlanConfig& cfg, const TeamPathCost& cost)
 {
@@ -31,6 +39,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	});
 	const bool protoFirst = !freeT.empty() && freeT[0].kind == PsKind::Prototype && (n >= cfg.prototypeFrom || freeT.size() == 1);
 	const bool reserveOnly = protoFirst && freeT.size() == 1;   // one pair there, the others are a reserve
+	const bool alarm = protoFirst && cfg.tankAlarm;             // a second pair joins the first on the prototype
 	const TeamTarget* mandatory = nullptr;
 	const std::vector<const TeamTarget*> guard = D059Guards(targets, owned, n, freeT.empty(), cfg, mandatory);
 
@@ -132,6 +141,13 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 
 	auto attackers = [&](int id) { int c = 0; for (const TeamOrder& o : out) if (attacks(o) && o.target == id) ++c; return c; };
 	auto pairOn = [&](int id) { for (const TeamOrder& o : out) if (attacks(o) && o.target == id) return o.pair; return 0; };
+	auto needProto = [&]
+	{
+		int first = 0, pairs = 0;
+		for (const TeamOrder& o : out)
+			if (attacks(o) && o.target == freeT[0].id && (!pairs || o.pair != first)) { if (!pairs) first = o.pair; ++pairs; if (pairs == 2) break; }
+		return pairs < (alarm ? 2 : 1);
+	};
 	auto newPair = [&]
 	{
 		for (int id = 1;; ++id)
@@ -159,7 +175,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 	for (const std::vector<TeamBot>& g : groups)
 	{
 		const TeamTarget* pick = nullptr;
-		if (protoFirst && attackers(freeT[0].id) == 0) pick = &freeT[0];
+		if (protoFirst && needProto()) pick = &freeT[0];
 		else if (!freeT.empty())
 		{
 			// best class first: a lone attacker to join, an open target, else the least crowded one; the prototype never doubles
@@ -214,8 +230,8 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 		const float w = groupWalk(s.live, t);
 		if (!mover || w < bestWalk) { mover = &s; open = &t; why = reason; bestWalk = w; }
 	};
-	if (protoFirst && attackers(freeT[0].id) == 0)          // D-057: one pair always goes for the prototype
-		for (const Squad& s : squads) offer(s, freeT[0], "prototype");
+	if (protoFirst && needProto())      // D-057: one pair always goes for the prototype
+		for (const Squad& s : squads) if (s.target != freeT[0].id) offer(s, freeT[0], alarm ? "alarm" : "prototype");
 	if (!mover)
 		for (const TeamTarget& t : freeT)
 		{
@@ -224,7 +240,7 @@ inline std::vector<TeamOrder> PlanStickyOrders(const std::vector<TeamTarget>& ta
 			{
 				bool doubled = false;
 				for (const Squad& x : squads) doubled |= x.pair != s.pair && x.target == s.target;
-				if (doubled) offer(s, t, "spread");
+				if (doubled && !(alarm && s.target == freeT[0].id)) offer(s, t, "spread");
 				else if (!s.inside && now - s.begun >= cfg.giveUp) offer(s, t, "stalled");
 			}
 		}

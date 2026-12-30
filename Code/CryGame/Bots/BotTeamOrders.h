@@ -105,6 +105,7 @@ struct TeamPlanConfig
 	int maxDefenders = 2;      // D-059 (owner 09.11): no neutral point left -> at most 2 defenders per team (prototype apart)
 	float releaseAfter = 45.f; // D-059: a point with no enemy within 40 m for 45 s loses its defender, who attacks
 	float giveUp = 240.f;      // a pair that has not taken its target by then may try another free one
+	bool tankAlarm = false;    // wb_bot_tank_alarm: the enemy holds the prototype and has the energy for a TAC tank
 	bool teamHasTac = false;   // D-059: the team has had a TACGun (native inventory, sticky for the level; engine side)
 };
 

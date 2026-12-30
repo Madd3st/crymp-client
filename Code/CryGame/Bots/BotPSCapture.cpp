@@ -327,6 +327,7 @@ struct TeamRuntime
 	std::map<int, float> ownedSec;       // PS OWN
 	std::map<int, int> lost, recaptured;
 	std::map<int, float> lastEnemy;      // D-059: last time an enemy was within 40 m of the team's point (capture counts)
+	bool alarm = false;                  // wb_bot_tank_alarm
 	bool tac = false;                    // D-059: a living team member has had a TACGun (native inventory, sticky for the level)
 	std::map<unsigned, Vec3> holdPos;    // SPEC-005b p. 3: defender positions
 };
@@ -482,7 +483,19 @@ TeamPlanConfig PlanConfig(const TeamRuntime& tr)
 {
 	TeamPlanConfig cfg;
 	cfg.teamHasTac = tr.tac;
+	cfg.tankAlarm = tr.alarm;
 	return cfg;
+}
+
+// The same numbers the HUD shows both teams (GetTeamStatus); the game announces 90 and 100 energy to everybody.
+bool EnemyTankNear(CGameRules& rules, int team, const std::vector<TeamTarget>& targets)
+{
+	const int enemy = 3 - team;
+	const TSynchedKey key = TSynchedKey(300 + enemy);
+	float power = 0.f;
+	if (rules.GetSynchedGlobalValueType(key) == SynchedValueType::Int) { int p = 0; rules.GetSynchedGlobalValue(key, p); power = float(p); }
+	else rules.GetSynchedGlobalValue(key, power);
+	return TankAlarm(targets, team, power);
 }
 
 // Use the same native area as capture, both for guard handover and the order timeout.
@@ -654,6 +667,9 @@ bool Tick(Commander& c, CGameRules& rules, float now, int respawnTeam)
 		for (auto h = tr.holdPos.begin(); h != tr.holdPos.end();) h = roster.count(h->first) ? std::next(h) : tr.holdPos.erase(h);
 		if (now < tr.nextPlan && tr.pending == TeamEvent::None && !anyRespawn) continue;
 		tr.nextPlan = now + 5.f;
+		const bool alarm = BotConfig::Get().tankAlarm == 1 && EnemyTankNear(rules, team, targets);
+		if (alarm != tr.alarm) WB_LOG(1, "[WarsBots] PS ALARM team=%d on=%d t=%.1f.", team, alarm ? 1 : 0, now);
+		tr.alarm = alarm;
 		for (TeamBot& b : bots)
 		{
 			const auto pos = where.find(b.id);

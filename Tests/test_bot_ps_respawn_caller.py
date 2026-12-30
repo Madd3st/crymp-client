@@ -54,7 +54,13 @@ struct BotInstance {
     bool AIEnabled() const { return true; }
     const BotInstance& Profile() const { return *this; }
 };
-struct CGameRules { int GetTeam(unsigned id) const { return id == 4 ? 2 : 1; } } rules;
+using TSynchedKey = unsigned short;
+enum class SynchedValueType { Int, Float };
+struct CGameRules {
+    int GetTeam(unsigned id) const { return id == 4 ? 2 : 1; }
+    SynchedValueType GetSynchedGlobalValueType(TSynchedKey) const { return SynchedValueType::Float; }
+    template<class T> void GetSynchedGlobalValue(TSynchedKey, T& v) const { v = 0; }
+} rules;
 CActor actors[] = {{1}, {2}, {3}, {4}, {5}};
 struct ILevel {
     ILevel* GetIGameFramework() { return this; }
@@ -73,7 +79,7 @@ struct Clock {
     float now = 296.20f;
     float GetCurrTime() const { return now; }
 } timer, *gEnv = &timer;
-struct BotConfig { int psHold = 1, psVehicles = 1, pathTrace = 1; static BotConfig Get() { return {}; } };
+struct BotConfig { int psHold = 1, psVehicles = 1, pathTrace = 1, tankAlarm = 0; static BotConfig Get() { return {}; } };
 int snapshots;
 void PSCaptureSnapshot(std::vector<PsCapturePoint>& out, CGameRules&, void*) {
     ++snapshots;

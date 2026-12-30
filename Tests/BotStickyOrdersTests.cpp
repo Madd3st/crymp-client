@@ -278,6 +278,25 @@ int main()
 			prev = o;
 		}
 	}
+	// Tank alarm: exactly one more pair joins the prototype, stays there, and leaves when the alarm is over.
+	for (int n : {6, 7})
+	{
+		TeamPlanConfig calm, alarm; alarm.tankAlarm = true;
+		const TeamPathCost none;
+		std::vector<TeamTarget> m = Map();
+		CHECK(!TankAlarm(m, 1, 100.f));
+		At(m, 344).owner = 2;
+		CHECK(TankAlarm(m, 1, 90.f) && !TankAlarm(m, 1, 89.f) && !TankAlarm(m, 2, 100.f));
+		auto b = Bots(n);
+		Orders o = PlanStickyOrders(m, b, 1, 0, TeamEvent::None, {}, calm, none);
+		const int first = On(o, 344, false); CHECK(first == 2 || first == 3);
+		o = PlanStickyOrders(m, b, 1, 30, TeamEvent::None, o, alarm, none);
+		CHECK(On(o, 344, false) == first + 2);
+		for (int t = 35; t < 200; t += 5) { o = PlanStickyOrders(m, b, 1, float(t), TeamEvent::None, o, alarm, none); CHECK(On(o, 344, false) == first + 2); }
+		for (int t = 200; t < 260; t += 5) o = PlanStickyOrders(m, b, 1, float(t), TeamEvent::None, o, calm, none);
+		std::set<int> pairs; for (const TeamOrder& x : o) if (x.target == 344) pairs.insert(x.pair);
+		CHECK(pairs.size() == 1);   // whichever group stays, 2 or 3 bots
+	}
 	// 9. Toy matches: most orders are carried through. The removed list-index planner took 979 points on the same seeds
 	//    and dropped 5719 of its 8374 orders.
 	Score sum;
