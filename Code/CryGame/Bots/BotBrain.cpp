@@ -274,6 +274,12 @@ void BotBrain::Update(BotInstance& bot, float dt)
         m_rangeTrace=m_rangeStopped=0;
         if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
     }
+    if (BotConfig::Get().moveTrace && BotConfig::Get().psVehicles==1 && m_blackboard.swimming &&
+        !actor.GetLinkedVehicle() && !m_ride.vehicle && m_now>=m_nextBoatTrace)
+    {
+        m_nextBoatTrace=m_now+1.f;
+        TraceNearbyBoat(actor);
+    }
     if (m_ride.vehicle && DriveRide(actor)) return;
     if ((m_tank.actor || BotConfig::Get().qaHqTank==1 || BotConfig::Get().EarnTacTank()) && UpdateHqTank(actor,decisionTime)) return;
     if (BotConfig::Get().qaMotion && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;

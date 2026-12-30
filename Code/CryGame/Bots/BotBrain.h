@@ -29,6 +29,7 @@
 #include "CryGame/Bots/BotPsHold.h"
 struct IConsoleCmdArgs;
 class CPlayer;
+struct IVehicle;
 class CGameRules;
 struct IActor;
 namespace WarsBots
@@ -117,6 +118,9 @@ private:
     } m_tank;
     bool UpdateHqTank(CPlayer&,float);
     void EndHqTank(CPlayer*,const char*);
+    float m_nextBoatTrace=0;
+    void TraceNearbyBoat(CPlayer&);
+    static bool AvailableDriver(CGameRules&,IVehicle&,EntityId);
     bool TryRide(CPlayer&,CGameRules&,const PsCapturePoint&,float,bool range=false);
     bool DriveRide(CPlayer&);
     bool DriveRange(CPlayer&,float);

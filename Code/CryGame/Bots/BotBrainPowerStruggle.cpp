@@ -538,6 +538,52 @@ bool BotBrain::DriveRide(CPlayer& actor)
     return true;
 }
 
+namespace
+{
+constexpr float rideRadius=36.f;
+bool RideBoat(const char* cls)
+{
+    return !std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
+}
+}
+
+bool BotBrain::AvailableDriver(CGameRules& rules,IVehicle& vehicle,EntityId id)
+{
+    auto* seat=vehicle.GetSeatById(1);
+    if (!seat || !seat->IsDriver() || seat->IsLocked() || seat->GetPassenger() || vehicle.GetStatus().vel.GetLength()>1.f) return false;
+    bool reserved=false;
+    g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
+        if (b.GetActor() && b.GetActor()->GetHealth()>0 && b.Brain().m_ride.vehicle==vehicle.GetEntityId()) reserved=true;
+    });
+    return !reserved && DriverAllowed(rules,*vehicle.GetEntity(),id);
+}
+
+// Sample outside TryRide: sub exit, combat or cooldown can skip selection entirely.
+// A free driver's seat does not imply a navigable crossing or a useful route.
+void BotBrain::TraceNearbyBoat(CPlayer& actor)
+{
+    auto* rules=g_pGame->GetGameRules();
+    auto* vehicles=g_pGame->GetIGameFramework()->GetIVehicleSystem();
+    if (!rules || !vehicles || !BotMatch::IsPowerStruggle(*rules)) return;
+    const EntityId id=actor.GetEntityId();
+    const Vec3 pos=actor.GetEntity()->GetWorldPos();
+    float nearest=rideRadius*rideRadius;
+    EntityId boat=0;
+    auto it=vehicles->CreateVehicleIterator();
+    while (IVehicle* v=it->Next())
+    {
+        IEntity* e=v->GetEntity();
+        if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed() || !RideBoat(e->GetClass()->GetName())) continue;
+        const float gap=(e->GetWorldPos()-pos).GetLengthSquared();
+        if (gap>nearest || !AvailableDriver(*rules,*v,id)) continue;
+        nearest=gap;
+        boat=e->GetId();
+    }
+    if (boat)
+        WB_LOG(1,"[WarsBots] RIDE nearby actor=%u team=%d vehicle=%u gap=%.1f sub=%d cooldown=%d",id,
+            rules->GetTeam(id),boat,std::sqrt(nearest),int(m_subSwim),int(m_now<m_nextVehicle));
+}
+
 bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& point,float dt,bool range)
 {
     auto* mesh=CurrentNavMesh();
@@ -584,24 +630,18 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             IEntity* e=v->GetEntity();
             if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed()) continue;
             const Vec3 p=e->GetWorldPos();
-            if ((p-pos).GetLengthSquared()>36.f*36.f) continue;
+            if ((p-pos).GetLengthSquared()>rideRadius*rideRadius) continue;
             if (range)
             {
                 const Vec3 fixture=point.id==243 ? Vec3(2081.f,1872.f,100.f) : Vec3(1974.f,1523.f,102.f);
                 if ((p-fixture).GetLength()>5.f) continue;
             }
             const char* cls=e->GetClass()->GetName();
-            const bool boat=!std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
+            const bool boat=RideBoat(cls);
             // From a deck the straight-line estimate ignores the long swim around the hull.
             if (boat && !m_blackboard.swimming && (p-pos).GetLength()>4.5f) continue;
             if (!boat && std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
-            auto* seat=v->GetSeatById(1);
-            if (!seat || !seat->IsDriver() || seat->IsLocked() || seat->GetPassenger() || v->GetStatus().vel.GetLength()>1.f) continue;
-            bool reserved=false;
-            g_pGame->GetBotManager().ForEachBot([&](const BotInstance& b){
-                if (b.GetActor() && b.GetActor()->GetHealth()>0 && b.Brain().m_ride.vehicle==e->GetId()) reserved=true;
-            });
-            if (reserved || !DriverAllowed(rules,*e,id)) continue;
+            if (!AvailableDriver(rules,*v,id)) continue;
             auto deep=[&](const RidePoint& q){
                 ray_hit hit;
                 return !gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(q[0],q[1],sea+0.25f),Vec3(0,0,-1.55f),
