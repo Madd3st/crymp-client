@@ -137,6 +137,7 @@ void BotBrain::ResetLife()
 	m_patrolUntil = 0;
 	m_detour = false; m_blockedSince = 0; m_chaseBlockedSince = 0; m_shotBlockedSince = 0;
 	m_path.clear(); m_pathIndex = 0; m_cornerFor = size_t(-1); m_cornerSlow = false; m_nextRepath = 0; m_minRepath = 0; m_meshPathActive = false; m_pathLinks.clear(); m_link.Reset();
+	m_pathClearance=false; m_clearanceRawPath.clear();
 	if (m_ladder.Active() || m_ladderNativeLocked) m_ladderCancelPending = true;
 	m_ladder.Reset(); m_ladderNativeLocked = false;
 	m_vantage.Reset(CurrentVantage(),m_number);

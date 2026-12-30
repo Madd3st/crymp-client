@@ -18,6 +18,17 @@ namespace WarsBots {
 
 struct CornerPlan { float x = 0, y = 0; float turnDeg = 0; bool moved = false; };
 
+// Angle only for routes whose clearance is already planned. No second offset.
+inline float CornerTurnAngle(const float* prev,const float* corner,const float* next)
+{
+	float ux=corner[0]-prev[0],uy=corner[1]-prev[1],vx=next[0]-corner[0],vy=next[1]-corner[1];
+	const float lu=std::sqrt(ux*ux+uy*uy),lv=std::sqrt(vx*vx+vy*vy);
+	if (lu<1e-3f || lv<1e-3f) return 0;
+	ux/=lu; uy/=lu; vx/=lv; vy/=lv;
+	const float c=ux*vx+uy*vy;
+	return std::acos(c < -1 ? -1.0f : (c > 1 ? 1.0f : c))*57.29578f;
+}
+
 inline CornerPlan OffsetCorner(const float* prev, const float* corner, const float* next, float dist = 0.15f, float minTurnDeg = 10.0f)
 {
 	CornerPlan out; out.x = corner[0]; out.y = corner[1];

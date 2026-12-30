@@ -90,7 +90,9 @@ struct Resettable {void Reset(){} };struct Combat {void StopFire(){}};struct Loc
 #define WB_LOG(...) ((void)0)
 #define WBI(f,v) (m_intent.f=(v))
 #define WBI_MOVETO(d,a) do{m_intent.destination=(d);m_intent.aim=(a);}while(0)
-struct BotBrain { BB m_blackboard; Intent m_intent; BotTrapWatchdog m_trap;TrapLastResort m_trapResort;float m_now=0,m_trapStepUntil=0,m_nextRepath=0,m_minRepath=0;bool m_trapResortJump=false,m_cornerSlow=false,m_unstickJumped=false;Vec3 m_trapStepGoal,m_trapDirection,m_unstickBack{0,-5,0},m_unstickWait{0,4,0};std::vector<Vec3> m_path;std::vector<int> m_pathLinks;size_t m_pathIndex=0,m_cornerFor=0;Resettable m_link;Combat m_combat;Loco m_locomotion;
+struct BotBrain { BB m_blackboard; Intent m_intent; BotTrapWatchdog m_trap;TrapLastResort m_trapResort;float m_now=0,m_trapStepUntil=0,m_nextRepath=0,m_minRepath=0;bool m_trapResortJump=false,m_cornerSlow=false,m_unstickJumped=false;Vec3 m_trapStepGoal,m_trapDirection,m_unstickBack{0,-5,0},m_unstickWait{0,4,0};std::vector<Vec3> m_path;
+    bool m_pathClearance=false; std::vector<Vec3> m_clearanceRawPath;
+    std::vector<int> m_pathLinks;size_t m_pathIndex=0,m_cornerFor=0;Resettable m_link;Combat m_combat;Loco m_locomotion;
  bool RunTrapResort(CPlayer&,const Vec3&);
 };
 '''
@@ -98,6 +100,11 @@ main=r'''
 #include <cassert>
 int main() {
     BotBrain b; CPlayer actor; Vec3 p;
+    BotBrain freed;
+    freed.m_pathClearance=true;freed.m_clearanceRawPath.push_back(p);
+    freed.m_trapResort.Begin(0,0,0);
+    freed.m_now=2;freed.RunTrapResort(actor,Vec3{3,0,0});
+    assert(!freed.m_pathClearance && freed.m_clearanceRawPath.empty());
     b.m_intent.destination={10,0,0};
     b.m_trapResort.Begin(0,0,0);
     b.RunTrapResort(actor,p);

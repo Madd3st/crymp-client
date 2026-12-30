@@ -16,6 +16,7 @@ int main(){
  assert(config.clientSmooth==1 && config.botNavmesh==1 && config.jumpLinks==1 && config.weaponHandling==1 && config.tactics==1);
  assert(config.threatScan==1 && config.spectatorAim==1 && config.difficulty==1 && config.finish==1 && config.firstPrimary==1);
  assert(config.jumpSanity==1 && config.corners==1);
+ assert(config.cornerClearance==0);
  // D-038: trial and keep-debug stay OFF; PS flags unchanged.
  assert(config.ladder==0 && config.vantage==0 && config.pathProgress==0 && config.sniperReach==0);
  assert(config.goalArbiter==0 && config.nameProfile==0 && config.withdrawCover==0);

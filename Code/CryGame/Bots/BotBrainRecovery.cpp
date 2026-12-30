@@ -29,6 +29,7 @@ bool BotBrain::RecoverTrap(CPlayer& actor)
         if (level==1)
         {
             m_path.clear();m_pathIndex=0;m_cornerFor=size_t(-1);m_nextRepath=m_minRepath=0;m_pathLinks.clear();m_link.Reset();
+            m_pathClearance=false;m_clearanceRawPath.clear();
         }
         else if (level==2 || level==3)
         {
@@ -74,6 +75,7 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
             actor.GetEntityId(),m_trapResort.Attempt(),m_trapResort.Moved(p.x,p.y),p.x,p.y,p.z);
         m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapResortJump=false;
         m_path.clear();m_pathIndex=0;m_cornerFor=size_t(-1);m_nextRepath=m_minRepath=0;m_pathLinks.clear();m_link.Reset();
+        m_pathClearance=false;m_clearanceRawPath.clear();
         return false;
     }
     if (act==TrapResortAction::Kill)

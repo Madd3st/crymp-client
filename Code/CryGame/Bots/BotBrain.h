@@ -230,6 +230,8 @@ private:
 	Vec3 Steer(const Vec3& feet, const Vec3& goal, int squadTarget = 0);
 	std::vector<Vec3> m_path;
 	bool m_meshPathActive = false; // m_path came from the Detour navmesh
+	bool m_pathClearance = false;
+	std::vector<Vec3> m_clearanceRawPath; // restore exact legacy points if the comparison flag is switched off
 	size_t m_pathIndex = 0;
 	size_t m_cornerFor = size_t(-1); CornerPlan m_cornerPlan; Vec3 m_pathStart = Vec3(0, 0, 0); bool m_cornerSlow = false; // wb_bot_corners v2
 	std::vector<NavPathLink> m_pathLinks; // C-036: links on m_path (corner = take-off index)

@@ -77,12 +77,16 @@ def main():
     check('if (myTeam <= 0) return 0;' in allies and 'UnstickAlly(myTeam' in allies, 'allies: same non-zero team, none in IA')
     check(re.search(r'GetEntityId\(\)\s*==\s*me', allies) is not None and 'bot->GetActor()' in allies, 'allies: own actor skipped, owned actors only')
     check(re.search(r'const auto before=tracing \? PathThreadSample::Read\(\) : PathThreadSample\{\};\s*'
-                    r'const auto queryStart = std::chrono::steady_clock::now\(\);\s*'
-                    r'found = mesh->FindPathLinks\(.*?\);\s*'
+                    r'const auto queryStart = std::chrono::steady_clock::now\(\);.*?'
+                    r'found = mesh->FindPathLinks\(.*?\);.*?'
                     r'const float queryMs=std::chrono::duration<float, std::milli>\(std::chrono::steady_clock::now\(\) - queryStart\).count\(\);\s*'
                     r'const auto after=tracing \? PathThreadSample::Read\(\) : PathThreadSample\{\};\s*'
                     r'PathQueryTimed\(queryMs,', brain, re.S) is not None,
           'D-042: every FindPathLinks of the brain is timed')
+    steer = body(brain, 'Vec3 BotBrain::Steer(')
+    check(steer.index('const auto queryStart') < steer.index('mesh->FindPathLinks(')
+          < steer.index('mesh->ClearPathCorners(') < steer.index('const float queryMs'),
+          'D-042: route clearance is included in query timing')
     check(brain.count('mesh->FindPathLinks(') == 1, 'D-042: no untimed FindPathLinks in the brain')
     timed = code(body(nav, 'void PathQueryTimed('))
     check('BotConfig::Get().unstick' not in timed, 'D-042: timing does not depend on wb_bot_unstick (control run measured too)')

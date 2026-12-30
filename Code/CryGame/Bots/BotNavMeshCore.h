@@ -95,6 +95,14 @@ public:
 	// the bot cuts the turn into the wall the corner was going around.
 	bool RayClear(const float* a, const float* b, const NavQueryBounds* startBounds = nullptr) const;
 	bool WallClearance(const float* p, float maxRadius, float& dist, float* dirXY) const;
+	// Opt-in route postprocess; never changes success, endpoints, water or off-mesh links.
+	// Returns moved count, or -1 for a mixed/water route (keep the legacy follower).
+	int ClearPathCorners(const float* start, std::vector<float>& xyz, const std::vector<NavPathLink>& links, bool knownDryRoute=false) const;
+	// Optional diagnostic: 0 clear, 1 projection, 2 ray, 3 water, 4 height.
+	bool DryWalkSegment(const float* a, const float* b, int* failure=nullptr) const;
+	bool ClearanceProject(const float* p, float* out) const;
+	// Nearby boundary segments as XY pairs. Also used by the offline door audit.
+	bool ClearanceWalls(const float* p, std::vector<float>& walls) const;
 	// Corner path start -> goal, excluding start (like BotNav::FindPath). False with a reason when either end is off
 	// the mesh or the goal is in another connected part (Detour would return a partial path).
 	bool FindPath(const float* start, const float* goal, std::vector<float>& xyz, const char** reason = nullptr) const;
@@ -130,7 +138,7 @@ public:
 	// water ref (hole) or a non-water ref fails closed: it never falls back to the dry/seabed/stacked floor. The dry
 	// start (no bounds) and the goal keep the existing dry behavior.
 	bool FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr, int* nodes = nullptr) const;
+		const char** reason = nullptr, const NavQueryBounds* startBounds = nullptr, int* nodes = nullptr, bool* dryRoute = nullptr) const;
 
 	// SPEC-004: true only when Detour was built with DT_VIRTUAL_QUERYFILTER (CMake/CI); otherwise the cost layer is inert.
 	static bool CostLayerAvailable();
@@ -157,6 +165,8 @@ public:
 	unsigned long long PolyAt(const float* p) const { return Nearest(p, nullptr, 1.0f, 1.0f, 2.0f); }
 
 private:
+	unsigned long long ClearanceRef(const float* p,float* out) const;
+	bool DryRay(unsigned long long ref,const float* a,const float* b, int* failure=nullptr) const;
 	unsigned long long Nearest(const float* p, float* snapped, float side, float up, float down) const;
 	bool IsWaterPoly(unsigned long long ref) const;
 	unsigned long long StartRef(const float* start, float* snapped, const NavQueryBounds* bounds, bool* notWater = nullptr) const;
