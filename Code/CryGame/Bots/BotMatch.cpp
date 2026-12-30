@@ -129,7 +129,8 @@ void BotMatch::Unregister(EntityId id)
     if (table->GetValue("warsBotsPSAttached",attached) && attached &&
         !Script::CallMethod(table,"WarsBotsUnregister",ScriptHandle(id)))
         WB_LOG(0,"[WarsBots] PS unregister failed EntityId=%u.",id);
-    for (const char* name : {"SCORE_KILLS_KEY","SCORE_DEATHS_KEY","SCORE_HEADSHOTS_KEY","SCORE_PING_KEY"})
+    for (const char* name : {"SCORE_KILLS_KEY","SCORE_DEATHS_KEY","SCORE_HEADSHOTS_KEY","SCORE_PING_KEY",
+                             "SCORE_TEAMKILLS_KEY","SCORE_SELFKILLS_KEY"})
     {
         int key=0;
         if (table->GetValue(name,key)) rules->ClearSynchedEntityValue(id,TSynchedKey(key));

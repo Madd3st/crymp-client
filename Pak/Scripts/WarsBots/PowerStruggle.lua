@@ -6,45 +6,12 @@ function WarsBotsPS:Attach(rules)
     if rules.warsBotsPSAttached then return; end
     self.rules = rules;
     rules.botPlayers = rules.botPlayers or {};
-    local function registered(entity)
-        return entity.warsBot == true and rules.botPlayers[entity.id] == true;
-    end
-    local function scoringBot(entity)
-        return entity and entity.actor and registered(entity) and not entity.actor:IsPlayer()
-            and System.GetEntity(entity.id) == entity;
-    end
-
-    local originalScores = rules.ProcessScores;
-    if originalScores then
-        rules.ProcessScores = function(self, hit, tk)
-            local target, shooter = hit.target, hit.shooter;
-            local victim = scoringBot(target);
-            local killer = scoringBot(shooter);
-            if not victim and not killer then return originalScores(self, hit, tk); end
-            if self:GetState() == "PostGame" then return; end
-
-            -- Keep human scores and all PP/CP in the original PS handler.
-            local deaths = victim and self:GetPlayerDeaths(target.id);
-            local kills = killer and self:GetPlayerScore(shooter.id);
-            originalScores(self, hit, tk);
-            if victim and self:GetPlayerDeaths(target.id) == deaths then
-                self:Award(target, 1, 0, 0);
-            end
-            if killer and self:GetPlayerScore(shooter.id) == kills then
-                -- TeamInstantAction computes tk only for player shooters.
-                local team = self.game:GetTeam(shooter.id);
-                if shooter == target or tk or (team ~= 0 and team == self.game:GetTeam(target.id)) then
-                    self:Award(shooter, 0, -1, 0);
-                else
-                    self:Award(shooter, 0, 1, self:IsHeadShot(hit) and 1 or 0);
-                end
-            end
-        end
-    end
-
     -- Only match participants use PvP scaling. Keep native NPC and world damage.
     local original = rules.GetDamageTable;
     if original then
+        local function registered(entity)
+            return entity.warsBot == true and rules.botPlayers[entity.id] == true;
+        end
         rules.GetDamageTable = function(self, source, target)
             if self == rules and self.DamagePlayerToPlayer and source and source.actor and target and target.actor then
                 local s, t = registered(source), registered(target);
