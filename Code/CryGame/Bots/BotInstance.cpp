@@ -272,8 +272,9 @@ void BotInstance::TracePhysics(const char* phase,float elapsed) const
     else WB_LOG(1,"[WarsBots] BODY LIVING actor=%u epoch=%u spawn=%u phase=%s supported=0.",m_entityId,m_physicsEpoch,m_lastSpawnLocation,phase);
 }
 
-// A destroyed vehicle can disappear before seat Exit clears the game-layer
-// collider request. A wave revive then has a living actor with no movement.
+// A tank hides its driver. If the vehicle disappears before the normal
+// seat exit, a wave revive can leave a hidden actor with an active collider.
+// Player::PrePhysicsUpdate skips hidden actors before applying bot movement.
 static void RestoreDriverBody(CActor& actor, EntityId oldVehicle)
 {
 	if (!oldVehicle || actor.GetHealth()<=0 || actor.GetLinkedVehicle() || actor.GetSpectatorMode()) return;
@@ -283,14 +284,31 @@ static void RestoreDriverBody(CActor& actor, EntityId oldVehicle)
 	IPhysicalEntity* body=entity->GetPhysics();
 	auto* anim=actor.GetAnimatedCharacter();
 	if (!body || body->GetType()!=PE_LIVING || !anim) return;
+	if (parent)
+	{
+		actor.LinkToVehicle(0);
+		if (entity->GetParent() || actor.GetLinkedVehicle()) return;
+	}
+	const bool hidden=entity->IsHidden(), invisible=entity->IsInvisible();
+	if (hidden) entity->Hide(false);
+	if (invisible) entity->Invisible(false);
+	// Visibility changes can replace the physics proxy.
+	body=entity->GetPhysics();
+	if (!body || body->GetType()!=PE_LIVING) return;
+	pe_params_flags flags;
+	const bool disabled=body->GetParams(&flags) && !is_unused(flags.flags) && (flags.flags & pef_disabled);
+	if (disabled)
+	{
+		entity->EnablePhysics(true);
+		body=entity->GetPhysics();
+		if (!body || body->GetType()!=PE_LIVING) return;
+	}
 	pe_player_dynamics dynamics;
 	const int active=body->GetParams(&dynamics) && !is_unused(dynamics.bActive) ? dynamics.bActive : -1;
 	const auto mode=anim->GetPhysicalColliderMode();
-	WB_LOG(1,"[WarsBots] PS DRIVER REVIVE actor=%u vehicle=%u parent=%u mode=%d active=%d",
-		entity->GetId(),oldVehicle,parent?parent->GetId():0,int(mode),active);
-	if (parent)
-		actor.LinkToVehicle(0); // native detach, same vehicle only
-	else if (mode==eColliderMode_Disabled || active==0)
+	WB_LOG(1,"[WarsBots] PS DRIVER REVIVE actor=%u vehicle=%u parent=%d hidden=%d invisible=%d disabled=%d mode=%d active=%d",
+		entity->GetId(),oldVehicle,int(parent!=nullptr),int(hidden),int(invisible),int(disabled),int(mode),active);
+	if (mode==eColliderMode_Disabled || active==0)
 	{
 		anim->ForceRefreshPhysicalColliderMode();
 		anim->RequestPhysicalColliderMode(eColliderMode_Undefined,eColliderModeLayer_Game,"WarsBots PS vehicle revive");
@@ -308,7 +326,8 @@ void BotInstance::Update(float dt)
         if (m_lastHealth<=0 && m_lastLiveVehicle)
         {
             CGameRules* rules=g_pGame ? g_pGame->GetGameRules() : nullptr;
-            if (rules && BotMatch::IsPowerStruggle(*rules) && BotMatch::IsBot(*rules,m_entityId))
+            if (rules && BotMatch::IsPowerStruggle(*rules) && BotMatch::IsBot(*rules,m_entityId)
+                && sampled->GetGameObject()->GetAspectProfile(eEA_Physics)==eAP_Alive)
             {
                 RestoreDriverBody(*sampled,m_lastLiveVehicle);
                 BeginPhysicsProbe("vehicle_wave");
