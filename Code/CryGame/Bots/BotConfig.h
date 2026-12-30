@@ -70,6 +70,7 @@ struct BotConfig {
  int qaHqTank=0;
  int psTacTank=0;
  int launcher=0;      // buy a rocket launcher and use it against closed vehicles, default OFF
+ int pairRally=0;     // the front bot of a pair waits for its partner before an enemy point, default OFF
  int psForwardSpawn=0; // respawn in the team's captured bunker nearest to the order target, default OFF
  bool EarnTacTank() const { return psTacTank==1 && qaHqTank!=1; }
  int qaMotion=0;

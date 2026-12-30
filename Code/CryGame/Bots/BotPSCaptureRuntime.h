@@ -18,6 +18,8 @@ unsigned PSForwardSpawn(unsigned actor, int team, CGameRules& rules);
 // SPEC-005 stage 1 (wb_bot_ps_squads 1): the commander task of this bot, or null (dead, not in a team, no navmesh).
 // Ticks the team commander (4 Hz, plans every 5 s and on events); BotPSCapture.cpp.
 const TeamOrder* PSTeamOrder(unsigned actor, int team, CGameRules& rules);
+// Nearest living teammate that attacks the same target.
+bool PSPartner(unsigned actor, int team, int target, const Vec3& from, Vec3& at);
 // SPEC-005b (wb_bot_ps_hold 1): what a defender of `target` (owned by `team`) needs from the commander.
 struct PsHoldInfo
 {

@@ -734,6 +734,22 @@ unsigned PSForwardSpawn(unsigned actor, int team, CGameRules& rules)
 	return group;
 }
 
+bool PSPartner(unsigned actor, int team, int target, const Vec3& from, Vec3& at)
+{
+	if (team < 1 || team > 2) return false;
+	float best = 1e9f;
+	for (const TeamOrder& o : Cmd().teams[team].orders)
+	{
+		if (o.bot == actor || o.hold || o.target != target) continue;
+		IActor* mate = g_pGame->GetIGameFramework()->GetIActorSystem()->GetActor(EntityId(o.bot));
+		if (!mate || mate->GetHealth() <= 0) continue;
+		const Vec3 pos = mate->GetEntity()->GetWorldPos();
+		const float d = (pos-from).GetLength();
+		if (d < best) { best = d; at = pos; }
+	}
+	return best < 1e9f;
+}
+
 bool PSBothTeamsInside(int target)
 {
     const auto& occupied = Cmd().contested;

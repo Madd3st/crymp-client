@@ -27,6 +27,7 @@
 #include "CryGame/Bots/BotPSCapture.h"
 #include "CryGame/Bots/BotPSBuy.h"
 #include "CryGame/Bots/BotPsHold.h"
+#include "CryGame/Bots/BotPairRally.h"
 struct IConsoleCmdArgs;
 class CPlayer;
 class CGameRules;
@@ -98,6 +99,7 @@ private:
     bool UpdateUpgrade(BotInstance& bot,CPlayer& actor,IActor* enemy,float decisionTime,bool socomQA,bool force=false);
     void UpdateRoam(BotInstance& bot,CPlayer& actor,float decisionTime);
 	bool UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-048 #3
+	bool UpdatePairRally(const PsCapturePoint& point,int team,const Vec3& feet);
 	bool UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet); // SPEC-005
 	bool UpdatePSHold(CPlayer& actor,const PsCapturePoint& point,int team,const Vec3& feet); // SPEC-005b
 	void ResetPSHold(int team);
@@ -282,6 +284,7 @@ private:
 	Vec3 m_withdrawCover=Vec3(0,0,0);
 	bool m_withdrawCoverValid=false;
 	int m_psHoldTarget=0; HoldTimer m_psHoldTimer; HoldHistory m_psHoldHistory; Vec3 m_psHoldPos{0,0,0}; bool m_psHoldHas=false, m_psHoldCapture=false, m_psHoldBack=false; float m_psHoldDir[2]={1,0}; // SPEC-005b
+	BotPairRally m_rally; // wb_bot_pair_rally
 	int m_psOrderKind=-1; bool m_psFight=false; float m_psSeenMark=0;   // SPEC-005 commander task (UpdatePSSquad)
 	BotPSCapture m_psCapture; std::vector<PsCapturePoint> m_psPoints; float m_nextPsCapture=0; int m_psTarget=0; bool m_psBought=false; int m_psBuys=0; float m_nextAliveBuy=0, m_lifeStartedAt=0; float m_nextDoorUse=0, m_nextVehicle=0; std::unordered_map<EntityId,float> m_doorUsed;
 	float m_nextTravelJump = 0, m_nextDodge = 0, m_lastHitSeen = 0, m_nextUpgradeSearch = 0;

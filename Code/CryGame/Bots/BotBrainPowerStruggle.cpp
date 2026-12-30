@@ -744,6 +744,24 @@ bool BotBrain::UpdatePSCapture(BotInstance& bot,CPlayer& actor,float decisionTim
 	ExecuteIntent(actor,decisionTime);
 	return true;
 }
+// wb_bot_pair_rally: true = the partner is on its way, stand and look at the point.
+bool BotBrain::UpdatePairRally(const PsCapturePoint& point,int team,const Vec3& feet)
+{
+	const Vec3 goal(point.x,point.y,point.z);
+	Vec3 mate(0,0,0);
+	RallyView v;
+	v.target=point.id;
+	v.enemyPoint=point.ownerTeam!=0 && point.ownerTeam!=team;
+	v.mate=PSPartner(unsigned(m_actorId),team,point.id,feet,mate);
+	v.mine=(goal-feet).GetLength(); v.mates=(goal-mate).GetLength(); v.gap=(mate-feet).GetLength();
+	const bool before=m_rally.Waiting();
+	const bool wait=m_rally.Update(m_now,v);
+	if (wait!=before)
+		WB_LOG(1,"[WarsBots] PAIR RALLY actor=%u target=%d state=%s gap=%.1f distance=%.1f waited=%.1f.",m_actorId,point.id,
+			wait?"wait":RallyEndName(m_rally.End()),v.gap,v.mine,wait?0.f:m_rally.Waited(m_now));
+	return wait;
+}
+
 // SPEC-005 stage 1: the task comes from the team commander (BotTeamOrders.h via PSTeamOrder). Capture and hold both
 // stand inside the native capture area (stage 1; cover and positions are SPEC-005b). Nothing reachable: hold the spawn.
 bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules,int team,const Vec3& feet)
@@ -841,6 +859,15 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	const bool inside=reachable && PSInsideCapture(*point,feet);
 	// SPEC-005b (wb_bot_ps_hold 1): a defender of an own point stands on the 15-20 m ring in cover facing the approach.
 	if(holdPath&&UpdatePSHold(actor,*point,team,feet)){ExecuteIntent(actor,decisionTime);return true;}
+	if(BotConfig::Get().pairRally==1&&reachable&&!inside&&!order.hold&&!m_blackboard.swimming&&!m_link.Active()&&!m_ladder.Active()&&
+		UpdatePairRally(*point,team,feet))
+	{
+		WBI(move,false);
+		m_intent.psAction="pair_rally";
+		WBI(aim,Vec3(point->x,point->y,point->z+1.5f));
+		ExecuteIntent(actor,decisionTime);
+		return true;
+	}
 	// In a stalemate approach the known interior destination instead of
 	// waiting at opposite edges. Combat and visibility remain authoritative.
 	bool advance=false;
