@@ -12,6 +12,8 @@
 #include "CryGame/Actors/Actor.h"
 #include "CryGame/Items/Weapons/WeaponSystem.h"
 #include "CryGame/Items/Weapons/Projectile.h"
+#include "CryCommon/CryAction/IAnimatedCharacter.h"
+#include "CryCommon/CryAction/IVehicleSystem.h"
 #include "CryCommon/CryAction/IItemSystem.h"
 #include "CryCommon/CryAction/IActorSystem.h"
 #include <cstdio>
@@ -80,6 +82,7 @@ bool BotInstance::Spawn(const Vec3& position)
 		return false;
 	}
 	m_entityId = actor->GetEntityId();
+	m_lastLiveVehicle = 0;
 	m_identity = actor->GetEntity();
 	// Ownership must be visible to the registry before IA registration queries it.
 	m_owner.Adopt(*this);
@@ -269,12 +272,51 @@ void BotInstance::TracePhysics(const char* phase,float elapsed) const
     else WB_LOG(1,"[WarsBots] BODY LIVING actor=%u epoch=%u spawn=%u phase=%s supported=0.",m_entityId,m_physicsEpoch,m_lastSpawnLocation,phase);
 }
 
+// A destroyed vehicle can disappear before seat Exit clears the game-layer
+// collider request. A wave revive then has a living actor with no movement.
+static void RestoreDriverBody(CActor& actor, EntityId oldVehicle)
+{
+	if (!oldVehicle || actor.GetHealth()<=0 || actor.GetLinkedVehicle() || actor.GetSpectatorMode()) return;
+	IEntity* entity=actor.GetEntity();
+	IEntity* parent=entity->GetParent();
+	if (parent && parent->GetId()!=oldVehicle) return;
+	IPhysicalEntity* body=entity->GetPhysics();
+	auto* anim=actor.GetAnimatedCharacter();
+	if (!body || body->GetType()!=PE_LIVING || !anim) return;
+	pe_player_dynamics dynamics;
+	const int active=body->GetParams(&dynamics) && !is_unused(dynamics.bActive) ? dynamics.bActive : -1;
+	const auto mode=anim->GetPhysicalColliderMode();
+	WB_LOG(1,"[WarsBots] PS DRIVER REVIVE actor=%u vehicle=%u parent=%u mode=%d active=%d",
+		entity->GetId(),oldVehicle,parent?parent->GetId():0,int(mode),active);
+	if (parent)
+		actor.LinkToVehicle(0); // native detach, same vehicle only
+	else if (mode==eColliderMode_Disabled || active==0)
+	{
+		anim->ForceRefreshPhysicalColliderMode();
+		anim->RequestPhysicalColliderMode(eColliderMode_Undefined,eColliderModeLayer_Game,"WarsBots PS vehicle revive");
+	}
+}
+
 void BotInstance::Update(float dt)
 {
 	const CTimeValue started = gEnv->pTimer->GetAsyncTime();
 	m_brain.Update(*this, dt);
     CheckReviveGuard(gEnv->pTimer->GetFrameStartTime().GetSeconds());
     CActor* sampled=GetActor();
+    if (sampled && sampled->GetHealth()>0)
+    {
+        if (m_lastHealth<=0 && m_lastLiveVehicle)
+        {
+            CGameRules* rules=g_pGame ? g_pGame->GetGameRules() : nullptr;
+            if (rules && BotMatch::IsPowerStruggle(*rules) && BotMatch::IsBot(*rules,m_entityId))
+            {
+                RestoreDriverBody(*sampled,m_lastLiveVehicle);
+                BeginPhysicsProbe("vehicle_wave");
+            }
+        }
+        IVehicle* current=sampled->GetLinkedVehicle();
+        m_lastLiveVehicle=current ? current->GetEntityId() : 0;
+    }
     if (!PhysicsDiagnostics() || !sampled || sampled->GetHealth()<=0) m_physicsProbe.Cancel();
     else
     {
