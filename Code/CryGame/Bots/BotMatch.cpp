@@ -140,6 +140,26 @@ void BotMatch::Unregister(EntityId id)
         if (IScriptTable* actorTable=entity->GetScriptTable()) actorTable->SetToNull("warsBotParticipant");
     WB_LOG(0, "[WarsBots] Match participant removed EntityId=%u (scores cleared, no channel removed).",id);
 }
+// Explosions and scripted deaths need not pass through the per-hit logger.
+// Read the scoreboard before PostGame clears participants, including survivors.
+void BotMatch::LogFinalScores(CGameRules& rules)
+{
+    if (!IsPowerStruggle(rules)) return;
+    std::vector<EntityId> bots;
+    Collect(rules,bots);
+    for (EntityId id : bots)
+    {
+        int kills=-1, deaths=-1, headshots=-1, teamkills=-1, selfkills=-1;
+        rules.GetSynchedEntityValue(id,TSynchedKey(100),kills);
+        rules.GetSynchedEntityValue(id,TSynchedKey(101),deaths);
+        rules.GetSynchedEntityValue(id,TSynchedKey(102),headshots);
+        rules.GetSynchedEntityValue(id,TSynchedKey(105),teamkills);
+        rules.GetSynchedEntityValue(id,TSynchedKey(106),selfkills);
+        WB_LOG(1, "[WarsBots] PS FINAL SCORE EntityId=%u kills=%d deaths=%d headshots=%d teamkills=%d selfkills=%d",
+            id,kills,deaths,headshots,teamkills,selfkills);
+    }
+}
+
 void BotMatch::LogScores(EntityId target, EntityId shooter)
 {
     IActor* victim=g_pGame->GetIGameFramework()->GetIActorSystem()->GetActor(target);
