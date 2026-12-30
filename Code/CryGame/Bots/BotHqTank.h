@@ -20,7 +20,9 @@ struct Plan
     RidePoint goal={};
     bool fallback=false;
     int price=0;
-    unsigned crew=0, cover[2]={};
+    static constexpr int kCover=4;       // wb_bot_tank_escort; without it two bots hold the factory
+    unsigned crew=0, cover[kCover]={};
+    unsigned tank=0;                     // built: the cover walks with it
     float nextWait=0;
 
     int Spendable(unsigned id,int pp) const
@@ -28,26 +30,35 @@ struct Plan
         return id==saver || id==buyer ? std::max(0,pp-price) : pp;
     }
 
+    int Cover(unsigned id) const
+    {
+        for (int i=0;i<kCover;++i) if (id && cover[i]==id) return i;
+        return -1;
+    }
+
     int Guard(unsigned id) const
     {
-        return id && (crew==id || cover[0]==id || cover[1]==id) ? int(factory) : 0;
+        return id && (crew==id || Cover(id)>=0) ? int(factory) : 0;
     }
 
     // Keep an eligible buyer on the way. A dead saver still needs protection
     // from revive purchases. A paid job needs defenders, never a second buyer.
     // The buyer holds the factory too: the lock lasts only 90 s after the build.
-    void Select(std::vector<Candidate>& bots,unsigned previous,unsigned building)
+    void Select(std::vector<Candidate>& bots,unsigned previous,unsigned building,const Plan* escort=nullptr)
     {
         std::sort(bots.begin(),bots.end(),[](const Candidate& a,const Candidate& b) {
             return a.distance==b.distance ? a.id<b.id : a.distance<b.distance;
         });
+        // An escort keeps its bots; only a dead or busy one is replaced by the nearest.
+        if (building && escort) std::stable_partition(bots.begin(),bots.end(),[&](const Candidate& c){return escort->Cover(c.id)>=0;});
+        const int want=escort ? kCover : 2;
         crew=building;
         int richest=-1, guards=0;
         for (const auto& bot:bots)
         {
             if (building)
             {
-                if (bot.id!=building && bot.available && guards<2)
+                if (bot.id!=building && bot.available && guards<want)
                     cover[guards++]=bot.id;
                 continue;
             }

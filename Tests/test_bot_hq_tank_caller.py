@@ -225,6 +225,11 @@ int main(){
     assert(p.buyer==3 && !p.saver && p.Spendable(3,780)==30 && p.Spendable(1,810)==810);
     p={}; p.factory=8; p.Select(bots,0,3);
     assert(!p.buyer && !p.saver && p.Guard(2) && p.Guard(5) && p.Guard(3) && !p.Guard(4) && !p.Guard(1));
+    Plan e; e.factory=8; e.Select(bots,0,3,&p);
+    assert(e.Cover(2)>=0 && e.Cover(5)>=0 && e.Cover(1)>=0 && !e.Guard(4) && e.Cover(0)<0);  // everybody free, up to four
+    std::vector<Candidate> six={{1,0,60,true},{2,0,50,true},{5,0,40,true},{6,0,30,true},{7,0,20,true},{9,0,10,true},{3,0,1,true}};
+    Plan next; next.factory=8; next.Select(six,0,3,&e);
+    assert(next.Guard(1) && next.Guard(2) && next.Guard(5) && next.Guard(9) && !next.Guard(6) && !next.Guard(7)); // the escort stays
     std::vector<TeamBot> team;
     for (auto& b:bots) { TeamBot bot{b.id}; bot.tankGuard=p.Guard(b.id); team.push_back(bot); }
     std::vector<TeamTarget> targets={{8,PsKind::Prototype,1,true},{9,PsKind::Energy,0,true}};

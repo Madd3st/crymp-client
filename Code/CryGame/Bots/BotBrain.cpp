@@ -287,7 +287,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
 		auto* rules=g_pGame->GetGameRules();
 		const auto* plan=rules ? g_pGame->GetBotManager().TankPlan(rules->GetTeam(m_actorId)) : nullptr;
 		if (plan && plan->Guard(m_actorId) &&
-			(UpdatePSDoors(bot,actor,decisionTime) || UpdatePSCapture(bot,actor,decisionTime))) return;
+			(UpdatePSDoors(bot,actor,decisionTime) || UpdateTankEscort(actor,decisionTime) || UpdatePSCapture(bot,actor,decisionTime))) return;
 	}
 	// DS-044 #1 (wb_bot_first_primary): a spawn pistol is not a plan. Go to a rifle before roam/fight unless an enemy
 	// is within 10 m; the candidate is scored by navmesh walk length, not straight distance (UpdateUpgrade pathCost).

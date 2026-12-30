@@ -59,27 +59,63 @@ bool BotBrain::UpdateTankHunt(CPlayer& actor,float decisionTime)
 		const EntityId id=tank ? tank->GetEntityId() : 0;
 		const bool fresh=id!=m_hunt;
 		m_hunt=id; m_huntReach=false;
-		auto* mesh=CurrentNavMesh();
-		if (tank && mesh && mesh->Ready())
-		{
-			// The factory pad can be an island, so take the nearest point around the tank that can be walked to.
-			const Vec3 at=tank->GetEntity()->GetWorldPos();
-			const RidePoint park={at.x,at.y,at.z}, from={feet.x,feet.y,feet.z};
-			NavQueryBounds water;
-			const auto* bounds=WaterStartBounds(m_blackboard,feet.z,water) ? &water : nullptr;
-			for (int k=0;k<HqTank::kAround && !m_huntReach;++k)
-			{
-				const RidePoint s=HqTank::Around(park,k);
-				RidePoint p;
-				if (!mesh->Project(s.data(),p.data(),0.35f,2.f,3.f) || !mesh->Reachable(from.data(),p.data(),2.6f,bounds)) continue;
-				m_huntGoal=Vec3(p[0],p[1],p[2]); m_huntReach=true;
-			}
-		}
+		m_huntReach=tank && GoalAround(actor,tank->GetEntity()->GetWorldPos(),0);
 		if (fresh && m_hunt)
 			WB_LOG(1,"[WarsBots] LAUNCHER hunt actor=%u vehicle=%u distance=%.1f reach=%d.",m_actorId,m_hunt,
 				(tank->GetEntity()->GetWorldPos()-feet).GetLength(),m_huntReach?1:0);
 	}
 	if (!m_hunt || !m_huntReach) return false;
+	return WalkToGoal(actor,decisionTime);
+}
+
+// The cover chosen by PlanHqTanks stays with its own tank from the moment it is built until the attack ends. Each bot
+// has its own side of the tank, 10 m or more away: a rocket hurts everybody within 5 m. A visible enemy still comes first.
+bool BotBrain::UpdateTankEscort(CPlayer& actor,float decisionTime)
+{
+	CGameRules* rules=g_pGame->GetGameRules();
+	const auto* plan=rules ? g_pGame->GetBotManager().TankPlan(rules->GetTeam(m_actorId)) : nullptr;
+	const int side=plan && plan->tank ? plan->Cover(m_actorId) : -1;
+	IVehicle* tank=side>=0 ? g_pGame->GetIGameFramework()->GetIVehicleSystem()->GetVehicle(plan->tank) : nullptr;
+	if (!tank || tank->IsDestroyed()) { m_escort=0; return false; }
+	const Vec3 at=tank->GetEntity()->GetWorldPos();
+	if (m_escort!=plan->tank || m_now>=m_nextHunt)
+	{
+		m_nextHunt=m_now+1.f;
+		// Diagonals of the hull, never the lane in front of it.
+		const Vec3 ahead=tank->GetEntity()->GetWorldRotation().GetColumn1();
+		const float turn=atan2f(ahead.y,ahead.x)/0.392699f;
+		m_huntReach=GoalAround(actor,at,32+((int(floorf(turn+0.5f))+2+4*side)%16+16)%16);
+		if (m_escort!=plan->tank)
+			WB_LOG(1,"[WarsBots] TANK ESCORT actor=%u vehicle=%u side=%d distance=%.1f reach=%d.",m_actorId,plan->tank,side,
+				(at-actor.GetEntity()->GetWorldPos()).GetLength(),m_huntReach?1:0);
+		m_escort=plan->tank;
+	}
+	return m_huntReach && WalkToGoal(actor,decisionTime);
+}
+
+// The factory pad can be an island, so take the nearest point around the vehicle that can be walked to.
+bool BotBrain::GoalAround(CPlayer& actor,const Vec3& at,int first)
+{
+	auto* mesh=CurrentNavMesh();
+	if (!mesh || !mesh->Ready()) return false;
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
+	const RidePoint park={at.x,at.y,at.z}, from={feet.x,feet.y,feet.z};
+	NavQueryBounds water;
+	const auto* bounds=WaterStartBounds(m_blackboard,feet.z,water) ? &water : nullptr;
+	for (int k=first;k<HqTank::kAround;++k)
+	{
+		const RidePoint s=HqTank::Around(park,k);
+		RidePoint p;
+		if (!mesh->Project(s.data(),p.data(),0.35f,2.f,3.f) || !mesh->Reachable(from.data(),p.data(),2.6f,bounds)) continue;
+		m_huntGoal=Vec3(p[0],p[1],p[2]);
+		return true;
+	}
+	return false;
+}
+
+bool BotBrain::WalkToGoal(CPlayer& actor,float decisionTime)
+{
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
 	if (m_psHoldTarget) ResetPSHold(g_pGame->GetGameRules()->GetTeam(m_actorId));
 	m_ride={};
 	Change(State::SEARCHING_ENEMY);

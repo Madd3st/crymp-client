@@ -200,7 +200,8 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
         if (!member && bot.AIEnabled() && bot.GetActor() && rules->GetTeam(bot.GetEntityId())==team)
             member=bot.GetEntityId();
     });
-    if (!member || (job && (job->grant || job->vehicle))) return;
+    const bool escort=BotConfig::Get().tankEscort==1;
+    if (!member || (job && (job->grant || (job->vehicle && !escort)))) return;
     float energy=0;
     query("GetTeamPower",energy,team);
     plan.nextWait=old.nextWait>0 ? old.nextWait : now+30.f;
@@ -212,7 +213,7 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
 
     // Ask PS which factory can produce this vehicle, independent of its map
     // label or capturability. After payment its power level may have dropped.
-    if (job) plan.factory=job->factory;
+    if (job) { plan.factory=job->factory; plan.tank=job->vehicle; }
     else
     {
         ScriptHandle factory;
@@ -224,7 +225,9 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
     }
     auto* mesh=CurrentNavMesh();
     auto* factory=gEnv->pEntitySystem->GetEntity(plan.factory);
-    if (!factory || rules->GetTeam(plan.factory)!=team || !mesh || !mesh->Ready()) return;
+    // A finished tank needs its escort even after the factory changed hands.
+    auto* tank=plan.tank ? gEnv->pEntitySystem->GetEntity(plan.tank) : nullptr;
+    if (!factory || (!tank && rules->GetTeam(plan.factory)!=team) || !mesh || !mesh->Ready()) return;
     std::vector<PsCapturePoint> points;
     PSCaptureSnapshot(points,*rules,nullptr);
     auto point=std::find_if(points.begin(),points.end(),[&](const auto& p){return p.id==int(plan.factory) && p.hasDestination;});
@@ -250,9 +253,9 @@ void BotBrain::PlanHqTanks(HqTank::Plan& plan,int team,float now)
             !brain.m_ride.vehicle && !brain.m_blackboard.swimming && !brain.LadderQueued() &&
             !brain.m_subSwim && !brain.m_link.Active() && !brain.m_ladder.Active() && !brain.m_tank.actor &&
             mesh->Reachable(from,plan.goal.data(),2.6f);
-        bots.push_back({id,pp,(World(plan.goal)-feet).GetLength(),available});
+        bots.push_back({id,pp,((tank ? tank->GetWorldPos() : World(plan.goal))-feet).GetLength(),available});
     });
-    plan.Select(bots,old.factory==plan.factory ? old.buyer : 0,job ? job->actor : 0);
+    plan.Select(bots,old.factory==plan.factory ? old.buyer : 0,job ? job->actor : 0,escort ? &old : nullptr);
     if (job) return;
     if (plan.buyer && (old.buyer!=plan.buyer || old.factory!=plan.factory))
         for (const auto& b:bots) if (b.id==plan.buyer)
