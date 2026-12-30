@@ -35,7 +35,7 @@ try {
         & "units/$t.exe" @inputs
         if ($LASTEXITCODE) { throw "run $t" }
     }
-    foreach ($test in 'brain_modules','order_report','ps_squads_wiring','shore_episodes','ps_respawn_caller','stale_visible_caller','trap_resort_wiring','step_caller','perception_caller','unstick_wiring','ps_hold_wiring','ps_hold_arrival_caller','sub_swim_caller','boarding_look_caller','swim_input_caller','sub_exit_wiring','ladder_caller','ladder_physics_exit_caller','shore_ladder_queue_caller','sub_exit_queue_caller') {
+    foreach ($test in 'brain_modules','order_report','approach_report','ps_squads_wiring','shore_episodes','ps_respawn_caller','stale_visible_caller','trap_resort_wiring','step_caller','perception_caller','unstick_wiring','ps_hold_wiring','ps_hold_arrival_caller','sub_swim_caller','boarding_look_caller','swim_input_caller','sub_exit_wiring','ladder_caller','ladder_physics_exit_caller','shore_ladder_queue_caller','sub_exit_queue_caller') {
         $options = @()
         if ($test -eq 'ladder_caller') { $options = @('--new','WORKTREE') }
         & python -B "Tests/test_bot_$test.py" @options
