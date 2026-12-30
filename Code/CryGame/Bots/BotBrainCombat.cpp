@@ -4,6 +4,92 @@
 
 namespace WarsBots
 {
+// wb_bot_launcher: the launcher is in the hands only while the target sits in a closed vehicle.
+void BotBrain::UpdateLauncher(CPlayer& actor,IActor* enemy)
+{
+	const bool holding=BotWeapons::HoldsLauncher(actor);
+	if (!holding && BotConfig::Get().launcher!=1) return;
+	IItem* item=BotWeapons::Launcher(actor);
+	if (!item) return;
+	IVehicle* v=enemy ? enemy->GetLinkedVehicle() : nullptr;
+	const bool closed=v && BotCombat::InClosedHull(*enemy);
+	const float distance=v ? (v->GetEntity()->GetWorldPos()-actor.GetEntity()->GetWorldPos()).GetLength() : 0.f;
+	const bool rockets=BotWeapons::HasAmmunition(actor,*item->GetIWeapon());
+	const bool want=WantLauncher(closed,rockets,holding,distance,m_now-m_combat.LastBurstRequest());
+	if (closed && holding && fabsf(v->GetDamageRatio()-m_hullLogged)>0.01f)
+	{
+		m_hullLogged=v->GetDamageRatio();
+		WB_LOG(1,"[WarsBots] LAUNCHER hull actor=%u vehicle=%u damage=%.2f.",m_actorId,v->GetEntityId(),m_hullLogged);
+	}
+	const EntityId ride=v ? v->GetEntityId() : 0;
+	if (ride!=m_rideSeen)
+	{
+		m_rideSeen=ride;
+		if (v) WB_LOG(1,"[WarsBots] LAUNCHER target actor=%u vehicle=%u closed=%d distance=%.1f rockets=%d select=%d.",m_actorId,ride,
+			closed?1:0,distance,rockets?1:0,item->CanSelect()?1:0);
+	}
+	if (want==holding || (want && !item->CanSelect())) return;
+	m_combat.StopFire();
+	if (want) g_pGame->GetIGameFramework()->GetIItemSystem()->SetActorItem(&actor,item->GetEntityId(),false);
+	else BotWeapons::SelectAvailable(actor,true);
+	if (BotWeapons::HoldsLauncher(actor)!=want) return; // nothing else to hold, or the item system refused
+	WB_LOG(1,"[WarsBots] LAUNCHER %s actor=%u vehicle=%u distance=%.1f rockets=%d visible=%d.",want?"up":"down",m_actorId,
+		v?v->GetEntityId():0,distance,rockets?1:0,m_combat.Visible()?1:0);
+}
+
+// A finished TAC or Singularity tank is on everybody's minimap and sounds the alarm (OnVehicleBuilt), so a bot may
+// know where it is. Whoever still has rockets goes there; FindEnemy and UpdateLauncher take over once it is in sight.
+bool BotBrain::UpdateTankHunt(CPlayer& actor,float decisionTime)
+{
+	const Vec3 feet=actor.GetEntity()->GetWorldPos();
+	if (m_now>=m_nextHunt)
+	{
+		m_nextHunt=m_now+2.f;
+		CGameRules* rules=g_pGame->GetGameRules();
+		const int team=rules ? rules->GetTeam(m_actorId) : 0;
+		const auto* own=team ? g_pGame->GetBotManager().TankPlan(team) : nullptr;
+		IVehicle* tank=nullptr;
+		if (team && !(own && own->Guard(m_actorId)) && BotWeapons::HasRockets(actor))
+			for (const auto& mark : rules->GetMinimapEntities())
+			{
+				IVehicle* v=mark.type==2 ? g_pGame->GetIGameFramework()->GetIVehicleSystem()->GetVehicle(mark.entityId) : nullptr;
+				const int side=v ? rules->GetTeam(mark.entityId) : 0;
+				if (side && side!=team && !v->IsDestroyed()) { tank=v; break; }
+			}
+		const EntityId id=tank ? tank->GetEntityId() : 0;
+		const bool fresh=id!=m_hunt;
+		m_hunt=id; m_huntReach=false;
+		auto* mesh=CurrentNavMesh();
+		if (tank && mesh && mesh->Ready())
+		{
+			// The factory pad can be an island, so take the nearest point around the tank that can be walked to.
+			const Vec3 at=tank->GetEntity()->GetWorldPos();
+			const RidePoint park={at.x,at.y,at.z}, from={feet.x,feet.y,feet.z};
+			NavQueryBounds water;
+			const auto* bounds=WaterStartBounds(m_blackboard,feet.z,water) ? &water : nullptr;
+			for (int k=0;k<HqTank::kAround && !m_huntReach;++k)
+			{
+				const RidePoint s=HqTank::Around(park,k);
+				RidePoint p;
+				if (!mesh->Project(s.data(),p.data(),0.35f,2.f,3.f) || !mesh->Reachable(from.data(),p.data(),2.6f,bounds)) continue;
+				m_huntGoal=Vec3(p[0],p[1],p[2]); m_huntReach=true;
+			}
+		}
+		if (fresh && m_hunt)
+			WB_LOG(1,"[WarsBots] LAUNCHER hunt actor=%u vehicle=%u distance=%.1f reach=%d.",m_actorId,m_hunt,
+				(tank->GetEntity()->GetWorldPos()-feet).GetLength(),m_huntReach?1:0);
+	}
+	if (!m_hunt || !m_huntReach) return false;
+	if (m_psHoldTarget) ResetPSHold(g_pGame->GetGameRules()->GetTeam(m_actorId));
+	m_ride={};
+	Change(State::SEARCHING_ENEMY);
+	const Vec3 step=Steer(feet,m_huntGoal);
+	WBI_MOVETO(step,step+Vec3(0,0,1.2f));
+	TravelGait((m_huntGoal-feet).GetLength());
+	ExecuteIntent(actor,decisionTime);
+	return true;
+}
+
 void BotBrain::UpdateCombat(BotInstance& bot,CPlayer& actor,float decisionTime)
 {
 	const bool visible = m_combat.Visible();
@@ -13,7 +99,7 @@ void BotBrain::UpdateCombat(BotInstance& bot,CPlayer& actor,float decisionTime)
 	const float distance = (destination - actor.GetEntity()->GetWorldPos()).GetLength();
 	m_blackboard.distance=distance;
 	// C-022: hold the best primary for this fight distance; not mid-burst, at most every 2 s (switch costs time).
-	if (BotConfig::Get().weaponRank==1 && m_now>=m_nextRangeSelect && m_now-m_combat.LastBurstRequest()>0.5f)
+	if (BotConfig::Get().weaponRank==1 && !BotWeapons::HoldsLauncher(actor) && m_now>=m_nextRangeSelect && m_now-m_combat.LastBurstRequest()>0.5f)
 	{
 		// wb_bot_pro_fire: a switch costs 0.6-1 s without shooting -> mid-fight only for a clear gain, at most every 4 s
 		const bool pro=BotConfig::Get().proFire==1 && visible;

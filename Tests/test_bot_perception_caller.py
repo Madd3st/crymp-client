@@ -26,6 +26,7 @@ pre=r'''
 #include "CryGame/Bots/BotAimControl.h"
 #include "CryGame/Bots/BotDifficulty.h"
 #include "CryGame/Bots/BotAuditFixes.h"
+#include "CryGame/Bots/BotVehicleTarget.h"
 #define WB_LOG(...) ((void)0)
 using EntityId=unsigned;
 struct Vec3 {
@@ -69,9 +70,10 @@ struct Env{bool pPhysicalWorld=true;}env,*gEnv=&env;
 namespace WarsBots {
 unsigned g_scanCount=0;bool ray=true;
 bool Enemy(IActor*t,CActor&){return t==&target || (rival && t==&other);}
-struct BotWeapons{static IWeapon* Current(CActor&){static CWeapon w;return &w;}static bool HasAmmunition(CActor&,IWeapon&){return false;}};
+struct BotWeapons{static IWeapon* Current(CActor&){static CWeapon w;return &w;}static bool HasAmmunition(CActor&,IWeapon&){return false;}static bool HasRockets(CActor&){return false;}};
 Vec3 Eyes(IActor&a){return a.p;}
 Vec3 BotCombat::AimPoint(IActor&t){return t.p;}
+bool BotCombat::InClosedHull(IActor&){return false;}
 void BotCombat::StopFire(){}
 bool ClearRay(CActor&,IActor&,Vec3,Vec3,EntityId&){return ray;}
 bool Sight(CActor&,IActor&,EntityId&){return ray;}

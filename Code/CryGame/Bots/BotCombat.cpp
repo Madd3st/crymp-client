@@ -158,11 +158,19 @@ void BotCombat::TraceFriendlyHit(CActor& shooter, IActor& ally, EntityId target,
 		angle, (off-lineDir*off.Dot(lineDir)).GetLength(), muzzle.x, muzzle.y, muzzle.z, view.x, view.y, view.z, dir.x, dir.y, dir.z,
 		feet.x, feet.y, feet.z, head.x, head.y, head.z, hitPos.x, hitPos.y, hitPos.z);
 }
+bool BotCombat::InClosedHull(IActor& target)
+{
+	// The seat knows: the server leaves the passenger entity itself unhidden.
+	IVehicle* vehicle = target.GetLinkedVehicle();
+	IVehicleSeat* seat = vehicle ? vehicle->GetSeatForPassenger(target.GetEntityId()) : nullptr;
+	return VehicleAimAtHull(vehicle != nullptr, target.GetEntity()->IsHidden() || (seat && seat->IsPassengerHidden()),
+		BotConfig::Get().vehicleTargets == 1);
+}
 Vec3 BotCombat::AimPoint(IActor& target)
 {
 	// wb_bot_vehicle_targets: a passenger hidden by a closed hull is aimed at through the hull centre (local bounds)
 	if (IVehicle* vehicle = target.GetLinkedVehicle())
-		if (VehicleAimAtHull(true, target.GetEntity()->IsHidden(), BotConfig::Get().vehicleTargets == 1))
+		if (InClosedHull(target))
 		{
 			IEntity* hull = vehicle->GetEntity();
 			AABB box; hull->GetLocalBounds(box);
@@ -311,6 +319,7 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contes
 	IWeapon* weapon=BotWeapons::Current(actor);
 	const bool hasAmmo=weapon && BotWeapons::HasAmmunition(actor,*weapon);
 	const float desired=m_profile.WeaponRange(held?held->GetEntity()->GetClass()->GetName():nullptr,actor.GetEntityId());
+	const bool launcher=BotConfig::Get().launcher==1, rockets=launcher && BotWeapons::HasRockets(actor);
 	IActor* best=nullptr;
 	Observation selected;
 	float bestScore=-1e9f, oldScore=-1e9f;
@@ -332,7 +341,7 @@ IActor* BotCombat::FindEnemy(CActor& actor, float now, bool verbose, bool contes
 		const Vec3 forward=candidate->GetEntity()->GetWorldTM().GetColumn1().GetNormalizedSafe(FORWARD_DIRECTION);
 		const bool facing=forward.Dot((-delta).GetNormalizedSafe(FORWARD_DIRECTION))>0.5f;
 		const float score=m_profile.TargetUtility(distance,desired,muzzle,facing,
-			candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil,float(actor.GetHealth()),hasAmmo);
+			candidate->GetEntityId()==m_retaliator && now<m_retaliatorUntil,float(actor.GetHealth()),hasAmmo)+HullUtility(launcher,launcher && InClosedHull(*candidate),rockets);
 		if (candidate==old) oldScore=score;
 		if (score>bestScore || (score==bestScore && best && candidate->GetEntityId()<best->GetEntityId()))
 		{ best=candidate; bestScore=score; selected=sample; }
@@ -452,6 +461,8 @@ bool BotCombat::Attack(CActor& actor, IActor& target, float now, bool verbose)
 		m_nextBurst = now + fire.startInterval;
 		m_lastBurstRequest=now;
 		weapon->StartFire();
+		if (BotWeapons::HoldsLauncher(actor))
+			WB_LOG(1,"[WarsBots] LAUNCHER fire actor=%u target=%u distance=%.1f.",actor.GetEntityId(),target.GetEntityId(),(shotPoint-state.weaponPosition).GetLength());
         if (fire.pulse) StopFire(); // release the native trigger; no repeated single-frame spam
 		if (verbose) WB_LOG(2, "[WarsBots] Stock weapon burst requested weapon=%u target=%u.", actor.GetCurrentItem()->GetEntityId(), target.GetEntityId());
 	}

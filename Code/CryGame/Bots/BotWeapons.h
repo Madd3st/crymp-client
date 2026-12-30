@@ -12,7 +12,12 @@ struct HeldWeapon;
 struct BotWeapons
 {
 	static IWeapon* Current(CActor& actor);
-	static bool SelectAvailable(CActor& actor);
+	static bool SelectAvailable(CActor& actor, bool putLauncherAway = false);
+	// wb_bot_launcher: the carried rocket launcher or null. It is no primary weapon; BotBrain::UpdateLauncher alone
+	// takes it into the hands and puts it away.
+	static IItem* Launcher(CActor& actor);
+	static bool HoldsLauncher(CActor& actor);
+	static bool HasRockets(CActor& actor);
 	// Rifles/shotgun/SMG etc. with ammunition, i.e. anything better than the spawn pistol.
 	static bool HasPrimary(CActor& actor);
 	static bool IsPrimary(IItem* item);

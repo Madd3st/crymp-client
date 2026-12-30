@@ -14,7 +14,7 @@ History:
 #include "CryCommon/CryRenderer/IRenderer.h"
 #include "CryCommon/CryRenderer/IRenderAuxGeom.h"
 #include "HomingMissile.h"
-#include "CryGame/Actors/Actor.h"
+#include "CryGame/Actors/Player/Player.h"
 #include "CryGame/Game.h"
 #include "CryGame/GameCVars.h"
 #include "../WeaponSystem.h"
@@ -111,7 +111,15 @@ void CHomingMissile::UpdateControlledMissile(float frameTime)
 	CActor* pClientActor = 0;
 	if (gEnv->bClient)
 		pClientActor = static_cast<CActor*>(g_pGame->GetIGameFramework()->GetClientActor());
-	bool isOwner = ((!m_ownerId && isServer) || (isClient && pClientActor && (pClientActor->GetEntityId() == m_ownerId) && pClientActor->IsPlayer()));
+	// WarsBots: a bot has no client to steer its rocket, so the server follows the bot's own view the same way.
+	CActor* pBot = 0;
+#ifdef WARSBOTS_EXPERIMENTAL_SPAWNER
+	if (isServer && m_ownerId && g_pGame->GetBotManager().Owns(m_ownerId))
+		pBot = static_cast<CActor*>(g_pGame->GetIGameFramework()->GetIActorSystem()->GetActor(m_ownerId));
+#endif
+	if (pBot)
+		pClientActor = pBot;
+	bool isOwner = pBot || ((!m_ownerId && isServer) || (isClient && pClientActor && (pClientActor->GetEntityId() == m_ownerId) && pClientActor->IsPlayer()));
 
 	IRenderer* pRenderer = gEnv->pRenderer;
 	IRenderAuxGeom* pGeom = pRenderer->GetIRenderAuxGeom();
@@ -163,7 +171,7 @@ void CHomingMissile::UpdateControlledMissile(float frameTime)
 
 			if (m_controlledTimer > 0.0f)
 				m_controlledTimer = m_controlledTimer - frameTime;
-			else if (pClientActor && pClientActor->IsPlayer()) 	//Follow the crosshair
+			else if (pClientActor && (pBot || pClientActor->IsPlayer())) 	//Follow the crosshair
 			{
 				if (IMovementController* pMC = pClientActor->GetMovementController())
 				{
@@ -233,7 +241,9 @@ void CHomingMissile::UpdateControlledMissile(float frameTime)
 					else
 						params.pt = (eyePos + m_maxTargetDistance * eyeDir);	//Some point in the sky...
 
-					if (m_ownerId == pClientActor->GetEntityId())
+					if (pBot)
+						SetDestination(params.pt);
+					else if (m_ownerId == pClientActor->GetEntityId())
 					{
 						GetGameObject()->InvokeRMI(SvRequestDestination(), params, eRMI_ToServer);
 					}
