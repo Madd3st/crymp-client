@@ -25,6 +25,7 @@ on:
       - 'Tools/OfflineCheck/ride_report.py'
       - 'Tools/OfflineCheck/drive96.py'
       - 'Tools/OfflineCheck/order_report.py'
+      - 'Tools/OfflineCheck/approach_report.py'
       - 'ThirdParty/**'
       - 'CMakeLists.txt'
       - '.github/workflows/warsbots-ci.yml'
@@ -44,6 +45,7 @@ on:
       - 'Tools/OfflineCheck/ride_report.py'
       - 'Tools/OfflineCheck/drive96.py'
       - 'Tools/OfflineCheck/order_report.py'
+      - 'Tools/OfflineCheck/approach_report.py'
       - 'ThirdParty/**'
       - 'CMakeLists.txt'
       - '.github/workflows/warsbots-ci.yml'
@@ -76,6 +78,8 @@ jobs:
           if ($LASTEXITCODE) { Get-Content units/BotRideReports-run.log; throw "Ride reports failed" }
           & python Tests/test_bot_order_report.py
           if ($LASTEXITCODE) { throw "Order report failed" }
+          & python -B Tests/test_bot_approach_report.py
+          if ($LASTEXITCODE) { throw "Approach report failed" }
           & python -B Tests/test_bot_match_summary.py
           if ($LASTEXITCODE) { throw "Match summary failed" }
           & python -B Tests/test_bot_registration_caller.py *> units/BotRegistrationCaller-run.log
