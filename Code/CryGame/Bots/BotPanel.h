@@ -17,7 +17,7 @@ public:
 	void Close();
 	// After the menus are drawn. inMenu: the pause menu is on screen, so its BOTS tab is offered to administrators.
 	void Update(float dt, bool inMenu);
-	bool OnMenuClick(int x, int y); // true: the click hit the BOTS tab
+	bool OnPointerDown(int x, int y); // client pixels, consumed by the panel or its menu tab
 	void Login(const char* password);
 
 private:

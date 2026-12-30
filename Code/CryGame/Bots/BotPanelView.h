@@ -13,6 +13,17 @@ namespace Panel {
 
 constexpr float kStageW = 1366.f, kStageH = 768.f;
 
+// Hardware mouse positions are client pixels. Flash expects renderer pixels
+// before it compensates for the movie viewport (including letterboxing).
+inline bool ClientToRender(int& x, int& y, int cw, int ch, int rw, int rh)
+{
+	if (cw <= 0 || ch <= 0 || rw <= 0 || rh <= 0 || x < 0 || y < 0 || x >= cw || y >= ch)
+		return false;
+	x = int(static_cast<long long>(x) * rw / cw);
+	y = int(static_cast<long long>(y) * rh / ch);
+	return true;
+}
+
 struct Theme { int text = 0xBCFFA1, line = 0x44633E, over = 0xD78B10, dark = 0x10160C, danger = 0xE0523A; }; // hud_color* defaults
 
 enum class Align { Left, Center, Right };

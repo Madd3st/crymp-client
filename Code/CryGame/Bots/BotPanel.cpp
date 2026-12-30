@@ -14,6 +14,7 @@
 #include "CryGame/GameRules.h"
 #include "CryGame/Menus/FlashMenuScreen.h"
 #include "CrySystem/HardwareMouse.h"
+#include "Library/WinAPI.h"
 #include "Library/StringTools.h"
 
 namespace WarsBots
@@ -51,7 +52,7 @@ struct BotPanel::Impl final : public IInputEventListener
 	void Open();
 	void Close();
 	void Update(float dt, bool inMenu);
-	bool OnMenuClick(int x, int y);
+	bool OnPointerDown(int x, int y);
 	void Login(const char* password);
 	bool OnInputEvent(const SInputEvent& event) override;
 
@@ -62,7 +63,7 @@ struct BotPanel::Impl final : public IInputEventListener
 	Panel::Scene MenuTab(bool hover) const;
 	void Draw(const Panel::Scene& scene);
 	void SetSlot(char pool, int index, const Panel::Text* text);
-	Vec2 Pointer() const;
+	bool ToStage(int& x, int& y) const;
 	static Panel::Theme ReadTheme();
 	static bool Russian();
 
@@ -81,7 +82,7 @@ void BotPanel::Toggle() { if (m_impl->m_open) m_impl->Close(); else m_impl->Open
 bool BotPanel::OnHotkey() { return m_impl->OnHotkey(); }
 void BotPanel::Close() { m_impl->Close(); }
 void BotPanel::Update(float dt, bool inMenu) { m_impl->Update(dt, inMenu); }
-bool BotPanel::OnMenuClick(int x, int y) { return m_impl->OnMenuClick(x, y); }
+bool BotPanel::OnPointerDown(int x, int y) { return m_impl->OnPointerDown(x, y); }
 void BotPanel::Login(const char* password) { m_impl->Login(password); }
 
 bool BotPanel::Impl::OnHotkey()
@@ -117,7 +118,7 @@ void BotPanel::Impl::Close()
 	if (!m_open) return;
 	m_open = false;
 	m_dirty = true;
-	if (gEnv->pInput)
+	if (gEnv->pInput && gEnv->pInput->GetExclusiveListener() == this)
 	{
 		gEnv->pInput->ClearKeyState();
 		gEnv->pInput->SetExclusiveListener(nullptr);
@@ -148,13 +149,14 @@ void BotPanel::Impl::Release()
 	m_lastReply = 0;
 }
 
-Vec2 BotPanel::Impl::Pointer() const
+bool BotPanel::Impl::ToStage(int& x, int& y) const
 {
-	float x = 0, y = 0;
-	HardwareMouse::GetInstance().GetHardwareMouseClientPosition(&x, &y);
-	int ix = int(x), iy = int(y);
-	m_movie.GetFlashPlayer()->ScreenToClient(ix, iy);
-	return Vec2(float(ix), float(iy));
+	int cw, ch;
+	if (!WinAPI::Window::GetClientSize(gEnv->pRenderer->GetHWND(), cw, ch)
+		|| !Panel::ClientToRender(x, y, cw, ch, m_width, m_height))
+		return false;
+	m_movie.GetFlashPlayer()->ScreenToClient(x, y);
+	return true;
 }
 
 void BotPanel::Impl::Update(float dt, bool inMenu)
@@ -184,7 +186,10 @@ void BotPanel::Impl::Update(float dt, bool inMenu)
 	const int width = gEnv->pRenderer->GetWidth(), height = gEnv->pRenderer->GetHeight();
 	if (width != m_width || height != m_height) { m_width = width; m_height = height; m_movie.UpdateRatio(); }
 
-	const Vec2 pointer = Pointer();
+	float x = 0, y = 0;
+	HardwareMouse::GetInstance().GetHardwareMouseClientPosition(&x, &y);
+	int ix = int(x), iy = int(y);
+	const Vec2 pointer = ToStage(ix, iy) ? Vec2(float(ix), float(iy)) : Vec2(-1.f, -1.f);
 	if (m_open)
 	{
 		const std::string request = m_view.TakeRequest();
@@ -214,10 +219,16 @@ void BotPanel::Impl::Update(float dt, bool inMenu)
 	m_movie.GetFlashPlayer()->Render();
 }
 
-bool BotPanel::Impl::OnMenuClick(int x, int y)
+bool BotPanel::Impl::OnPointerDown(int x, int y)
 {
-	if (!m_tab || !m_movie.IsLoaded()) return false;
-	m_movie.GetFlashPlayer()->ScreenToClient(x, y);
+	if ((!m_tab && !m_open) || !m_movie.IsLoaded() || !ToStage(x, y)) return m_open;
+	if (m_open)
+	{
+		m_view.SetPointer(float(x), float(y));
+		m_view.Click(float(x), float(y));
+		m_dirty = true;
+		return true;
+	}
 	if (x < kTabX || x >= kTabX + kTabW || y < kTabY || y >= kTabY + kTabH) return false;
 	Open();
 	return true;
@@ -237,7 +248,7 @@ bool BotPanel::Impl::OnInputEvent(const SInputEvent& event)
 	case eKI_Right: case eKI_XI_DPadRight: m_view.Press(Key::Right); break;
 	case eKI_Tab: m_view.Press(event.modifiers & eMM_Shift ? Key::Previous : Key::Next); break;
 	case eKI_Enter: case eKI_NP_Enter: case eKI_Space: case eKI_XI_A: m_view.Press(Key::Accept); break;
-	case eKI_Mouse1: { const Vec2 p = Pointer(); m_view.Click(p.x, p.y); break; }
+	case eKI_Mouse1: return true; // handled once via HardwareMouse, like the menu
 	default: return false;
 	}
 	m_dirty = true;
