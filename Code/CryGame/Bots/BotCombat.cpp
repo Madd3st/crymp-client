@@ -109,6 +109,9 @@ EntityId AllyInLane(CActor& actor, const Vec3& muzzle, const Vec3& fireDirection
 		if (vehicle && team != 0 && other->GetEntityId() != actor.GetEntityId() && other->GetHealth() > 0 && vehicle != actor.GetLinkedVehicle() &&
 			BotTargeting::Kind(other) != ParticipantKind::None && rules->GetTeam(other->GetEntityId()) == team)
 		{
+			// wb_bot_tank_escort: bullets do not hurt a crew behind armour, and the muzzle ray to the target is already
+			// clear. The hull box alone kept the guards from shooting at launchers beside their own tank.
+			if (BotConfig::Get().tankEscort==1 && !BotWeapons::HoldsLauncher(actor) && BotCombat::InClosedHull(*other)) continue;
 			// Local bounds in the vehicle frame (a world AABB of a turned tank or a VTOL is far too big); the lane stops
 			// 1 m short of the target, so an enemy at the vehicle (C4, hijack) can still be shot (PR #17 review).
 			AABB box;

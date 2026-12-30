@@ -65,10 +65,11 @@ struct IActor {
 	EntityId id = 0; int team = 0, health = 100; bool human = true; IVehicle* vehicle = nullptr; IEntity ent;
 	IVehicle* GetLinkedVehicle() const { return vehicle; }
 	EntityId GetEntityId() const { return id; }
+	bool closed = false;
 	int GetHealth() const { return health; }
 	IEntity* GetEntity() { return &ent; }
 };
-struct CActor : IActor {};
+struct CActor : IActor { bool launcher = false; };
 std::vector<IActor*> g_actors;
 struct IActorIterator { size_t i = 0; IActor* Next() { return i < g_actors.size() ? g_actors[i++] : nullptr; } };
 struct IActorIteratorPtr { std::shared_ptr<IActorIterator> p; IActorIterator* operator->() const { return p.get(); } };
@@ -95,16 +96,19 @@ struct BotTargeting {
 	}
 };
 Vec3 Eyes(IActor& a) { return a.GetEntity()->GetWorldPos() + Vec3(0, 0, 1.7f); }
-namespace {
-@FIRING_POS@
-@ALLY_IN_LANE@
-}
+struct BotConfig { int tankEscort = 0; static BotConfig& Get() { static BotConfig c; return c; } };
+struct BotWeapons { static bool HoldsLauncher(CActor& a) { return a.launcher; } };
 class BotCombat {
 public:
+	static bool InClosedHull(IActor& a) { return a.vehicle && a.closed; }
 	float m_friendlyUntil = -100.f, m_nextNoFireLog = 0;
 	bool FriendlyHold(CActor& actor, IActor& target, IWeapon& weapon, const Vec3& viewPos, const Vec3& fireDir,
 		const Vec3& shotPoint, float now);
 };
+namespace {
+@FIRING_POS@
+@ALLY_IN_LANE@
+}
 @FRIENDLY_HOLD@
 } // namespace WarsBots
 using namespace WarsBots;
@@ -142,6 +146,19 @@ int main()
 		g_actors = {&shooter, &enemy};
 		CHECK(Shoot(c, shooter, enemy, 1.3f), "0.5 s hold after the lane cleared");
 		CHECK(!Shoot(c, shooter, enemy, 1.51f), "fire after the hold expired");
+	}
+	{ // wb_bot_tank_escort: a crew behind armour does not stop bullets; an open vehicle or a rocket still does
+		ally.vehicle = &ahead; ally.ent.pos = ahead.hull.pos; g_actors = {&shooter, &ally, &enemy};
+		const auto shoot = [&](int flag, bool closed, bool launcher) {
+			BotCombat c; BotConfig::Get().tankEscort = flag; ally.closed = closed; shooter.launcher = launcher;
+			return Shoot(c, shooter, enemy, 1.f); };
+		CHECK(shoot(0, true, false), "flag OFF: a closed hull blocks as before");
+		CHECK(!shoot(1, true, false), "flag ON: bullets pass by a closed hull");
+		CHECK(shoot(1, false, false), "flag ON: an open vehicle still blocks");
+		CHECK(shoot(1, true, true), "flag ON: a rocket is still held");
+		IActor foot; foot.id = 5; foot.team = 1; foot.ent.pos = Vec3(14, 0, 0); g_actors.push_back(&foot);
+		CHECK(shoot(1, true, false), "flag ON: an ally on foot beside the tank still blocks");
+		BotConfig::Get().tankEscort = 0; ally.closed = false; shooter.launcher = false;
 	}
 	{ // vehicle beside the lane: no hold
 		BotCombat c; ally.vehicle = &aside; ally.ent.pos = aside.hull.pos; g_actors = {&shooter, &ally, &enemy};
