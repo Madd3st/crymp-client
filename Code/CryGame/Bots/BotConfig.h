@@ -76,6 +76,7 @@ struct BotConfig {
  int psVehicles=0;    // PS car and boat travel, default OFF
  int psEvents=0;      // DS-052: Lua PS EVENT log lines (capture/purchase/vehicle/hq_hit), default OFF
  int corners=1;        // navmesh corners v2.1: aim outside the turn, pass when reached/crossed, slow into sharp turns (BotCorners.h), default ON (D-016)
+ int cornerClearance=0; // route clearance replaces OffsetCorner; opt-in comparison, default OFF
  static BotConfig& Get(){static BotConfig config;return config;}
  void Register(IConsole& console);
  void Unregister(IConsole& console);

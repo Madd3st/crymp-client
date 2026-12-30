@@ -415,6 +415,7 @@ void BotBrain::CancelLadder(CPlayer& actor, const char* why, bool ban)
 		}
 	}
 	m_path.clear(); m_pathLinks.clear(); m_pathIndex=0; m_cornerFor=size_t(-1); m_nextRepath=m_minRepath=0; m_meshPathActive=false;
+	m_pathClearance=false; m_clearanceRawPath.clear();
 	m_ladder.Reset(); m_ladderNativeLocked=false; m_ladderNow=NavPathLink();
 }
 
@@ -594,6 +595,7 @@ void BotBrain::ApplyLinkExecutor(CPlayer& actor)
 				NavLinkName(m_linkNow.kind),d.scope==LadderBanScope::Level?"level":"bot",d.until,d.fails,d.bots,actor.GetEntityId());
 		}
 		m_link.Reset(); m_path.clear(); m_pathLinks.clear(); m_pathIndex=0; m_cornerFor=size_t(-1); m_nextRepath=m_minRepath=0;
+		m_pathClearance=false; m_clearanceRawPath.clear();
 		return;
 	}
 	if (!m_link.Active()) return;

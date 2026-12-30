@@ -1,6 +1,7 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include "CryGame/Bots/BotSniperReach.h"
 #include "CryGame/Bots/BotLadder.h"
+#include "CryGame/Bots/BotCornerClearance.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "DetourCommon.h"
@@ -400,6 +401,144 @@ bool NavMeshCore::WallClearance(const float* p, float maxRadius, float& dist, fl
 	return true;
 }
 
+unsigned long long NavMeshCore::ClearanceRef(const float* p, float* out) const
+{
+    const dtPolyRef ref = (dtPolyRef)Nearest(p,out,.05f,.3f,.3f);
+    if (!ref || IsWaterPoly(ref) || std::hypot(out[0]-p[0],out[1]-p[1]) > .002f
+        || std::fabs(out[2]-p[2])>=.3f) return 0;
+    const dtMeshTile* tile=nullptr; const dtPoly* poly=nullptr;
+    return dtStatusSucceed(m_mesh->getTileAndPolyByRef(ref,&tile,&poly)) && poly && poly->getType()==DT_POLYTYPE_GROUND ? ref : 0;
+}
+
+bool NavMeshCore::ClearanceProject(const float* p, float* out) const
+{
+    return ClearanceRef(p,out)!=0;
+}
+
+bool NavMeshCore::DryWalkSegment(const float* a, const float* b, int* failure) const
+{
+    if (failure) *failure=0;
+    float sa[3], sb[3];
+    const auto ref=ClearanceRef(a,sa), end=ClearanceRef(b,sb);
+    if (!ref || !end) {
+        if (failure) *failure=IsWaterPoly(Nearest(a,nullptr,.05f,.3f,.3f)) || IsWaterPoly(Nearest(b,nullptr,.05f,.3f,.3f)) ? 3 : 1;
+        return false;
+    }
+    int why=0;
+    if (DryRay(ref,sa,sb,&why)) return true;
+    // At a shared vertex Nearest can choose a polygon which the segment
+    // immediately leaves. Accept only a complete dry traversal from the other
+    // end, never a partial forward ray or a failed floor/water test.
+    if (why==2 && DryRay(end,sb,sa,nullptr)) return true;
+    if (failure) *failure=why;
+    return false;
+}
+
+bool NavMeshCore::DryRay(unsigned long long ref,const float* sa,const float* sb, int* failure) const
+{
+    float s[3], e[3]; ToRecast(sa,s); ToRecast(sb,e);
+    float t=0, normal[3]; dtPolyRef path[256]; int n=0;
+    const dtStatus status=m_query->raycast((dtPolyRef)ref,s,e,m_filter,&t,normal,path,&n,256);
+    if (dtStatusFailed(status) || dtStatusDetail(status,DT_BUFFER_TOO_SMALL) || t<1.f || !n) {if(failure)*failure=2;return false;}
+    for (int i=0;i<n;++i) if (IsWaterPoly(path[i])) {if(failure)*failure=3;return false;}
+    float height=0;
+    if (dtStatusFailed(m_query->getPolyHeight(path[n-1],e,&height)))
+    {
+        // Detour's polygon interior test excludes some exact boundary points.
+        // On the last visited polygon only, sample its detail edge at the
+        // endpoint. A different XY position, level or a short ray still fails.
+        float edge[3];
+        if (dtStatusFailed(m_query->closestPointOnPoly(path[n-1],e,edge,nullptr))
+            || std::hypot(edge[0]-e[0],edge[2]-e[2])>.002f)
+        {
+            if (failure) *failure=4;
+            return false;
+        }
+        height=edge[1];
+    }
+    if (std::fabs(height-e[1])>=.3f) {if(failure)*failure=4;return false;}
+    return true;
+}
+
+bool NavMeshCore::ClearanceWalls(const float* p, std::vector<float>& walls) const
+{
+    walls.clear(); float snapped[3];
+    if (!ClearanceProject(p,snapped)) return false;
+    const dtPolyRef ref=(dtPolyRef)Nearest(snapped,nullptr,.05f,.3f,.3f);
+    float centre[3]; ToRecast(snapped,centre);
+    dtPolyRef polys[256]; int count=0;
+    // Covers the .8 m displacement bound plus the .405 m desired clearance.
+    const dtStatus status=m_query->findPolysAroundCircle(ref,centre,1.7f,m_filter,polys,nullptr,nullptr,&count,256);
+    if (dtStatusFailed(status) || dtStatusDetail(status,DT_BUFFER_TOO_SMALL) || dtStatusDetail(status,DT_OUT_OF_NODES)) return false;
+    for (int i=0;i<count;++i)
+    {
+        float segments[64*6]; dtPolyRef neighbours[64]; int n=0;
+        const dtStatus s=m_query->getPolyWallSegments(polys[i],m_filter,segments,neighbours,&n,64);
+        if (dtStatusFailed(s) || dtStatusDetail(s,DT_BUFFER_TOO_SMALL)) return false;
+        for (int j=0;j<n;++j) if (!neighbours[j])
+        {
+            walls.push_back(segments[j*6]); walls.push_back(-segments[j*6+2]);
+            walls.push_back(segments[j*6+3]); walls.push_back(-segments[j*6+5]);
+        }
+    }
+    return true;
+}
+
+int NavMeshCore::ClearPathCorners(const float* start, std::vector<float>& xyz, const std::vector<NavPathLink>& links, bool knownDryRoute) const
+{
+    // A mixed land/water route keeps the original follower as a whole. A dry
+    // start alone does not imply that later corners are dry (shore crossings).
+    for (size_t i=0;!knownDryRoute && i<xyz.size()/3;++i)
+    {
+        const float* a=i?&xyz[(i-1)*3]:start; const float* b=&xyz[i*3];
+        float sa[3],sb[3];
+        const dtPolyRef ref=(dtPolyRef)Nearest(a,sa,.5f,1.f,2.f);
+        const dtPolyRef end=(dtPolyRef)Nearest(b,sb,.5f,1.f,2.f);
+        if (IsWaterPoly(ref) || IsWaterPoly(end)) return -1;
+        if (!ref || !end) continue;
+        float s[3],e[3],t=0,normal[3]; ToRecast(sa,s); ToRecast(sb,e);
+        dtPolyRef polys[256]; int n=0;
+        const dtStatus status=m_query->raycast(ref,s,e,m_filter,&t,normal,polys,&n,256);
+        if (dtStatusFailed(status) || dtStatusDetail(status,DT_BUFFER_TOO_SMALL)) return -1;
+        for (int j=0;j<n;++j) if (IsWaterPoly(polys[j])) return -1;
+    }
+    struct Query {
+        const NavMeshCore& mesh;
+        std::vector<float> walls;
+        bool Project(const float* p,float* out) const { return mesh.ClearanceProject(p,out); }
+        bool Begin(const float* p) { return mesh.ClearanceWalls(p,walls); }
+        float Distance(const float* p) const {
+            float squared=.8f*.8f;
+            for (size_t i=0;i+3<walls.size();i+=4) {
+                const float dx=walls[i+2]-walls[i],dy=walls[i+3]-walls[i+1],length=dx*dx+dy*dy;
+                const float t=length>1e-10f ? std::max(0.f,std::min(1.f,((p[0]-walls[i])*dx+(p[1]-walls[i+1])*dy)/length)) : 0.f;
+                const float x=p[0]-walls[i]-t*dx,y=p[1]-walls[i+1]-t*dy;
+                squared=std::min(squared,x*x+y*y);
+            }
+            return std::sqrt(squared);
+        }
+        bool Visible(const float* a,const float* b) const {
+            return mesh.DryWalkSegment(a,b);
+        }
+    } query{*this,{}};
+    std::vector<bool> fixed(xyz.size()/3,false);
+    for (const auto& link : links)
+        for (int i=link.corner;i<=link.corner+1;++i) if (i>=0 && size_t(i)<fixed.size()) fixed[i]=true;
+    const auto original=xyz;
+    const int changed=ClearRouteCorners(start,xyz,fixed,query);
+    // Re-resolve the finished route too: a projected point can select another
+    // polygon at an overlapping/detail-height boundary on the next query.
+    // Fail closed to the complete original route, never lose the found path.
+    for (size_t i=0;i<xyz.size()/3;++i)
+    {
+        const bool moved=xyz[i*3]!=original[i*3] || xyz[i*3+1]!=original[i*3+1] || xyz[i*3+2]!=original[i*3+2];
+        const bool previousMoved=i && (xyz[(i-1)*3]!=original[(i-1)*3] || xyz[(i-1)*3+1]!=original[(i-1)*3+1] || xyz[(i-1)*3+2]!=original[(i-1)*3+2]);
+        if ((moved || previousMoved) && !DryWalkSegment(i?&xyz[(i-1)*3]:start,&xyz[i*3]))
+        { xyz=original; return 0; }
+    }
+    return changed;
+}
+
 bool NavMeshCore::Reachable(const float* start, const float* goal, float goalDown, const NavQueryBounds* startBounds) const
 {
 	const unsigned long long a = StartRef(start, nullptr, startBounds);
@@ -580,8 +719,9 @@ bool NavMeshCore::BanLinkKeepingExits(unsigned long long ref, const float* start
 }
 
 bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vector<float>& xyz, std::vector<NavPathLink>& links,
-	const char** reason, const NavQueryBounds* startBounds, int* nodes) const
+	const char** reason, const NavQueryBounds* startBounds, int* nodes, bool* dryRoute) const
 {
+	if (dryRoute) *dryRoute=false;
 	if (nodes) *nodes=0;
 	xyz.clear(); links.clear();
 	auto fail = [&](const char* why) { if (reason) *reason = why; return false; };
@@ -632,6 +772,11 @@ bool NavMeshCore::FindPathLinks(const float* start, const float* goal, std::vect
 		}
 	}
 	if (xyz.empty()) { xyz.push_back(g[0]); xyz.push_back(g[1]); xyz.push_back(g[2]); }
+	if (dryRoute)
+	{
+		*dryRoute=true;
+		for (int i=0;i<npolys;++i) if (IsWaterPoly(polys[i])) { *dryRoute=false; break; }
+	}
 	if (reason) *reason = "ok";
 	return true;
 }

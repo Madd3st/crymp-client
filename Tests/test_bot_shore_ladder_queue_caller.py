@@ -284,6 +284,7 @@ struct BotBrain {
     bool m_ladderWaiting = false;
     MockLink m_link;
     std::vector<Vec3> m_path;
+    bool m_pathClearance=false; std::vector<Vec3> m_clearanceRawPath;
     std::vector<NavPathLink> m_pathLinks;
     size_t m_pathIndex = 0, m_cornerFor = size_t(-1);
     CornerPlan m_cornerPlan;

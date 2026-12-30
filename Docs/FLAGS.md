@@ -32,6 +32,8 @@ F9 в игре или вкладка «БОТЫ» в меню паузы. То �
 
 ## Движение и восстановление
 
+`wb_bot_corner_clearance` — по умолчанию 0. При включённых `wb_bot_corners 1` и `wb_bot_corner_clearance 1` сдвиги сухого маршрута выбираются совместно с проверкой соседних отрезков. Цель — до 0,4 м от границы сетки или центр узкого прохода. Вода, связи и точная конечная цель сохраняются.
+
 | Значение | Переменные |
 | --- | --- |
 | 0 | `wb_bot_ladder`, `wb_bot_ladder_ban`, `wb_bot_ladder_follow`, `wb_bot_sub_exit`, `wb_bot_unstick`, `wb_trap_recovery`, `wb_bot_path_progress`, `wb_reachable_goals`, `wb_hotspot_all_nodes` |
