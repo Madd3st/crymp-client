@@ -296,7 +296,9 @@ void Client::UpdateLoop()
 	const bool haveFocus = true;
 	const unsigned int updateFlags = 0;
 
-	while (GameWindow::GetInstance().OnUpdate() && m_pGame->Update(haveFocus, updateFlags))
+	// Closing the window destroys it and the D3D9 resources inside OnUpdate, while CGame::Update always draws a frame.
+	// Without the IsQuitting check that last frame can crash in CryRenderD3D9.
+	while (GameWindow::GetInstance().OnUpdate() && !gEnv->pSystem->IsQuitting() && m_pGame->Update(haveFocus, updateFlags))
 	{
 		Logger::GetInstance().OnUpdate();
 
