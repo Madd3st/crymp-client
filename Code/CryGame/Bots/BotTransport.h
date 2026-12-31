@@ -40,7 +40,7 @@ inline float RideSaving(float direct, float approach, float driven, float finish
     return direct/foot - (approach/foot + 4.f + driven/(boat ? 11.f : 10.f) + finish/foot);
 }
 
-// Compare the ends of the five validated boat strips. Sample toward the
+// Compare the ends of validated boat strips. Sample toward the
 // order and to either side, in the same 5 m increments as the strip scan.
 // A dry, connected point in sight is an estimate, never a driving waypoint.
 inline float BoatSwimOut(const NavMeshCore& mesh,const RidePoint& end,const RidePoint& goal,float sea)
@@ -96,7 +96,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     const auto water=WaterQueryBounds(sea-feet[2]);
     if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return reject("approach");
     const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
-    float bestScore=0.f;
+    float bestScore=0.f, bestSwim=0.f;
     // Evaluate the complete journey, including the distance already driven to a bend.
     auto scan=[&](RidePoint start,float bearing,float prefix,const RidePoint* first=nullptr)
     {
@@ -156,7 +156,10 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
             const float swim=BoatSwimOut(mesh,crossing.end,goal,sea);
             const float finish=RideDistance(crossing.end,goal);
             const float score=crossing.saving+(finish-swim)*(1.f/3.5f-1.f/5.f);
-            if (!best.saving || score>bestScore) { bestScore=score; best=crossing; }
+            // Prefer a drop next to a walkable bank over another long swim.
+            // Compare time among equally close drops, keeping the 3 s gate.
+            if (!best.saving || swim<bestSwim || (swim==bestSwim && score>bestScore))
+            { bestScore=score; bestSwim=swim; best=crossing; }
         }
         return last;
     };

@@ -53,6 +53,14 @@ int main(int argc, char** argv)
         auto blocked=[&](const RidePoint& q){return RideDistance(q,landing.end)>3.f;};
         const auto alternative=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,blocked);
         CHECK(alternative.boat && blocked(alternative.end));
+        // boatLand: the shore route lost on the first scan with 31 m to
+        // swim to the hull. At the seat the shorter crossing is worthwhile.
+        const RidePoint west={1968.99f,1535.72f,100.57f};
+        const auto initial=PlanRide(m,{2051.f,1878.6f,97.37f},launchPoint,west,true,99.5f,deep);
+        const auto atHull=PlanRide(m,{2078.26f,1873.87f,98.09f},launchPoint,west,true,99.5f,deep);
+        CHECK(initial.boat && atHull.boat && initial.saving>3.f && atHull.saving>3.f);
+        CHECK(BoatSwimOut(m,atHull.end,west,99.5f)<BoatSwimOut(m,initial.end,west,99.5f));
+        CHECK(!PlanRide(m,launchPoint,launchPoint,west,true,99.5f,dry).boat);
         // One blocked approach became clear between scans in boatDiag.
         // Rechecking it does not depend on tracing and cannot loop per tick.
         BoatOpening window;
