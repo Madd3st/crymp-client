@@ -30,6 +30,70 @@ int main(int argc, char** argv)
         auto deep=[](const RidePoint&){return true;};
         auto water=PlanRide(m,boat,boat,proto,true,99.5f,deep);
         CHECK(water.boat && water.saving>3.f);
+        RideAudit audit;
+        auto traced=PlanRide(m,boat,boat,proto,true,99.5f,deep,0,0,&audit);
+        CHECK(traced.end==water.end && traced.saving==water.saving && audit.drop);
+        CHECK(std::string(audit.reason)=="eligible" && audit.saving==water.saving);
+        const auto dry=[](const RidePoint&){return false;};
+        CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,dry,0,0,&audit).saving);
+        CHECK(!audit.drop && std::string(audit.reason)=="board_depth");
+        CHECK(!PlanRide(m,boat,boat,boat,true,99.5f,deep,0,0,&audit).saving);
+        CHECK(!audit.drop && std::string(audit.reason)=="goal_lt90");
+        const auto shortStrip=[&](const RidePoint& p){return RideDistance(boat,p)<12.f;};
+        CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,shortStrip,0,0,&audit).saving);
+        CHECK(audit.drop && audit.shallow && audit.saving<=3.f && std::string(audit.reason)=="saving");
+        // The longer western strip left both boatDiag drivers swimming
+        // over 21 m. Rank only valid drops, keeping depth and savings gates.
+        const RidePoint launchPoint={2081.f,1872.f,99.94f};
+        const RidePoint offshore={2060.7f,1789.5f,99.5f};
+        const auto landing=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,deep);
+        CHECK(landing.boat && landing.saving>3.f && landing.Length()>=60.f);
+        CHECK(BoatSwimOut(m,landing.end,proto,99.5f)<BoatSwimOut(m,offshore,proto,99.5f));
+        CHECK(BoatSwimOut(m,landing.end,proto,99.5f)<=10.f);
+        auto blocked=[&](const RidePoint& q){return RideDistance(q,landing.end)>3.f;};
+        const auto alternative=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,blocked);
+        CHECK(alternative.boat && blocked(alternative.end));
+        // boatLand: the shore route lost on the first scan with 31 m to
+        // swim to the hull. At the seat the shorter crossing is worthwhile.
+        const RidePoint west={1968.99f,1535.72f,100.57f};
+        const auto initial=PlanRide(m,{2051.f,1878.6f,97.37f},launchPoint,west,true,99.5f,deep);
+        const auto atHull=PlanRide(m,{2078.26f,1873.87f,98.09f},launchPoint,west,true,99.5f,deep);
+        CHECK(initial.boat && atHull.boat && initial.saving>3.f && atHull.saving>3.f);
+        CHECK(BoatSwimOut(m,atHull.end,west,99.5f)<BoatSwimOut(m,initial.end,west,99.5f));
+        CHECK(!PlanRide(m,launchPoint,launchPoint,west,true,99.5f,dry).boat);
+        // A bank to the side was outside the narrow goal-facing fan.
+        const auto sideDrop=PlanRide(m,{2078.26f,1873.87f,98.09f},launchPoint,energy,true,99.5f,deep);
+        CHECK(sideDrop.boat && BoatSwimOut(m,sideDrop.end,energy,99.5f)<=10.f);
+        // Refinement may use the last deep metres, never cross the first
+        // failed depth probe, even if a later point would be deep again.
+        auto shoal=[&](const RidePoint& q) {
+            const float distance=RideDistance(q,launchPoint);
+            return distance<42.5f || distance>46.f;
+        };
+        auto safe=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,shoal);
+        CHECK(safe.boat && safe.Length()>40.f && safe.Length()<42.5f);
+        // One blocked approach became clear between scans in boatDiag.
+        // Rechecking it does not depend on tracing and cannot loop per tick.
+        BoatOpening window;
+        using Event=BoatOpening::Event;
+        bool clear=false;
+        int rays=0;
+        auto atSea=[&](const RidePoint& q){++rays; return clear && q==boat;};
+        CHECK(window.Poll(true,atSea)==Event::None);
+        window.Begin(false);
+        CHECK(window.Poll(false,atSea)==Event::None && !rays);
+        CHECK(window.Poll(true,atSea)==Event::Swim);
+        CHECK(window.Poll(true,atSea)==Event::None && !rays);
+        window.Blocked(car);
+        window.Blocked(boat);
+        CHECK(window.Poll(true,atSea)==Event::None && rays==2);
+        clear=true;
+        CHECK(window.Poll(true,atSea)==Event::Clear && rays==4);
+        CHECK(window.Poll(true,atSea)==Event::None && rays==4);
+        window.Begin(true);
+        window.Blocked(boat);
+        window={}; // ride selected, cancelled, dismounted, or a new life
+        CHECK(window.Poll(true,atSea)==Event::None && rays==4);
         // recoverB60 run-02, driver 131003. The initial turn took the boat
         // farther from the landing before the six-second stall check.
         RideState launch;

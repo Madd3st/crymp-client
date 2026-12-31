@@ -29,6 +29,7 @@ const IntBinding kInts[]={
  {"wb_bot_ps_tactank",&BotConfig::psTacTank,"Power Struggle: earn and buy a TAC tank to attack the enemy HQ. Default OFF."},
  {"wb_bot_launcher",&BotConfig::launcher,"Power Struggle: buy a rocket launcher (LAW, 200 PP) after the main weapon and use it against an enemy in a closed vehicle. Needs wb_ps_buy 1 and wb_bot_vehicle_targets 1. Default OFF."},
  {"wb_bot_ps_forward_spawn",&BotConfig::psForwardSpawn,"Power Struggle: a dead bot picks the respawn place like a player, the team base or its captured bunker, whichever is nearer to its order target. Needs wb_bot_ps_squads 1. Default OFF."},
+ {"wb_qa_no_boats",&BotConfig::qaNoBoats,"PS transport control: skip boat selection, retain cars and boat traces. Default OFF."},
  {"wb_qa_drive96",&BotConfig::qaDrive96,"Loopback PS Shore driving range: 1 current, 2 original steering, 3 pedestrian, 4 parked car, 5 boat to 243. Default OFF."},
  {"wb_qa_motion",&BotConfig::qaMotion,"Dedicated loopback Shore: bank plus recovery 1=#2, 2=#14, 3=#12, 4=#14 queue order, 5=#14 rejected slot, 6=#2 hull swim. Default OFF."},
  {"wb_ps_vehicles",&BotConfig::psVehicles,"PS squad transport: approach a free car or boat, drive a useful open leg and dismount. Default OFF."},
