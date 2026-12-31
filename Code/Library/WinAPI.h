@@ -203,6 +203,7 @@ namespace WinAPI
 
 	namespace Window
 	{
+		bool GetClientSize(void* window, int& width, int& height);
 		void ConvertPosToWindow(void* window, long& x, long& y);
 		void ConvertPosToScreen(void* window, long& x, long& y);
 	}
