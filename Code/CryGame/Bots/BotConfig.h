@@ -67,6 +67,7 @@ struct BotConfig {
  int psBuy=0;         // DS-049: PS-2 revive buy (one primary by style/range, cheap ammo) via server-side Lua, default OFF
  int psDoors=0;       // DS-052/DS-054: PS bots open (never close) a closed door ahead within 5 m via the stock server Door:Open, default OFF
  int qaDrive96=0;
+ int qaNoBoats=0;    // QA control, cars still enabled
  int qaHqTank=0;
  int psTacTank=0;
  int launcher=0;      // buy a rocket launcher and use it against closed vehicles, default OFF

@@ -30,6 +30,18 @@ int main(int argc, char** argv)
         auto deep=[](const RidePoint&){return true;};
         auto water=PlanRide(m,boat,boat,proto,true,99.5f,deep);
         CHECK(water.boat && water.saving>3.f);
+        RideAudit audit;
+        auto traced=PlanRide(m,boat,boat,proto,true,99.5f,deep,0,0,&audit);
+        CHECK(traced.end==water.end && traced.saving==water.saving && audit.drop);
+        CHECK(std::string(audit.reason)=="eligible" && audit.saving==water.saving);
+        const auto dry=[](const RidePoint&){return false;};
+        CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,dry,0,0,&audit).saving);
+        CHECK(!audit.drop && std::string(audit.reason)=="board_depth");
+        CHECK(!PlanRide(m,boat,boat,boat,true,99.5f,deep,0,0,&audit).saving);
+        CHECK(!audit.drop && std::string(audit.reason)=="goal_lt90");
+        const auto shortStrip=[&](const RidePoint& p){return RideDistance(boat,p)<12.f;};
+        CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,shortStrip,0,0,&audit).saving);
+        CHECK(audit.drop && audit.shallow && audit.saving<=3.f && std::string(audit.reason)=="saving");
         // recoverB60 run-02, driver 131003. The initial turn took the boat
         // farther from the landing before the six-second stall check.
         RideState launch;

@@ -38,23 +38,42 @@ inline float RideSaving(float direct, float approach, float driven, float finish
     return direct/foot - (approach/foot + 4.f + driven/(boat ? 11.f : 10.f) + finish/foot);
 }
 
+// Only populated by movement diagnostics. A free seat, an open strip, a
+// connected dismount and a useful time saving are four different checks.
+struct RideAudit
+{
+    const char* reason="no_strip";
+    RidePoint board{};
+    float saving=0.f;
+    bool drop=false, shallow=false, overhead=false, narrow=false, blocked=false;
+};
+
 // Require a continuous drivable strip, a place to board, and a foot or swim
 // route from the drop-off to the actual objective. Probe a few headings only.
 template<class Deep>
 RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoint& origin,
-                  const RidePoint& goal, bool boat, float sea, Deep deep, float forwardX=0.f, float forwardY=0.f)
+                  const RidePoint& goal, bool boat, float sea, Deep deep, float forwardX=0.f, float forwardY=0.f,
+                  RideAudit* audit=nullptr)
 {
     RidePlan best;
     const float direct=RideDistance(feet,goal), dist=RideDistance(origin,goal);
-    if (direct<90.f || dist<70.f || RideDistance(feet,origin)>36.f) return best;
+    auto reject=[&](const char* reason) {
+        if (audit) audit->reason=reason;
+        return RidePlan{};
+    };
+    if (audit) *audit={};
+    const char* limit=direct<90.f ? "goal_lt90" : dist<70.f ? "boat_goal_lt70" : nullptr;
+    if (limit && (!boat || !audit)) return reject(limit);
+    if (RideDistance(feet,origin)>36.f) return reject("range");
     RidePoint base;
     const float anchor[3]={origin[0],origin[1],boat ? sea : origin[2]};
-    if (!mesh.Project(anchor,base.data(),2.f,2.f,3.f,boat)) return best;
-    if (boat && (!deep(base) || mesh.SolidAbove(base.data()))) return best;
+    if (!mesh.Project(anchor,base.data(),2.f,2.f,3.f,boat)) return reject("board_mesh");
+    if (boat && !deep(base)) return reject("board_depth");
+    if (boat && mesh.SolidAbove(base.data())) return reject("board_overhead");
     if (!boat && base[2]<sea+0.25f) return best;
     const float approach=RideDistance(feet,base);
     const auto water=WaterQueryBounds(sea-feet[2]);
-    if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return best;
+    if (approach>4.f && !mesh.Reachable(feet.data(),base.data(),2.6f,feet[2]<sea ? &water : nullptr)) return reject("approach");
     const float yaw=std::atan2(goal[1]-base[1],goal[0]-base[0]);
     float bestScore=0.f;
     // Evaluate the complete journey, including the distance already driven to a bend.
@@ -66,9 +85,11 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         {
             RidePoint q={start[0]+dx*d,start[1]+dy*d,last[2]}, p;
             if (!mesh.Project(q.data(),p.data(),0.8f,2.f,2.f,boat) ||
-                !mesh.RayClear(last.data(),p.data()) || RideDistance(q,p)>0.8f) break;
-            if (boat ? (mesh.SolidAbove(p.data()) || !deep(p))
-                     : (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) break;
+                !mesh.RayClear(last.data(),p.data()) || RideDistance(q,p)>0.8f)
+            { if (audit) audit->blocked=true; break; }
+            if (boat && mesh.SolidAbove(p.data())) { if (audit) audit->overhead=true; break; }
+            if (boat && !deep(p)) { if (audit) audit->shallow=true; break; }
+            if (!boat && (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) break;
             bool wide=true;
             for (float side : {-1.35f,1.35f})
             {
@@ -76,14 +97,29 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
                 if (!mesh.Project(shoulder.data(),edge.data(),0.45f,0.8f,0.8f,boat) ||
                     !mesh.RayClear(p.data(),edge.data()) || (!boat && edge[2]<sea+0.25f)) { wide=false; break; }
             }
-            if (!wide) break;
+            if (!wide) { if (audit) audit->narrow=true; break; }
             last=p;
             const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f)
                 // A short exit leg spends most of its length turning and braking.
                 -(prefix>0.f && d<40.f ? (40.f-d)*0.12f : 0.f);
             // Account for foot detours beyond the last validated drivable point.
             const float score=saving-(boat ? 0.f : 0.025f*RideDistance(p,goal));
-            if (saving>3.f && (!best.saving || score>bestScore) && mesh.Reachable(p.data(),goal.data()))
+            const bool candidate=saving>3.f && (!best.saving || score>bestScore);
+            // Do not pay for extra connectivity checks when tracing is off.
+            if (!candidate && (!audit || (audit->drop && saving<=audit->saving))) continue;
+            if (!mesh.Reachable(p.data(),goal.data()))
+            {
+                if (audit && !audit->drop) audit->reason="no_drop";
+                continue;
+            }
+            if (audit && (!audit->drop || saving>audit->saving))
+            {
+                audit->board=base;
+                audit->saving=saving;
+                audit->drop=true;
+                audit->reason=saving>3.f ? "eligible" : "saving";
+            }
+            if (candidate)
             {
                 bestScore=score;
                 best={base,p,saving,boat,first ? *first : start,prefix>0.f};
@@ -124,6 +160,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
             scan(initial.end,bearing+delta,initial.Length(),&initial.turn);
     }
+    if (limit) return reject(limit); // describe the strip, never grant a rejected trip
     return best;
 }
 

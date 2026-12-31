@@ -118,7 +118,7 @@ void BotBrain::SetProfile(const BotProfile& profile)
 
 void BotBrain::ResetLife()
 {
-    m_ride={}; m_nextVehicle=0;
+    m_ride={}; m_nextVehicle=0; m_nextBoatTrace=0;
 	m_travel.Reset();
 	m_lastMoveTrace = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;
@@ -262,6 +262,19 @@ void BotBrain::Update(BotInstance& bot, float dt)
 	if (BotConfig::Get().stateCommit>=2) m_commit.BeginTick(m_decisionSerial,m_now);
 	if (m_state == State::DEAD || m_state == State::RESPAWNING) { ResetLife(); Change(State::SEEKING_WEAPON); }
 
+    // A real scan logs each candidate itself. Otherwise sample the actual
+    // reason for returning early, including decisions outside PS capture.
+    struct TraceSkippedScan
+    {
+        BotBrain& brain;
+        CPlayer& actor;
+        ~TraceSkippedScan() {
+            if (brain.m_boatGate && brain.m_now>=brain.m_nextBoatTrace)
+                brain.TraceNearbyBoat(actor);
+        }
+    } traceSkipped{*this,actor};
+    m_boatGate=BotConfig::Get().moveTrace && BotConfig::Get().psVehicles==1 && m_blackboard.swimming &&
+        !actor.GetLinkedVehicle() && !m_ride.vehicle ? "before_try" : nullptr;
 	m_intent=BotIntent();
 	BeginTickSight(m_blackboard.visible,m_blackboard.distance); // audit 14.11 p. 5: no stale sight on ticks the fight does not own
 	WBI(aim,actor.GetEntity()->GetWorldPos()+actor.GetBaseQuat().GetColumn1()*10.0f+Vec3(0,0,1.4f));
@@ -274,12 +287,6 @@ void BotBrain::Update(BotInstance& bot, float dt)
         m_rangeTrace=m_rangeStopped=0;
         if (!actor.GetLinkedVehicle()) { m_ride={}; m_nextVehicle=0; }
     }
-    if (BotConfig::Get().moveTrace && BotConfig::Get().psVehicles==1 && m_blackboard.swimming &&
-        !actor.GetLinkedVehicle() && !m_ride.vehicle && m_now>=m_nextBoatTrace)
-    {
-        m_nextBoatTrace=m_now+1.f;
-        TraceNearbyBoat(actor);
-    }
     if (m_ride.vehicle && DriveRide(actor)) return;
     if ((m_tank.actor || BotConfig::Get().qaHqTank==1 || BotConfig::Get().EarnTacTank()) && UpdateHqTank(actor,decisionTime)) return;
     if (BotConfig::Get().qaMotion && !BotConfig::Get().qaDrive96 && MotionRange(actor,decisionTime)) return;
@@ -288,7 +295,9 @@ void BotBrain::Update(BotInstance& bot, float dt)
     {   // SPEC-006a p. 4 (Codex #41): the swim-out owns the tick before weapon/PS hold/unreachable/roam/combat
         const Vec3 feet=actor.GetEntity()->GetWorldPos();
         TickSubSwim(actor,feet);
+        if (m_boatGate) m_boatGate="sub_swim";
         if (SubSwimRescue(actor,decisionTime,feet)) return;
+        if (m_boatGate) m_boatGate="before_try";
     }
     const int& qaWeapon=BotConfig::Get().qaSocomOnly;
     const bool socomQA=qaWeapon==1 && bot.CanRunLocalIA();
@@ -334,6 +343,7 @@ void BotBrain::Update(BotInstance& bot, float dt)
         // between fights a player tops the clip up (wb_bot_difficulty: N 40 %, V 50 %, E 60 %; Beginner waits for empty)
         if(m_profile.reloadAt>0.0f && m_now-m_combat.LastSeen()>2.0f) BotWeapons::TacticalReload(actor,m_profile.reloadAt);
         UpdateRoam(bot,actor,decisionTime);return;}
+    if (m_boatGate) m_boatGate="combat";
     UpdateCombat(bot,actor,decisionTime);
 }
 

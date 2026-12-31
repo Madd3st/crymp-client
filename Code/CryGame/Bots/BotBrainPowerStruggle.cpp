@@ -545,6 +545,40 @@ bool RideBoat(const char* cls)
 {
     return !std::strcmp(cls,"US_smallboat") || !std::strcmp(cls,"Civ_speedboat");
 }
+
+// Keep the real choice and the read-only sample on the same physical checks.
+RidePlan CheckRide(const NavMeshCore& mesh,CPlayer& actor,IEntity& e,const Vec3& pos,
+                   const RidePoint& goal,bool boat,float sea,RideAudit* audit)
+{
+    const Vec3 p=e.GetWorldPos();
+    const RidePoint feet={pos.x,pos.y,pos.z};
+    auto deep=[&](const RidePoint& q){
+        ray_hit hit;
+        return !gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(q[0],q[1],sea+0.25f),Vec3(0,0,-1.55f),
+            ent_terrain|ent_static|ent_rigid|ent_sleeping_rigid,rwi_stop_at_pierceable|rwi_colltype_any,&hit,1,e.GetPhysics(),actor.GetEntity()->GetPhysics());
+    };
+    const Vec3 forward=e.GetWorldRotation().GetColumn1();
+    auto plan=PlanRide(mesh,feet,{p.x,p.y,p.z},goal,boat,sea,deep,forward.x,forward.y,audit);
+    if (boat && (plan.saving>0.f || (audit && audit->drop)) && (p-pos).GetLength()>4.5f)
+    {
+        const auto bounds=WaterQueryBounds(sea-pos.z);
+        const auto& board=plan.saving>0.f ? plan.board : audit->board;
+        if (!mesh.RayClear(feet.data(),board.data(),&bounds))
+        {
+            if (audit) { audit->reason="board_ray"; audit->drop=false; }
+            return {};
+        }
+    }
+    return plan;
+}
+
+void LogBoat(EntityId actor,int team,EntityId vehicle,float gap,bool sub,const char* gate,
+             int target,float distance,const RideAudit& a)
+{
+    WB_LOG(1,"[WarsBots] RIDE nearby actor=%u team=%d vehicle=%u gap=%.1f sub=%d cooldown=%d gate=%s target=%d distance=%.1f route=%s drop=%d saving=%.2f shallow=%d overhead=%d narrow=%d blocked=%d",
+        actor,team,vehicle,gap,int(sub),int(!std::strcmp(gate,"cooldown")),gate,target,distance,a.reason,
+        int(a.drop),a.saving,int(a.shallow),int(a.overhead),int(a.narrow),int(a.blocked));
+}
 }
 
 bool BotBrain::AvailableDriver(CGameRules& rules,IVehicle& vehicle,EntityId id)
@@ -567,25 +601,36 @@ void BotBrain::TraceNearbyBoat(CPlayer& actor)
     if (!rules || !vehicles || !BotMatch::IsPowerStruggle(*rules)) return;
     const EntityId id=actor.GetEntityId();
     const Vec3 pos=actor.GetEntity()->GetWorldPos();
-    float nearest=rideRadius*rideRadius;
-    EntityId boat=0;
+    m_nextBoatTrace=m_now+1.f;
+    const auto* mesh=CurrentNavMesh();
+    // Never call PSTeamOrder here. It can tick the commander. Use the bot's
+    // last resolved order and mark absent data explicitly.
+    const PsCapturePoint* point=nullptr;
+    for (const auto& p:m_psPoints)
+        if (p.id==m_psTarget && p.hasDestination) { point=&p; break; }
     auto it=vehicles->CreateVehicleIterator();
     while (IVehicle* v=it->Next())
     {
         IEntity* e=v->GetEntity();
         if (!e || e->IsHidden() || !e->GetClass() || v->IsDestroyed() || !RideBoat(e->GetClass()->GetName())) continue;
-        const float gap=(e->GetWorldPos()-pos).GetLengthSquared();
-        if (gap>nearest || !AvailableDriver(*rules,*v,id)) continue;
-        nearest=gap;
-        boat=e->GetId();
+        const float gap=(e->GetWorldPos()-pos).GetLength();
+        if (gap>rideRadius || !AvailableDriver(*rules,*v,id)) continue;
+        RideAudit audit;
+        audit.reason=point ? "no_mesh" : "no_target";
+        float distance=-1.f;
+        if (point && mesh && mesh->Ready() && gEnv->p3DEngine && gEnv->pPhysicalWorld)
+        {
+            const RidePoint goal={point->x,point->y,point->z};
+            distance=RideDistance({pos.x,pos.y,pos.z},goal);
+            CheckRide(*mesh,actor,*e,pos,goal,true,gEnv->p3DEngine->GetWaterLevel(),&audit);
+        }
+        LogBoat(id,rules->GetTeam(id),e->GetId(),gap,m_subSwim,m_boatGate,m_psTarget,distance,audit);
     }
-    if (boat)
-        WB_LOG(1,"[WarsBots] RIDE nearby actor=%u team=%d vehicle=%u gap=%.1f sub=%d cooldown=%d",id,
-            rules->GetTeam(id),boat,std::sqrt(nearest),int(m_subSwim),int(m_now<m_nextVehicle));
 }
 
 bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& point,float dt,bool range)
 {
+    if (m_boatGate) m_boatGate="no_system";
     auto* mesh=CurrentNavMesh();
     if (!mesh || !mesh->Ready() || !gEnv->p3DEngine || !gEnv->pPhysicalWorld || actor.GetLinkedVehicle()) return false;
     const Vec3 pos=actor.GetEntity()->GetWorldPos();
@@ -614,6 +659,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 if (!s || s->IsDriver() || s->IsLocked() || s->GetPassenger()) continue;
                 m_ride.Begin(ride.vehicle,point.id,ride.plan,m_now);
                 m_ride.driver=driver->GetEntityId();
+                if (m_boatGate) m_boatGate="passenger";
                 WB_LOG(1,"[WarsBots] RIDE rendezvous actor=%u driver=%u vehicle=%u target=%d",id,m_ride.driver,m_ride.vehicle,point.id);
                 break;
             }
@@ -621,7 +667,15 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     }
     if (!m_ride.vehicle)
     {
-        if (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f) return false;
+        // Observe the timer BEFORE starting the next interval. A scan is
+        // never a cooldown refusal, even if its first candidate fails.
+        if (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f)
+        {
+            if (m_boatGate) m_boatGate=m_now<m_nextVehicle ? "cooldown" : "goal_lt90";
+            return false;
+        }
+        const bool trace=m_boatGate!=nullptr;
+        m_boatGate=nullptr;
         m_nextVehicle=m_now+4.f+float(m_number%5)*0.3f;
         const float sea=gEnv->p3DEngine->GetWaterLevel();
         auto it=vehicles->CreateVehicleIterator();
@@ -642,18 +696,14 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             if (boat && !m_blackboard.swimming && (p-pos).GetLength()>4.5f) continue;
             if (!boat && std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
             if (!AvailableDriver(rules,*v,id)) continue;
-            auto deep=[&](const RidePoint& q){
-                ray_hit hit;
-                return !gEnv->pPhysicalWorld->RayWorldIntersection(Vec3(q[0],q[1],sea+0.25f),Vec3(0,0,-1.55f),
-                    ent_terrain|ent_static|ent_rigid|ent_sleeping_rigid,rwi_stop_at_pierceable|rwi_colltype_any,&hit,1,e->GetPhysics(),actor.GetEntity()->GetPhysics());
-            };
-            const Vec3 forward=e->GetWorldRotation().GetColumn1();
-            auto plan=PlanRide(*mesh,feet,{p.x,p.y,p.z},goal,boat,sea,deep,forward.x,forward.y);
-            if (boat && plan.saving>0.f && (p-pos).GetLength()>4.5f)
-            {
-                const auto bounds=WaterQueryBounds(sea-pos.z);
-                if (!mesh->RayClear(feet.data(),plan.board.data(),&bounds)) continue;
-            }
+            const bool control=boat && !range && BotConfig::Get().qaNoBoats==1;
+            if (control && !trace) continue;
+            RideAudit audit;
+            auto plan=CheckRide(*mesh,actor,*e,pos,goal,boat,sea,trace && boat ? &audit : nullptr);
+            if (trace && boat)
+                LogBoat(id,rules.GetTeam(id),e->GetId(),(p-pos).GetLength(),m_subSwim,
+                    control ? "control" : "scan",point.id,RideDistance(feet,goal),audit);
+            if (control) continue;
             if (plan.saving>m_ride.plan.saving) m_ride.Begin(e->GetId(),point.id,plan,m_now);
         }
         if (!m_ride.vehicle) return false;
@@ -824,8 +874,13 @@ bool BotBrain::UpdatePSSquad(CPlayer& actor,float decisionTime,CGameRules& rules
 	}
 	const bool holdPath=BotConfig::Get().psHold==1&&reachable&&order.hold&&point->ownerTeam==team;
 	if(!holdPath&&m_psHoldTarget)ResetPSHold(team);
-	if (!m_tank.actor && BotConfig::Get().psVehicles==1 && reachable && !order.hold && !m_link.Active() && !m_subSwim &&
-        !m_trapResort.Active() && TryRide(actor,rules,*point,decisionTime)) return true;
+    if (BotConfig::Get().psVehicles==1)
+    {
+        const char* skip=m_tank.actor ? "tank" : !reachable ? "no_destination" : order.hold ? "hold" :
+            m_link.Active() ? "link" : m_subSwim ? "sub_swim" : m_trapResort.Active() ? "trap" : nullptr;
+        if (skip) { if (m_boatGate) m_boatGate=skip; }
+        else if (TryRide(actor,rules,*point,decisionTime)) return true;
+    }
     if (!m_ride.boarded) m_ride={};
     // Local shoreline exit. Keep native SafeStep checks across the gap.
 	NavMeshCore* shoreMesh = CurrentNavMesh();

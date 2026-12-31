@@ -119,6 +119,7 @@ private:
     bool UpdateHqTank(CPlayer&,float);
     void EndHqTank(CPlayer*,const char*);
     float m_nextBoatTrace=0;
+    const char* m_boatGate=nullptr; // decision path before a real scan, reset each tick
     void TraceNearbyBoat(CPlayer&);
     static bool AvailableDriver(CGameRules&,IVehicle&,EntityId);
     bool TryRide(CPlayer&,CGameRules&,const PsCapturePoint&,float,bool range=false);
