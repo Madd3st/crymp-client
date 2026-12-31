@@ -1707,7 +1707,10 @@ void CFlashMenuObject::OnHardwareMouseEvent(int x, int y, EHARDWAREMOUSEEVENT eH
 #if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
 	// The bot panel lies over the menu: clicks must not fall through.
 	WarsBots::BotPanel& botPanel = g_pGame->GetBotManager().Panel();
-	if (eHardwareMouseEvent == HARDWAREMOUSEEVENT_LBUTTONDOWN && (botPanel.IsOpen() || m_bUpdate)
+	// With CS_DBLCLKS, Windows replaces the second down with WM_LBUTTONDBLCLK.
+	const bool panelPress = eHardwareMouseEvent == HARDWAREMOUSEEVENT_LBUTTONDOWN
+		|| (botPanel.IsOpen() && eHardwareMouseEvent == HARDWAREMOUSEEVENT_LBUTTONDOUBLECLICK);
+	if (panelPress && (botPanel.IsOpen() || m_bUpdate)
 		&& botPanel.OnPointerDown(x, y))
 		return;
 	if (botPanel.IsOpen())
