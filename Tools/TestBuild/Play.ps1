@@ -1,4 +1,4 @@
-﻿# Starts a hidden local server with bots, then the game client. The server stops when the game is closed.
+﻿# Interactive play uses the native server console. ServerOnly is a headless smoke test.
 param(
 	[string]$Game,          # Crysis folder; found through Steam or asked once
 	[int]$Bots = 13,        # with one player this makes 7 against 7
@@ -57,10 +57,11 @@ try {
 	Remove-Item -LiteralPath $serverLog -ErrorAction SilentlyContinue
 
 	$settings = Get-Content -LiteralPath (Join-Path $here 'settings.cfg') | Where-Object { $_ -match '^\w+\s+\S+$' } | ForEach-Object { "+$_" }
-	$arguments = "-dir `"$gameDir`" -headless -root `"$data/Server`" -logfile `"$serverLog`" +sv_bind 127.0.0.1 +sv_lanonly 1 +sv_port $Port $settings +map multiplayer/ps/shore +wb_add $Bots $Skill"
+	$arguments = "-dir `"$gameDir`" -root `"$data/Server`" -logfile `"$serverLog`" +sv_bind 127.0.0.1 +sv_lanonly 1 +sv_port $Port $settings +map multiplayer/ps/shore +wb_add $Bots $Skill"
+	if ($ServerOnly) { $arguments = "-headless $arguments" }
 	if ($arguments.Length + $serverExe.Length -gt 2000) { throw 'Слишком длинный путь к папке. Распакуйте архив ближе к корню диска, например в C:/CryBots.' }
 	Write-Host 'Запускаю сервер с ботами, это около 15 секунд...'
-	$server = Start-Game $serverExe $arguments $true $data
+	$server = Start-Game $serverExe $arguments $ServerOnly.IsPresent $data
 	Set-Content -LiteralPath $pidFile -Value $server.Id
 
 	$deadline = (Get-Date).AddSeconds(120)
@@ -72,6 +73,7 @@ try {
 	}
 	Write-Host "Готово, ботов: $Bots. Панель управления в игре: F9."
 	if (-not $ServerOnly) {
+		Write-Host 'Команды сервера вводите в отдельном окне Crysis. Для перезапуска раунда введите sv_restart.'
 		Write-Host 'Не закрывайте это окно, пока играете.'
 		$client = Start-Game $clientExe "-dir `"$gameDir`" -dx9 -logfile `"$here/Logs/client.log`" +wb_net_ext 1 +connect 127.0.0.1:$Port" $false ''
 		$client.WaitForExit()
