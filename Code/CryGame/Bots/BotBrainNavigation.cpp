@@ -75,6 +75,12 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 	const BotNav& nav = g_pGame->GetBotManager().Nav();
 	NavMeshCore* mesh = CurrentNavMesh(); // P0, wb_bot_navmesh: Detour corners instead of the sparse ray graph
 	m_cornerSlow = false;
+	if (m_pathClearance && BotConfig::Get().cornerClearance!=1)
+	{
+		if (!m_path.empty()) m_path.swap(m_clearanceRawPath);
+		m_clearanceRawPath.clear();
+		m_pathClearance=false; m_cornerFor=size_t(-1);
+	}
 	if (!mesh || BotConfig::Get().trafficRetry!=1 || BotConfig::Get().unstick!=1) m_trafficRetry = {};
     NavQueryBounds swimBounds;
     if (mesh && BotConfig::Get().unstick==1 && BotConfig::Get().subExit==1 &&
@@ -117,6 +123,7 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 		BotNav::PathTrace trace;
 		bool found = false;
 		m_meshPathActive = false;
+		m_pathClearance=false; m_clearanceRawPath.clear();
 		// SPEC-006a (Codex b2a0a02 p. 5): the sparse-graph fallback resets trace, so keep the Detour cause separately.
 		const char* detourReason = "none";   // no navmesh on this level
 		const char* fallbackReason = "not_run";
@@ -173,7 +180,15 @@ Vec3 BotBrain::Steer(const Vec3& feet, const Vec3& goal, int squadTarget)
 			int nodes=0;
 			const auto before=tracing ? PathThreadSample::Read() : PathThreadSample{};
 			const auto queryStart = std::chrono::steady_clock::now();
-			found = mesh->FindPathLinks(a, b, xyz, m_pathLinks, &why, waterStart ? &water : nullptr, tracing ? &nodes : nullptr);
+			const bool clearance=BotConfig::Get().cornerClearance==1 && BotConfig::Get().corners==1 && !waterStart && !m_subSwim;
+			bool dryRoute=false;
+			found = mesh->FindPathLinks(a, b, xyz, m_pathLinks, &why, waterStart ? &water : nullptr, tracing ? &nodes : nullptr, clearance ? &dryRoute : nullptr);
+			if (found && clearance && dryRoute)
+			{
+				for (size_t i=0;i+2<xyz.size();i+=3) m_clearanceRawPath.push_back(Vec3(xyz[i],xyz[i+1],xyz[i+2]));
+				m_pathClearance=mesh->ClearPathCorners(a,xyz,m_pathLinks,true)>=0;
+				if (!m_pathClearance) m_clearanceRawPath.clear();
+			}
 			const float queryMs=std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - queryStart).count();
 			const auto after=tracing ? PathThreadSample::Read() : PathThreadSample{};
 			PathQueryTimed(queryMs, gEnv->pTimer->GetCurrTime());   // D-042 gate: measured with the layer ON and OFF alike
@@ -254,8 +269,11 @@ Vec3 BotBrain::SteerCorners(NavMeshCore& mesh, const Vec3& feet)
 		{
 			const Vec3& a = m_pathIndex ? m_path[m_pathIndex - 1] : m_pathStart;
 			const float pa[2] = {a.x, a.y}, pc[2] = {c.x, c.y}, pn[2] = {n.x, n.y};
-			m_cornerFor = m_pathIndex; m_cornerPlan = OffsetCorner(pa, pc, pn);
-			if (m_cornerPlan.moved)
+			m_cornerFor = m_pathIndex;
+			if (m_pathClearance)
+			{ m_cornerPlan.x=c.x; m_cornerPlan.y=c.y; m_cornerPlan.moved=false; m_cornerPlan.turnDeg=CornerTurnAngle(pa,pc,pn); }
+			else m_cornerPlan=OffsetCorner(pa,pc,pn);
+			if (!m_pathClearance && m_cornerPlan.moved)
 			{
 				// keep the moved point on the mesh (it moves away from the obstacle, so normally it is)
 				const float q[3] = {m_cornerPlan.x, m_cornerPlan.y, c.z}; float s[3];
@@ -267,7 +285,7 @@ Vec3 BotBrain::SteerCorners(NavMeshCore& mesh, const Vec3& feet)
 		const float pf[2] = {feet.x, feet.y}, pc[2] = {c.x, c.y}, pn[2] = {n.x, n.y};
 		bool byPlane = false;
 		if (!CornerReached(pf, pc, pn, m_cornerPlan, 0.35f, 0.05f, &byPlane)) break;
-		if (byPlane)
+		if (byPlane || m_pathClearance)
 		{
 			const float a3[3] = {feet.x, feet.y, feet.z}, b3[3] = {n.x, n.y, n.z};
 			// DS-089: a swimmer's raw feet are below the water poly, so the ray start is snapped with the same bounded
@@ -291,7 +309,7 @@ Vec3 BotBrain::SteerCorners(NavMeshCore& mesh, const Vec3& feet)
 	{
 		const Vec3& n = m_path[m_pathIndex + 1]; const Vec3& nn = m_path[m_pathIndex + 2];
 		const float pc[2] = {c.x, c.y}, pn[2] = {n.x, n.y}, pnn[2] = {nn.x, nn.y};
-		turn.turnDeg += OffsetCorner(pc, pn, pnn).turnDeg;
+		turn.turnDeg += m_pathClearance ? CornerTurnAngle(pc,pn,pnn) : OffsetCorner(pc, pn, pnn).turnDeg;
 	}
 	m_cornerSlow = CornerSlow(turn, (c - feet).GetLength2D());
 	return Vec3(m_cornerPlan.x, m_cornerPlan.y, c.z);

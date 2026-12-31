@@ -44,6 +44,20 @@ int main()
  float deviation=0;for(size_t i=0;i<path.size();i+=3)deviation=std::max(deviation,std::fabs(path[i+1]+15));
  std::printf("water detour: corners=%zu deviation=%.2f\n",path.size()/3,deviation);
  if(deviation<4.5f){std::puts("water shortcut selected despite expensive area");return 1;}
+ // Clearance must preserve water and mixed routes, even when a caller starts on land.
+ const float wet[]={15,-15,100};std::vector<float> waterPath;std::vector<WarsBots::NavPathLink> waterLinks;
+ bool dryRoute=true;
+ if(!nav.FindPathLinks(wet,b,waterPath,waterLinks,nullptr,nullptr,nullptr,&dryRoute) || dryRoute)return 1;
+ const auto originalWater=waterPath;
+ if(nav.ClearPathCorners(wet,waterPath,waterLinks)!=-1 || waterPath!=originalWater)return 1;
+ // The endpoint may be exactly on a polygon edge, never across a wall,
+ // through the water shortcut, on another floor or outside the mesh.
+ const float edge[3]={0,-15,100}, off[3]={-.01f,-15,100}, high[3]={5,-15,100.5f};
+ int failed=0;
+ if (!nav.DryWalkSegment(a,edge) || !nav.DryWalkSegment(edge,a)) return 31;
+ if (nav.DryWalkSegment(a,b,&failed) || failed!=3 || nav.DryWalkSegment(b,a)) return 32;
+ if (nav.DryWalkSegment(a,off) || nav.DryWalkSegment(off,a)) return 33;
+ if (nav.DryWalkSegment(a,high) || nav.DryWalkSegment(high,a)) return 34;
  // Use production cs=0.1 and non-degenerate vertical tile bounds. Detour clamps BV-tree query bounds to
  // tile bounds; bminY==bmaxY at the plane falsely admitted a query wholly below that plane.
  // Vertices keep the physical 40x30 m tile and z=100 plane with the padded 90..110 vertical bounds.
