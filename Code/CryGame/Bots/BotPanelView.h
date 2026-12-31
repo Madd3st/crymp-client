@@ -3,6 +3,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,10 +52,16 @@ public:
 	bool russian = true;
 
 	bool WantsClose() const { return m_close; }
-	void Open() { m_close = false; m_confirm = false; m_hover = m_focus = -1; m_message.clear(); m_waiting = 0; }
+	void Open() { m_close = false; m_confirm = false; m_hover = m_focus = -1; m_message.clear(); m_requests.clear(); m_waiting = 0; }
 
 	// Request text to send to the server; empty when there is nothing to send.
-	std::string TakeRequest() { std::string r; r.swap(m_request); return r; }
+	std::string TakeRequest()
+	{
+		if (m_requests.empty()) return {};
+		std::string r = std::move(m_requests.front());
+		m_requests.pop_front();
+		return r;
+	}
 
 	void SetPointer(float x, float y)
 	{
@@ -213,14 +220,14 @@ private:
 		case Action::Skill: m_skill = w.value; break;
 		case Action::Style: m_style = w.value; break;
 		case Action::Team: m_team = w.value; break;
-		case Action::Add: m_request = prefix + "add " + n(m_count) + " " + n(m_skill) + " " + n(m_style) + " " + n(m_model.teams ? m_team : 0); break;
-		case Action::AllSkill: m_request = prefix + "skill 0 " + n(w.value); break;
-		case Action::Limit: m_request = prefix + "limit " + n(w.value); break;
+		case Action::Add: m_requests.push_back(prefix + "add " + n(m_count) + " " + n(m_skill) + " " + n(m_style) + " " + n(m_model.teams ? m_team : 0)); break;
+		case Action::AllSkill: m_requests.push_back(prefix + "skill 0 " + n(w.value)); break;
+		case Action::Limit: m_requests.push_back(prefix + "limit " + n(w.value)); break;
 		case Action::AskClear: m_confirm = true; break;
-		case Action::Clear: m_confirm = false; m_request = prefix + "clear"; break;
+		case Action::Clear: m_confirm = false; m_requests.push_back(prefix + "clear"); break;
 		case Action::CancelClear: m_confirm = false; break;
-		case Action::BotSkillStep: m_request = prefix + "skill " + n(w.number) + " " + n(w.value); break;
-		case Action::Remove: m_request = prefix + "remove " + n(w.number); break;
+		case Action::BotSkillStep: m_requests.push_back(prefix + "skill " + n(w.number) + " " + n(w.value)); break;
+		case Action::Remove: m_requests.push_back(prefix + "remove " + n(w.number)); break;
 		case Action::Close: m_close = true; break;
 		default: break;
 		}
@@ -389,7 +396,9 @@ private:
 	int m_count = 1, m_skill = 1, m_style = -1, m_team = 0;
 	bool m_confirm = false, m_close = false, m_error = false;
 	float m_waiting = 0;
-	std::string m_request, m_message;
+	// Several presses can precede the next Update. Dispatch one per frame in order.
+	std::deque<std::string> m_requests;
+	std::string m_message;
 };
 
 } // namespace Panel
