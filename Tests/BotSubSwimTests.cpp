@@ -42,6 +42,17 @@ int main(int argc, char** argv)
         const auto shortStrip=[&](const RidePoint& p){return RideDistance(boat,p)<12.f;};
         CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,shortStrip,0,0,&audit).saving);
         CHECK(audit.drop && audit.shallow && audit.saving<=3.f && std::string(audit.reason)=="saving");
+        // The longer western strip left both boatDiag drivers swimming
+        // over 21 m. Rank only valid drops, keeping depth and savings gates.
+        const RidePoint launchPoint={2081.f,1872.f,99.94f};
+        const RidePoint offshore={2060.7f,1789.5f,99.5f};
+        const auto landing=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,deep);
+        CHECK(landing.boat && landing.saving>3.f && landing.Length()>=60.f);
+        CHECK(BoatSwimOut(m,landing.end,proto,99.5f)<BoatSwimOut(m,offshore,proto,99.5f));
+        CHECK(BoatSwimOut(m,landing.end,proto,99.5f)<=10.f);
+        auto blocked=[&](const RidePoint& q){return RideDistance(q,landing.end)>3.f;};
+        const auto alternative=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,blocked);
+        CHECK(alternative.boat && blocked(alternative.end));
         // One blocked approach became clear between scans in boatDiag.
         // Rechecking it does not depend on tracing and cannot loop per tick.
         BoatOpening window;

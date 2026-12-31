@@ -1,6 +1,7 @@
 #pragma once
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -37,6 +38,25 @@ inline float RideSaving(float direct, float approach, float driven, float finish
 {
     const float foot = boat ? 3.5f : 5.f;
     return direct/foot - (approach/foot + 4.f + driven/(boat ? 11.f : 10.f) + finish/foot);
+}
+
+// Compare the ends of the five validated boat strips. Sample toward the
+// order and to either side, in the same 5 m increments as the strip scan.
+// A dry, connected point in sight is an estimate, never a driving waypoint.
+inline float BoatSwimOut(const NavMeshCore& mesh,const RidePoint& end,const RidePoint& goal,float sea)
+{
+    const float bearing=std::atan2(goal[1]-end[1],goal[0]-end[0]);
+    const float limit=(std::min)(36.f,RideDistance(end,goal));
+    for (float d=5.f;d<=limit;d+=5.f)
+        for (float delta:{0.f,0.38f,-0.38f,0.75f,-0.75f})
+        {
+            const RidePoint q={end[0]+d*std::cos(bearing+delta),end[1]+d*std::sin(bearing+delta),sea};
+            RidePoint land;
+            if (mesh.Project(q.data(),land.data(),0.8f,2.f,2.f) && land[2]>sea+0.25f &&
+                RideDistance(q,land)<=0.8f && mesh.RayClear(end.data(),land.data()) &&
+                mesh.Reachable(land.data(),goal.data())) return d;
+        }
+    return limit;
 }
 
 // Only populated by movement diagnostics. A free seat, an open strip, a
@@ -82,6 +102,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     {
         const float dx=std::cos(bearing), dy=std::sin(bearing);
         RidePoint last=start;
+        RidePlan crossing;
         for (float d=5.f; d<=160.f && d<RideDistance(start,goal); d+=5.f)
         {
             RidePoint q={start[0]+dx*d,start[1]+dy*d,last[2]}, p;
@@ -105,7 +126,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
                 -(prefix>0.f && d<40.f ? (40.f-d)*0.12f : 0.f);
             // Account for foot detours beyond the last validated drivable point.
             const float score=saving-(boat ? 0.f : 0.025f*RideDistance(p,goal));
-            const bool candidate=saving>3.f && (!best.saving || score>bestScore);
+            const bool candidate=saving>3.f && (boat ? saving>crossing.saving : (!best.saving || score>bestScore));
             // Do not pay for extra connectivity checks when tracing is off.
             if (!candidate && (!audit || (audit->drop && saving<=audit->saving))) continue;
             if (!mesh.Reachable(p.data(),goal.data()))
@@ -120,12 +141,22 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
                 audit->drop=true;
                 audit->reason=saving>3.f ? "eligible" : "saving";
             }
-            if (candidate)
+            if (candidate && boat) crossing={base,p,saving,true};
+            else if (candidate)
             {
                 bestScore=score;
                 best={base,p,saving,boat,first ? *first : start,prefix>0.f};
                 if (first) { best.second=start; best.extended=true; }
             }
+        }
+        if (crossing.saving>0.f)
+        {
+            // Rank already worthwhile routes by time to the order. The
+            // remaining leg is partly swimming (3.5 m/s), partly on foot (5 m/s).
+            const float swim=BoatSwimOut(mesh,crossing.end,goal,sea);
+            const float finish=RideDistance(crossing.end,goal);
+            const float score=crossing.saving+(finish-swim)*(1.f/3.5f-1.f/5.f);
+            if (!best.saving || score>bestScore) { bestScore=score; best=crossing; }
         }
         return last;
     };
@@ -161,6 +192,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         for (float delta : {0.f,0.42f,-0.42f,0.84f,-0.84f})
             scan(initial.end,bearing+delta,initial.Length(),&initial.turn);
     }
+    if (audit && best.saving>0.f) audit->saving=best.saving;
     if (limit) return reject(limit); // describe the strip, never grant a rejected trip
     return best;
 }
