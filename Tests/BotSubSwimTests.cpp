@@ -61,6 +61,17 @@ int main(int argc, char** argv)
         CHECK(initial.boat && atHull.boat && initial.saving>3.f && atHull.saving>3.f);
         CHECK(BoatSwimOut(m,atHull.end,west,99.5f)<BoatSwimOut(m,initial.end,west,99.5f));
         CHECK(!PlanRide(m,launchPoint,launchPoint,west,true,99.5f,dry).boat);
+        // A bank to the side was outside the narrow goal-facing fan.
+        const auto sideDrop=PlanRide(m,{2078.26f,1873.87f,98.09f},launchPoint,energy,true,99.5f,deep);
+        CHECK(sideDrop.boat && BoatSwimOut(m,sideDrop.end,energy,99.5f)<=10.f);
+        // Refinement may use the last deep metres, never cross the first
+        // failed depth probe, even if a later point would be deep again.
+        auto shoal=[&](const RidePoint& q) {
+            const float distance=RideDistance(q,launchPoint);
+            return distance<42.5f || distance>46.f;
+        };
+        auto safe=PlanRide(m,launchPoint,launchPoint,proto,true,99.5f,shoal);
+        CHECK(safe.boat && safe.Length()>40.f && safe.Length()<42.5f);
         // One blocked approach became clear between scans in boatDiag.
         // Rechecking it does not depend on tracing and cannot loop per tick.
         BoatOpening window;

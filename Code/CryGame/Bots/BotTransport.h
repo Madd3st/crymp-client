@@ -41,14 +41,14 @@ inline float RideSaving(float direct, float approach, float driven, float finish
 }
 
 // Compare the ends of validated boat strips. Sample toward the
-// order and to either side, in the same 5 m increments as the strip scan.
+// order and to either side. A beach can be abeam of the boat.
 // A dry, connected point in sight is an estimate, never a driving waypoint.
 inline float BoatSwimOut(const NavMeshCore& mesh,const RidePoint& end,const RidePoint& goal,float sea)
 {
     const float bearing=std::atan2(goal[1]-end[1],goal[0]-end[0]);
     const float limit=(std::min)(36.f,RideDistance(end,goal));
-    for (float d=5.f;d<=limit;d+=5.f)
-        for (float delta:{0.f,0.38f,-0.38f,0.75f,-0.75f})
+    for (float d=2.f;d<=limit;d+=(d<10.f ? 2.f : 5.f))
+        for (float delta:{0.f,0.38f,-0.38f,0.75f,-0.75f,1.15f,-1.15f,1.57f,-1.57f})
         {
             const RidePoint q={end[0]+d*std::cos(bearing+delta),end[1]+d*std::sin(bearing+delta),sea};
             RidePoint land;
@@ -103,15 +103,15 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
         const float dx=std::cos(bearing), dy=std::sin(bearing);
         RidePoint last=start;
         RidePlan crossing;
-        for (float d=5.f; d<=160.f && d<RideDistance(start,goal); d+=5.f)
+        auto advance=[&](float d)
         {
             RidePoint q={start[0]+dx*d,start[1]+dy*d,last[2]}, p;
             if (!mesh.Project(q.data(),p.data(),0.8f,2.f,2.f,boat) ||
                 !mesh.RayClear(last.data(),p.data()) || RideDistance(q,p)>0.8f)
-            { if (audit) audit->blocked=true; break; }
-            if (boat && mesh.SolidAbove(p.data())) { if (audit) audit->overhead=true; break; }
-            if (boat && !deep(p)) { if (audit) audit->shallow=true; break; }
-            if (!boat && (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) break;
+            { if (audit) audit->blocked=true; return false; }
+            if (boat && mesh.SolidAbove(p.data())) { if (audit) audit->overhead=true; return false; }
+            if (boat && !deep(p)) { if (audit) audit->shallow=true; return false; }
+            if (!boat && (p[2]<sea+0.25f || std::fabs(p[2]-last[2])>1.75f)) return false;
             bool wide=true;
             for (float side : {-1.35f,1.35f})
             {
@@ -119,7 +119,7 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
                 if (!mesh.Project(shoulder.data(),edge.data(),0.45f,0.8f,0.8f,boat) ||
                     !mesh.RayClear(p.data(),edge.data()) || (!boat && edge[2]<sea+0.25f)) { wide=false; break; }
             }
-            if (!wide) { if (audit) audit->narrow=true; break; }
+            if (!wide) { if (audit) audit->narrow=true; return false; }
             last=p;
             const float saving=RideSaving(direct,approach,prefix+d,RideDistance(p,goal),boat)-(prefix>0.f ? 1.f : 0.f)-(first ? 1.f : 0.f)
                 // A short exit leg spends most of its length turning and braking.
@@ -128,11 +128,11 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
             const float score=saving-(boat ? 0.f : 0.025f*RideDistance(p,goal));
             const bool candidate=saving>3.f && (boat ? saving>crossing.saving : (!best.saving || score>bestScore));
             // Do not pay for extra connectivity checks when tracing is off.
-            if (!candidate && (!audit || (audit->drop && saving<=audit->saving))) continue;
+            if (!candidate && (!audit || (audit->drop && saving<=audit->saving))) return true;
             if (!mesh.Reachable(p.data(),goal.data()))
             {
                 if (audit && !audit->drop) audit->reason="no_drop";
-                continue;
+                return true;
             }
             if (audit && (!audit->drop || saving>audit->saving))
             {
@@ -148,6 +148,17 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
                 best={base,p,saving,boat,first ? *first : start,prefix>0.f};
                 if (first) { best.second=start; best.extended=true; }
             }
+            return true;
+        };
+        for (float d=5.f; d<=160.f && d<RideDistance(start,goal); d+=5.f)
+        {
+            if (advance(d)) continue;
+            // Do not discard the entire last interval. Stop on the first
+            // failed metre, with exactly the same depth and width probes.
+            if (boat)
+                for (float fine=d-4.f;fine<d;fine+=1.f)
+                    if (!advance(fine)) break;
+            break;
         }
         if (crossing.saving>0.f)
         {
