@@ -4055,6 +4055,10 @@ void CGameRules::ResetEntities()
 void CGameRules::OnEndGame()
 {
 	bool isMultiplayer = gEnv->bMultiplayer;
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	if (isMultiplayer && gEnv->bServer)
+		WarsBots::BotMatch::LogFinalScores(*this);
+#endif
 
 	if (isMultiplayer && gEnv->bServer)
 		m_teamVoiceGroups.clear();
