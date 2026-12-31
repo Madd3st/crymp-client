@@ -118,7 +118,7 @@ void BotBrain::SetProfile(const BotProfile& profile)
 
 void BotBrain::ResetLife()
 {
-    m_ride={}; m_nextVehicle=0; m_nextBoatTrace=0;
+    m_ride={}; m_nextVehicle=0; m_nextBoatTrace=0; m_boatOpening={};
 	m_travel.Reset();
 	m_lastMoveTrace = {};
 	m_trap.Reset(); m_trapResort.Reset(); m_trapStepUntil=0; m_trapJumpAttempted=false; m_escapeUntil=0; m_trackedTarget=0; m_trackedSelection=-1;

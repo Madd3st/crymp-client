@@ -105,6 +105,7 @@ private:
 	void ResetPSHold(int team);
 	bool UpdatePSDoors(BotInstance& bot,CPlayer& actor,float decisionTime); // DS-067d: doors before capture
 	RideState m_ride;
+	BoatOpening m_boatOpening;
     struct TankTask {
         EntityId actor=0, factory=0, hq=0, vehicle=0, gun=0;
         int team=0, shots=0, retries=0, path=0, blocker=0;

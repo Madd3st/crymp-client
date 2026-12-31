@@ -548,7 +548,7 @@ bool RideBoat(const char* cls)
 
 // Keep the real choice and the read-only sample on the same physical checks.
 RidePlan CheckRide(const NavMeshCore& mesh,CPlayer& actor,IEntity& e,const Vec3& pos,
-                   const RidePoint& goal,bool boat,float sea,RideAudit* audit)
+                   const RidePoint& goal,bool boat,float sea,RideAudit* audit,BoatOpening* watch=nullptr)
 {
     const Vec3 p=e.GetWorldPos();
     const RidePoint feet={pos.x,pos.y,pos.z};
@@ -565,6 +565,7 @@ RidePlan CheckRide(const NavMeshCore& mesh,CPlayer& actor,IEntity& e,const Vec3&
         const auto& board=plan.saving>0.f ? plan.board : audit->board;
         if (!mesh.RayClear(feet.data(),board.data(),&bounds))
         {
+            if (watch && plan.saving>0.f) watch->Blocked(plan.board);
             if (audit) { audit->reason="board_ray"; audit->drop=false; }
             return {};
         }
@@ -638,13 +639,23 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     const EntityId id=actor.GetEntityId();
     auto* vehicles=g_pGame->GetIGameFramework()->GetIVehicleSystem();
     if (!vehicles) return false;
+    using Opening=BoatOpening::Event;
+    Opening opening=Opening::None;
+    if (!range && !m_ride.vehicle && m_now<m_nextVehicle && RideDistance(feet,goal)>=90.f)
+    {
+        opening=m_boatOpening.Poll(m_blackboard.swimming,[&](const RidePoint& board) {
+            const auto bounds=WaterQueryBounds(gEnv->p3DEngine->GetWaterLevel()-pos.z);
+            return mesh->RayClear(feet.data(),board.data(),&bounds);
+        });
+    }
+    const bool boatOnly=opening!=Opening::None;
     // A nearby teammate on the same assignment can share an existing ride.
-    if (!m_ride.vehicle && m_now>=m_nextVehicle)
+    if (!m_ride.vehicle && (m_now>=m_nextVehicle || boatOnly))
     {
         g_pGame->GetBotManager().ForEachBot([&](const BotInstance& other){
             const auto& brain=other.Brain();
             const auto& ride=brain.m_ride;
-            if (m_ride.vehicle || !ride.CanShare(point.id,brain.m_now)) return;
+            if (m_ride.vehicle || (boatOnly && !ride.plan.boat) || !ride.CanShare(point.id,brain.m_now)) return;
             CActor* driver=other.GetActor();
             if (!driver || driver->GetHealth()<=0 || driver->GetEntityId()==id ||
                 rules.GetTeam(driver->GetEntityId())!=rules.GetTeam(id)) return;
@@ -659,6 +670,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
                 if (!s || s->IsDriver() || s->IsLocked() || s->GetPassenger()) continue;
                 m_ride.Begin(ride.vehicle,point.id,ride.plan,m_now);
                 m_ride.driver=driver->GetEntityId();
+                m_boatOpening={};
                 if (m_boatGate) m_boatGate="passenger";
                 WB_LOG(1,"[WarsBots] RIDE rendezvous actor=%u driver=%u vehicle=%u target=%d",id,m_ride.driver,m_ride.vehicle,point.id);
                 break;
@@ -669,14 +681,19 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
     {
         // Observe the timer BEFORE starting the next interval. A scan is
         // never a cooldown refusal, even if its first candidate fails.
-        if (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f)
+        if (!boatOnly && (m_now<m_nextVehicle || RideDistance(feet,goal)<90.f))
         {
             if (m_boatGate) m_boatGate=m_now<m_nextVehicle ? "cooldown" : "goal_lt90";
             return false;
         }
         const bool trace=m_boatGate!=nullptr;
         m_boatGate=nullptr;
-        m_nextVehicle=m_now+4.f+float(m_number%5)*0.3f;
+        if (!boatOnly)
+        {
+            m_nextVehicle=m_now+4.f+float(m_number%5)*0.3f;
+            m_boatOpening.Begin(m_blackboard.swimming || range);
+        }
+        const char* scan=opening==Opening::Swim ? "swim_entry" : opening==Opening::Clear ? "board_open" : "scan";
         const float sea=gEnv->p3DEngine->GetWaterLevel();
         auto it=vehicles->CreateVehicleIterator();
         while (IVehicle* v=it->Next())
@@ -692,6 +709,7 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             }
             const char* cls=e->GetClass()->GetName();
             const bool boat=RideBoat(cls);
+            if (boatOnly && !boat) continue;
             // From a deck the straight-line estimate ignores the long swim around the hull.
             if (boat && !m_blackboard.swimming && (p-pos).GetLength()>4.5f) continue;
             if (!boat && std::strcmp(cls,"Asian_ltv") && std::strcmp(cls,"Civ_car1")) continue;
@@ -699,14 +717,17 @@ bool BotBrain::TryRide(CPlayer& actor,CGameRules& rules,const PsCapturePoint& po
             const bool control=boat && !range && BotConfig::Get().qaNoBoats==1;
             if (control && !trace) continue;
             RideAudit audit;
-            auto plan=CheckRide(*mesh,actor,*e,pos,goal,boat,sea,trace && boat ? &audit : nullptr);
+            // An opening cannot arm itself again before the next normal scan.
+            auto* watch=boat && !range && opening!=Opening::Clear ? &m_boatOpening : nullptr;
+            auto plan=CheckRide(*mesh,actor,*e,pos,goal,boat,sea,trace && boat ? &audit : nullptr,watch);
             if (trace && boat)
                 LogBoat(id,rules.GetTeam(id),e->GetId(),(p-pos).GetLength(),m_subSwim,
-                    control ? "control" : "scan",point.id,RideDistance(feet,goal),audit);
+                    control ? "control" : scan,point.id,RideDistance(feet,goal),audit);
             if (control) continue;
             if (plan.saving>m_ride.plan.saving) m_ride.Begin(e->GetId(),point.id,plan,m_now);
         }
         if (!m_ride.vehicle) return false;
+        m_boatOpening={};
         WB_LOG(1,"[WarsBots] RIDE approach actor=%u vehicle=%u target=%d boat=%d saving=%.1f",id,m_ride.vehicle,point.id,int(m_ride.plan.boat),m_ride.plan.saving);
     }
     IVehicle* v=vehicles->GetVehicle(m_ride.vehicle);

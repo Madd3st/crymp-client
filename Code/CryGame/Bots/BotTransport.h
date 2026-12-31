@@ -2,6 +2,7 @@
 #include "CryGame/Bots/BotNavMeshCore.h"
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace WarsBots {
 using RidePoint = std::array<float,3>;
@@ -163,6 +164,32 @@ RidePlan PlanRide(const NavMeshCore& mesh, const RidePoint& feet, const RidePoin
     if (limit) return reject(limit); // describe the strip, never grant a rejected trip
     return best;
 }
+
+// Between normal vehicle scans, react once to entering the water and once
+// to clearing a blocked boarding line. These points are hints only. A fresh
+// selection still has to validate the seat, route, depth, saving and approach.
+struct BoatOpening
+{
+    enum class Event { None, Swim, Clear };
+    void Begin(bool swimming)
+    {
+        enter=!swimming;
+        watched.clear();
+    }
+    void Blocked(const RidePoint& board) { watched.push_back(board); }
+    template<class Clear>
+    Event Poll(bool swimming,Clear clear)
+    {
+        if (!swimming) return Event::None;
+        if (enter) { enter=false; return Event::Swim; }
+        for (const auto& board:watched)
+            if (clear(board)) { watched.clear(); return Event::Clear; }
+        return Event::None;
+    }
+private:
+    bool enter=false;
+    std::vector<RidePoint> watched;
+};
 
 // Project relative motion into the car's forward and lateral axes.
 inline bool PedestrianConflict(float ahead,float lateral,float height,float speed,

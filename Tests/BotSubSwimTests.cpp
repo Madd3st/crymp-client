@@ -42,6 +42,28 @@ int main(int argc, char** argv)
         const auto shortStrip=[&](const RidePoint& p){return RideDistance(boat,p)<12.f;};
         CHECK(!PlanRide(m,boat,boat,proto,true,99.5f,shortStrip,0,0,&audit).saving);
         CHECK(audit.drop && audit.shallow && audit.saving<=3.f && std::string(audit.reason)=="saving");
+        // One blocked approach became clear between scans in boatDiag.
+        // Rechecking it does not depend on tracing and cannot loop per tick.
+        BoatOpening window;
+        using Event=BoatOpening::Event;
+        bool clear=false;
+        int rays=0;
+        auto atSea=[&](const RidePoint& q){++rays; return clear && q==boat;};
+        CHECK(window.Poll(true,atSea)==Event::None);
+        window.Begin(false);
+        CHECK(window.Poll(false,atSea)==Event::None && !rays);
+        CHECK(window.Poll(true,atSea)==Event::Swim);
+        CHECK(window.Poll(true,atSea)==Event::None && !rays);
+        window.Blocked(car);
+        window.Blocked(boat);
+        CHECK(window.Poll(true,atSea)==Event::None && rays==2);
+        clear=true;
+        CHECK(window.Poll(true,atSea)==Event::Clear && rays==4);
+        CHECK(window.Poll(true,atSea)==Event::None && rays==4);
+        window.Begin(true);
+        window.Blocked(boat);
+        window={}; // ride selected, cancelled, dismounted, or a new life
+        CHECK(window.Poll(true,atSea)==Event::None && rays==4);
         // recoverB60 run-02, driver 131003. The initial turn took the boat
         // farther from the landing before the six-second stall check.
         RideState launch;
