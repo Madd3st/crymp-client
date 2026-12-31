@@ -83,6 +83,9 @@ bool BotBrain::RunTrapResort(CPlayer& actor,const Vec3& p)
         m_combat.StopFire();m_locomotion.Stop(actor);
         CGameRules* rules=g_pGame->GetGameRules();
         const bool called=rules && Script::CallMethod(rules->GetEntity()->GetScriptTable(),"KillPlayer",actor.GetEntity()->GetScriptTable());
+        // A scripted suicide bypasses the normal OnHit score snapshot.
+        if (called && rules && BotMatch::IsPowerStruggle(*rules))
+            BotMatch::LogScores(actor.GetEntityId(),0);
         WB_LOG(1,"[WarsBots] TRAP4 kill actor=%u slots=%d moved=%.1f pos=(%.2f,%.2f,%.2f) steps=%d jumps=%d rejected=%d.",
             actor.GetEntityId(),m_trapResort.Attempt(),m_trapResort.Moved(p.x,p.y),p.x,p.y,p.z,
             m_trapResort.stepsRequested,m_trapResort.jumpsRequested,m_trapResort.rejectedSlots);

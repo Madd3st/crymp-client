@@ -977,6 +977,16 @@ void WinAPI::Cursor::Clip(void* window)
 // Window //
 ////////////
 
+bool WinAPI::Window::GetClientSize(void* window, int& width, int& height)
+{
+	RECT rect = {};
+	if (!window || !GetClientRect(static_cast<HWND>(window), &rect))
+		return false;
+	width = rect.right - rect.left;
+	height = rect.bottom - rect.top;
+	return width > 0 && height > 0;
+}
+
 void WinAPI::Window::ConvertPosToWindow(void* window, long& x, long& y)
 {
 	POINT point;

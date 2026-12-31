@@ -396,6 +396,15 @@ function TeamInstantAction:Award(player, deaths, kills, headshots, teamkills, se
 end
 
 ----------------------------------------------------------------------------------------------------
+-- Use the native scoring branches for registered Power Struggle bots. Never
+-- make a channel-less actor a player or pass it to the player punishment path.
+local function scoreParticipant(rules, entity)
+	if not entity or not entity.actor then return false; end
+	if entity.actor:IsPlayer() then return true; end
+	return rules.warsBotsPSAttached and rules.botPlayers and rules.botPlayers[entity.id] == true
+		and entity.warsBot == true and System.GetEntity(entity.id) == entity;
+end
+
 function TeamInstantAction:ProcessScores(hit, tk)
 	if (self:GetState()=="PostGame") then return; end
 	
@@ -412,7 +421,7 @@ function TeamInstantAction:ProcessScores(hit, tk)
 		h=1;
 	end
 
-	if (target.actor and target.actor:IsPlayer()) then
+	if (scoreParticipant(self, target)) then
 		local targetTeamId=self.game:GetTeam(target.id);
 		if (target == shooter) then	--selfkill -3
 			self:Award(target, 1, 0, 0, 0, 1);
@@ -422,7 +431,7 @@ function TeamInstantAction:ProcessScores(hit, tk)
 		end
 	end
 	
-	if (shooter and shooter.actor and shooter.actor:IsPlayer()) then
+	if (scoreParticipant(self, shooter)) then
 		local teamId=self.game:GetTeam(shooter.id);
 		if (target ~= shooter) then
 			if (not tk) then
@@ -875,14 +884,14 @@ function TeamInstantAction:IsTeamKill(target, shooter)
 
 	local tk=false;
 
-	if (shooter and shooter.actor and shooter.actor:IsPlayer() and
+	if (scoreParticipant(self, shooter) and
 			target and target ~= shooter) then
 			
 			local team1=self.game:GetTeam(shooter.id);
 			local team2=self.game:GetTeam(target.id);
 			if ((team1~=0) and (team1==team2)) then
 				tk=true;
-				if (self.OnTeamKill) then
+				if (self.OnTeamKill and shooter.actor:IsPlayer()) then -- human connection penalties only
 					self:OnTeamKill(target.id, shooter.id);
 				end
 			end

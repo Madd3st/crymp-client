@@ -84,6 +84,8 @@ jobs:
           if ($LASTEXITCODE) { throw "Match summary failed" }
           & python -B Tests/test_bot_registration_caller.py *> units/BotRegistrationCaller-run.log
           if ($LASTEXITCODE) { Get-Content units/BotRegistrationCaller-run.log; throw "Bot registration caller failed" }
+          & python -B Tests/test_bot_ps_driver_revive_caller.py
+          if ($LASTEXITCODE) { throw "PS driver revive failed" }
           & python Tests/test_bot_ps_respawn_caller.py
           if ($LASTEXITCODE) { throw "PS respawn caller failed" }
           & python Tests/test_bot_brain_modules.py

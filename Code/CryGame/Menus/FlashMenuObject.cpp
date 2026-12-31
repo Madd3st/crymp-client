@@ -1707,7 +1707,10 @@ void CFlashMenuObject::OnHardwareMouseEvent(int x, int y, EHARDWAREMOUSEEVENT eH
 #if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
 	// The bot panel lies over the menu: clicks must not fall through.
 	WarsBots::BotPanel& botPanel = g_pGame->GetBotManager().Panel();
-	if (botPanel.IsOpen() || (HARDWAREMOUSEEVENT_LBUTTONDOWN == eHardwareMouseEvent && m_bUpdate && botPanel.OnMenuClick(x, y)))
+	if (eHardwareMouseEvent == HARDWAREMOUSEEVENT_LBUTTONDOWN && (botPanel.IsOpen() || m_bUpdate)
+		&& botPanel.OnPointerDown(x, y))
+		return;
+	if (botPanel.IsOpen())
 		return;
 #endif
 	SFlashCursorEvent::ECursorState eCursorState = SFlashCursorEvent::eCursorMoved;
