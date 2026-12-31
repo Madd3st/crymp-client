@@ -76,6 +76,11 @@ enum { NANOMODE_DEFENSE=0,NANOMODE_STRENGTH=1,NANOMODE_SPEED=2 };
 struct Entity {void* GetScriptTable(){return nullptr;}};
 struct CPlayer {Entity e; Entity* GetEntity(){return &e;} unsigned GetEntityId(){return 42;} int GetHealth(){return 100;} CPlayer GetBaseQuat(){return *this;} Vec3 GetColumn1(){return {1,0,0};}};
 int kills=0; struct CGameRules {Entity e;Entity* GetEntity(){return &e;}}; struct Game {CGameRules r; CGameRules* GetGameRules(){return &r;}} game;Game* g_pGame=&game;
+int scores=0;
+namespace BotMatch {
+    bool IsPowerStruggle(CGameRules&){return true;}
+    void LogScores(unsigned actor,unsigned shooter){if(actor==42 && !shooter && kills==1) ++scores;}
+}
 namespace Script {bool CallMethod(void*,const char*,void*){++kills;return true;}}
 #ifdef SHORE_MESH
 #include "CryGame/Bots/BotNavMeshCore.h"
@@ -134,7 +139,7 @@ int main() {
     assert(!kills && b.m_trapResort.rejectedSlots==3 && !b.m_trapResort.stepsRequested);
     assert(b.m_trapResort.jumpsRequested==3);
     b.m_now=32; b.RunTrapResort(actor,p);
-    assert(kills==1 && !b.m_trapResort.Active());
+    assert(kills==1 && scores==1 && !b.m_trapResort.Active());
 }
 '''
 out=ROOT/'units'/'trap-caller'

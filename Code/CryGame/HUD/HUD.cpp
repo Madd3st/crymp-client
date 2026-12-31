@@ -2948,6 +2948,10 @@ bool CHUD::ShowPDA(bool show, bool buyMenu)
 
 void CHUD::OnHardwareMouseEvent(int iX, int iY, EHARDWAREMOUSEEVENT eHardwareMouseEvent)
 {
+#if defined(WARSBOTS_EXPERIMENTAL_SPAWNER)
+	if (g_pGame && g_pGame->GetBotManager().Panel().IsOpen())
+		return;
+#endif
 	if (!m_isMouseCursorVisible)
 	{
 		return;

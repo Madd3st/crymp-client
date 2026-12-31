@@ -5,9 +5,13 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 src = (root / "Code/CryGame/Bots/BotMatch.cpp").read_text(encoding="utf-8-sig")
 register = src[src.index("bool BotMatch::Register("):src.index("void BotMatch::EquipLikePlayer(")]
+final_scores = src[src.index("void BotMatch::LogFinalScores("):src.index("void BotMatch::LogScores(")]
 stub = r"""
 #include <cassert>
 #include <cstring>
+#include <vector>
+using EntityId=unsigned;
+int rows=0;
 #define WB_LOG(...) ((void)0)
 using ScriptHandle = unsigned;
 using TSynchedKey = int;
@@ -46,17 +50,33 @@ struct IActor {
 struct CGameRules : IActor {
     int GetTeam(unsigned){return 2;}
     void SetSynchedEntityValue(unsigned,int,int){}
+    void GetSynchedEntityValue(unsigned id,int key,int& out){out=int(id)*1000+key;}
 };
 struct BotGameModePolicy {bool attachParticipant; BotGameModePolicy Policy(){return *this;}};
 namespace BotMatch {
 bool IsBot(CGameRules&,unsigned){return true;}
 BotGameModePolicy Mode(CGameRules&){return {ps};}
 bool Register(CGameRules&,IActor&);
+bool IsPowerStruggle(CGameRules&){return ps;}
+void Collect(CGameRules&,std::vector<unsigned>& ids){ids={7,19};}
+void LogFinalScores(CGameRules&);
 }
+"""
+capture = r"""
+#undef WB_LOG
+void row(int,const char*,unsigned id,int k,int d,int h,int team,int self){
+    assert(id==(rows==0?7:19));
+    int base=int(id)*1000;
+    assert(k==base+100 && d==base+101 && h==base+102 && team==base+105 && self==base+106);
+    ++rows;
+}
+#define WB_LOG row
 """
 cases = r"""
 int main(){
     CGameRules rules; IActor actor;
+    ps=false; BotMatch::LogFinalScores(rules); assert(!rows);
+    ps=true; BotMatch::LogFinalScores(rules); assert(rows==2);
     assert(!BotMatch::Register(rules,actor) && !participant); // Lua false
     accepted=true; invoked=false;
     assert(!BotMatch::Register(rules,actor) && !participant); // script error
@@ -69,7 +89,7 @@ int main(){
 }
 """
 path = root / "units/registration.cpp"
-path.write_text(stub + register + cases, encoding="utf-8")
+path.write_text(stub + register + capture + final_scores + cases, encoding="utf-8")
 subprocess.run(["cl.exe", "/nologo", "/std:c++17", "/EHsc", path.name], cwd=path.parent, check=True)
 subprocess.run([str(path.with_suffix(".exe"))], cwd=path.parent, check=True)
 print("BotMatch registration caller passed")

@@ -32,6 +32,27 @@ static bool Shows(const Scene& s, const std::string& text)
 
 int main()
 {
+	// The same client-to-render conversion feeds hover, menu tab and left click.
+	{
+		int x = 1920, y = 1080;
+		assert(ClientToRender(x, y, 3840, 2160, 1920, 1080) && x == 960 && y == 540);
+		assert(ClientToRender(x, y, 1920, 1080, 1920, 1080) && x == 960 && y == 540);
+		assert(ClientToRender(x, y, 1920, 1080, 1024, 768) && x == 512 && y == 384);
+		assert(!ClientToRender(x, y, 0, 0, 800, 600));
+		assert(!ClientToRender(x, y, 512, 768, 800, 600));
+		x = -1;
+		assert(!ClientToRender(x, y, 1024, 768, 800, 600));
+		View v; v.Open(); v.Build(Make(2, 6));
+		const auto* add = Find(v, Action::Add);
+		assert(add);
+		x = int(2 * add->x + add->w); y = int(2 * add->y + add->h);
+		assert(ClientToRender(x, y, 2732, 1536, 1366, 768));
+		v.SetPointer(float(x), float(y));
+		assert(v.Hover() >= 0 && v.Widgets()[v.Hover()].action == Action::Add);
+		v.Click(float(x), float(y));
+		assert(v.TakeRequest().find("!wb add ") == 0 && v.TakeRequest().empty());
+	}
+
 	// every state: controls inside the stage, never overlapping, text inside the slots BotPanel.cpp has
 	for (bool russian : { true, false }) for (bool teams : { true, false }) for (int n = 0; n <= 16; ++n) for (bool confirm : { false, true })
 	{
