@@ -82,6 +82,7 @@ private:
 	// Identity guard only: never dereference this cached pointer.
 	const IEntity* m_identity = nullptr;
 	Vec3 m_spawnPosition = Vec3(0,0,0);
+	EntityId m_lastLiveVehicle = 0;
 	int m_lastHealth = 0;
 	int m_beforeHitHealth = 0;
 	EntityId m_lastHitShooter = 0;
