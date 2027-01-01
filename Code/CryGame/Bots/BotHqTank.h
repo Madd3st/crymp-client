@@ -119,6 +119,14 @@ inline bool Strip(const NavMeshCore& mesh,const RidePoint& a,const RidePoint& b,
 // Points around a tank from near to far, 16 directions, 6 to 30 m.
 constexpr int kAround=16*13;
 constexpr float kNear=6.f;
+constexpr float kPadArrival=1.5f;
+
+// Several samples can project to the same arrival area. Keep different floors separate.
+inline bool SamePadSpot(const RidePoint& a,const RidePoint& b)
+{
+    return std::hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<kPadArrival;
+}
+
 inline RidePoint Around(RidePoint p,int k)
 {
     const float a=(k%16)*0.392699f, d=kNear+2.f*(k/16);

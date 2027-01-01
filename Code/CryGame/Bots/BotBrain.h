@@ -111,9 +111,21 @@ private:
         bool grant=false, boarded=false, driving=false, aiming=false;
         bool routed=false, leading=false, direct=false;
         RidePoint via={};
+        std::vector<RidePoint> failedApproaches; // on foot, this buyer life only
         std::vector<RidePoint> rejected;
         HqTank::Search search;
         std::vector<EntityId> turrets;
+
+        // A chain may have begun on an older path or a different floor.
+        bool RejectApproach(EntityId owner,const Vec3& goal,const Vec3& corner)
+        {
+            if (!leading || boarded || !vehicle || actor!=owner ||
+                via!=RidePoint{goal.x,goal.y,goal.z} || !HqTank::SamePadSpot(via,{corner.x,corner.y,corner.z}))
+                return false;
+            failedApproaches.push_back(via);
+            leading=routed=false;
+            return true;
+        }
     } m_tank;
     bool UpdateHqTank(CPlayer&,float);
     void EndHqTank(CPlayer*,const char*);

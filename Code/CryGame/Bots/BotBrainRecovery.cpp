@@ -329,6 +329,11 @@ void BotBrain::UpdateUnstick(CPlayer& actor)
 		{
 			const float goal[3]={m_pathGoal.x,m_pathGoal.y,m_pathGoal.z};
 			const float failedCorner[3]={m_unstickTo.x,m_unstickTo.y,m_unstickTo.z};
+			// Give the usual backoff and replan a chance first. Only escalate on the final leg.
+			if (step==UnstickStep::Wait && !m_unstickHasNext &&
+				m_tank.RejectApproach(actor.GetEntityId(),m_pathGoal,m_unstickTo))
+				WB_LOG(1,"[WarsBots] HQ TANK retry actor=%u vehicle=%u failed=(%.1f,%.1f,%.1f)",
+					m_tank.actor,m_tank.vehicle,goal[0],goal[1],goal[2]);
 			const auto retry=m_travel.Failure(*mesh,m_now,location,goal,
 				UnstickAtSlowLadder(mesh)?nullptr:failedCorner);
 			if (retry.attempted)

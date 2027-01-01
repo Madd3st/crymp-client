@@ -6,6 +6,8 @@ root = Path(__file__).resolve().parents[1]
 bots = root / "Code/CryGame/Bots"
 source = (bots / "BotBrainHqTank.cpp").read_text(encoding="utf-8-sig")
 brain = (bots / "BotBrain.cpp").read_text(encoding="utf-8-sig")
+header = (bots / "BotBrain.h").read_text(encoding="utf-8-sig")
+recovery = (bots / "BotBrainRecovery.cpp").read_text(encoding="utf-8-sig")
 
 
 def part(text, first, last):
@@ -15,6 +17,7 @@ def part(text, first, last):
 
 code = r"""
 #include "CryGame/Bots/BotHqTank.h"
+#include "CryGame/Bots/BotUnstick.h"
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotPSBuy.h"
 #include "CryGame/Bots/BotStickyOrders.h"
@@ -155,14 +158,37 @@ const char* loss(bool live=true,bool present=true,bool same=true,bool seated=tru
 }
 bool rolls=false,doorOpen=false;
 int rollCalls=0,approaches=0;
-struct Detour {
-    bool routed=false,leading=false; float route=0; int vehicle=4; RidePoint via={};
-} walk;
+@TASK@} walk;
+bool oneSpot=false;
+// Compile the actual failed-chain handler. The order retry belongs to a different task.
+void failWalk(RidePoint goalPos,RidePoint last,bool intermediate=false,int stuckNear=0,
+              UnstickStep step=UnstickStep::Wait){
+    auto& m_tank=walk;
+    struct Actor {EntityId GetEntityId()const{return 7;}} actor;
+    Vec3 m_pathGoal(goalPos[0],goalPos[1],goalPos[2]),m_unstickTo(last[0],last[1],last[2]);
+    bool m_unstickHasNext=intermediate, muted=false;
+    float location[3]={}, m_now=9;
+    int dummy=0,*mesh=&dummy;
+    auto UnstickAtSlowLadder=[](int*){return false;};
+    struct Travel {
+        struct Retry {bool attempted=false; float point[3]={};};
+        Retry Failure(int,float,const float*,const float*,const float*){return {};}
+    } m_travel;
+    @FAIL@
+}
+void dieOnFoot(){
+    auto& m_tank=walk;
+    @DEATH@
+}
 void detour(float m_now){
     struct Mesh {
         bool Ready() const {return true;}
         bool Reachable(const float*,const float* to,float,const void*) const {return doorOpen || to[0]>1;}
-        bool Project(const float* p,float* q,float,float,float) const {std::copy(p,p+3,q); return true;}
+        bool Project(const float* p,float* q,float,float,float) const {
+            std::copy(p,p+3,q);
+            if (oneSpot) {q[0]=6; q[1]=0.1f;}
+            return true;
+        }
     } sheet, *mesh=&sheet;
     struct Body {Body* GetEntity(){return this;}} actor;
     int tank=0,*v=&tank,m_blackboard=0,id=7;
@@ -245,7 +271,36 @@ int main(){
     detour(2.1f); assert(rollCalls==2*kAround && approaches==1);
     rolls=true; detour(3.2f); assert(walk.routed && walk.leading && approaches==2);
     const int used=rollCalls; detour(9); assert(rollCalls==used);
-    walk={}; doorOpen=true; detour(10); assert(walk.routed && !walk.leading && rollCalls==used);
+    walk.actor=7; walk.vehicle=4;
+    const RidePoint first=walk.via,other={6,0,15};
+    failWalk(first,first,true); assert(walk.leading); // unrelated intermediate corner
+    failWalk(first,first,false,1); assert(walk.leading); // another bot is blocking
+    failWalk(first,other); assert(walk.leading); // different floor
+    failWalk(other,first); assert(walk.leading); // stale path
+    walk.actor=9; failWalk(first,first); assert(walk.leading);
+    walk.actor=7; walk.vehicle=0; failWalk(first,first); assert(walk.leading);
+    walk.vehicle=4; walk.boarded=true; failWalk(first,first); assert(walk.leading);
+    walk.boarded=false;
+    // The usual first backoff replans the walk. Only the escalation to Wait replaces its goal.
+    failWalk(first,first,false,0,UnstickStep::None);
+    if (!walk.routed || !walk.leading || walk.via!=first) {
+        puts("FAIL: buyer discarded a recoverable path on the first failure"); return 1;
+    }
+    failWalk(first,first);
+    detour(10);
+    if (!walk.leading || RideDistance(first,walk.via)<1.5f) {
+        puts("FAIL: buyer reused the failed final detour or lost a reachable alternative"); return 1;
+    }
+    const auto second=walk.via;
+    failWalk(second,second);
+    oneSpot=true; detour(11); assert(!walk.routed && !walk.leading && !walk.direct);
+    const float retryAt=walk.route; detour(11.5f); assert(walk.route==retryAt);
+    oneSpot=false; detour(12); assert(walk.leading && walk.via!=first && walk.via!=second);
+    failWalk(walk.via,walk.via);
+    const int beforeDoor=rollCalls;
+    doorOpen=true; detour(13); assert(walk.routed && !walk.leading && !walk.direct && rollCalls==beforeDoor);
+    dieOnFoot(); doorOpen=false; detour(14); assert(walk.leading && walk.via==first);
+    walk={}; doorOpen=true; detour(15); assert(walk.routed && !walk.leading && rollCalls==beforeDoor+1);
     assert(walkTo({0,-40,10},true,false).y==-20);
     assert(walkTo({0,-21,10},true,false).x==0 && walkTo({0,-21,10},true,false).y==0);
     assert(walkTo({0,-8,10},false,true).x==0);
@@ -298,6 +353,10 @@ code = (code.replace("@LANE@", part(source, "Vec3 FutureMuzzle(", "// The entity
         .replace("@LOCK@", part(source, "if (v->GetOwnerId()!=id", "if ((pos-feet)"))
         .replace("@SAMPLE@", part(source, "const Vec3 hit=single->", "// Give team mates"))
         .replace("@GATE@", part(brain, "if ((m_tank.actor ||", "if (BotConfig::Get().qaMotion"))
+        .replace("@TASK@", part(header, "struct TankTask {", "} m_tank;"))
+        .replace("@FAIL@", part(recovery.split("case UnstickEvent::Failed:",1)[1],
+                                "if (!muted && !stuckNear && mesh)", "m_nextRepath=m_minRepath=0;"))
+        .replace("@DEATH@", part(brain, "m_tank.routed=", "UpdateHqTank(actor,dt);"))
         .replace("@DETOUR@", part(source, "if (!t.routed && m_now>=t.route)", "if (t.leading && RideDistance"))
         .replace("@LEG@", part(source, "if (t.leading && RideDistance", "Change(State::SEARCHING_ENEMY);\n            WBI_MOVETO(t.direct"))
         .replace("@SOLUTION@", part(source, "auto solution=", "auto& search="))
