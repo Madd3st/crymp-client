@@ -17,6 +17,7 @@ def part(text, first, last):
 
 code = r"""
 #include "CryGame/Bots/BotHqTank.h"
+#include "CryGame/Bots/BotUnstick.h"
 #include "CryGame/Bots/BotConfig.h"
 #include "CryGame/Bots/BotPSBuy.h"
 #include "CryGame/Bots/BotStickyOrders.h"
@@ -160,7 +161,8 @@ int rollCalls=0,approaches=0;
 @TASK@} walk;
 bool oneSpot=false;
 // Compile the actual failed-chain handler. The order retry belongs to a different task.
-void failWalk(RidePoint goalPos,RidePoint last,bool intermediate=false,int stuckNear=0){
+void failWalk(RidePoint goalPos,RidePoint last,bool intermediate=false,int stuckNear=0,
+              UnstickStep step=UnstickStep::Wait){
     auto& m_tank=walk;
     struct Actor {EntityId GetEntityId()const{return 7;}} actor;
     Vec3 m_pathGoal(goalPos[0],goalPos[1],goalPos[2]),m_unstickTo(last[0],last[1],last[2]);
@@ -278,7 +280,13 @@ int main(){
     walk.actor=9; failWalk(first,first); assert(walk.leading);
     walk.actor=7; walk.vehicle=0; failWalk(first,first); assert(walk.leading);
     walk.vehicle=4; walk.boarded=true; failWalk(first,first); assert(walk.leading);
-    walk.boarded=false; failWalk(first,first);
+    walk.boarded=false;
+    // The usual first backoff replans the walk. Only the escalation to Wait replaces its goal.
+    failWalk(first,first,false,0,UnstickStep::None);
+    if (!walk.routed || !walk.leading || walk.via!=first) {
+        puts("FAIL: buyer discarded a recoverable path on the first failure"); return 1;
+    }
+    failWalk(first,first);
     detour(10);
     if (!walk.leading || RideDistance(first,walk.via)<1.5f) {
         puts("FAIL: buyer reused the failed final detour or lost a reachable alternative"); return 1;
