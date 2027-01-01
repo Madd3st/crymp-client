@@ -411,6 +411,8 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
                         const RidePoint s=HqTank::Around(park,k);
                         if (!mesh->Project(s.data(),t.via.data(),0.35f,2.f,3.f)) continue;
                         ++spots;
+                        if (std::any_of(t.failedApproaches.begin(),t.failedApproaches.end(),
+                            [&](const RidePoint& failed){return HqTank::SamePadSpot(failed,t.via);})) continue;
                         if (!TankCanRoll(*v,*actor.GetEntity(),pos,World(t.via))) continue;
                         ++roll;
                         t.leading=mesh->Reachable(from.data(),t.via.data(),2.6f,bounds);
@@ -421,7 +423,7 @@ bool BotBrain::UpdateHqTank(CPlayer& actor,float dt)
                     WB_LOG(1,"[WarsBots] HQ TANK approach actor=%u vehicle=%u from=(%.1f,%.1f,%.1f) open=%d detour=%d via=(%.1f,%.1f,%.1f) spots=%d roll=%d",
                            id,t.vehicle,feet.x,feet.y,feet.z,int(open),int(t.leading),t.via[0],t.via[1],t.via[2],spots,roll);
             }
-            if (t.leading && RideDistance(from,t.via)<1.5f) { t.leading=false; t.direct=true; }
+            if (t.leading && RideDistance(from,t.via)<HqTank::kPadArrival) { t.leading=false; t.direct=true; }
             // The proven line ends at the tank, not at its door. Turning to the door early leads off the pad.
             const Vec3 leg=t.leading ? World(t.via) : t.direct && RideDistance(from,park)>HqTank::kNear ? pos : goal;
             Change(State::SEARCHING_ENEMY);
