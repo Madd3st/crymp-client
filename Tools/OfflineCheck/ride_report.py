@@ -6,10 +6,50 @@ from collections import Counter
 from pathlib import Path
 
 
-def report(lines):
+def report(lines, *, full_ps=False):
     trips, active, drivers = [], {}, {}
     orders = {}
+    warmup = None
+    restoring = False
+
+    def clear_round():
+        active.clear()
+        drivers.clear()
+        orders.clear()
+
+    def forget(actor):
+        trip = active.pop(actor, None)
+        if trip and drivers.get(trip["vehicle"]) is trip:
+            del drivers[trip["vehicle"]]
+
     for line in lines:
+        if "Game reset: " in line:
+            if "Game reset: removing " in line:
+                restoring = False
+                clear_round()
+                continue
+            reset = re.match(r"^([0-9.]+) \[WarsBots\] Game reset: restored \d+/\d+ bots", line)
+            if not reset:
+                continue
+            # RestoreRoster can take several passes. Only the first starts a new round.
+            retry = restoring
+            restoring = "retrying the rest" in line
+            if retry:
+                continue
+            # Use the same first-minute boundary as approach_report, only for full PS.
+            when = float(reset[1])
+            if full_ps and warmup is None and when < 60:
+                warmup = dict(until=when, trips=trips)
+                trips = []
+            clear_round()
+            continue
+        if "EntityId=" in line:
+            boundary = re.search(r"(?:death observed|PS REVIVE SEEN|Match participant removed) EntityId=(\d+)", line)
+            if boundary:
+                actor = boundary[1]
+                forget(actor)
+                orders.pop(actor, None)
+                continue
         if " PS ORDER " in line:
             order = dict(re.findall(r"(\w+)=(\S+)", line))
             if "bot" in order:
@@ -23,27 +63,30 @@ def report(lines):
         timestamp, action, raw = match.groups()
         fields = dict(re.findall(r"(\w+)=(\S+)", raw))
         car = fields.get("vehicle")
-        key = (car, fields.get("actor"))
+        actor = fields.get("actor")
         if action in ("driving", "passenger"):
-            trip = dict(start=float(timestamp), actor=key[1], vehicle=car,
+            # A bot can have only one boarding in progress, even after a missing detach.
+            forget(actor)
+            if action == "driving" and car in drivers:
+                forget(drivers[car]["actor"])
+            trip = dict(start=float(timestamp), actor=actor, vehicle=car,
                         role="passenger" if action == "passenger" else "boat" if fields["boat"] == "1" else "car",
                         planned=float(fields["remaining"]), brakes=0, reverses=0, outcome="incomplete")
             trips.append(trip)
-            active[key] = trip
+            active[actor] = trip
             if action == "driving":
                 drivers[car] = trip
             else:
                 trip["driver"] = fields["driver"]
-        elif action == "detached" and key in active:
-            trip = active.pop(key)
+        elif action == "detached" and actor in active and active[actor]["vehicle"] == car:
+            trip = active[actor]
+            forget(actor)
             trip["seconds"] = round(float(timestamp)-trip["start"], 2)
             trip["target"] = fields["target"]
             if fields.get("arrived") == "1" and fields.get("requested") == "1":
                 trip["outcome"] = "arrived"
             else:
                 trip["outcome"] = "detached"
-            if drivers.get(car) is trip:
-                del drivers[car]
         elif car in drivers:
             trip = drivers[car]
             if action == "brake":
@@ -62,7 +105,15 @@ def report(lines):
     return dict(outcomes={role: dict(Counter(t["outcome"] for t in trips if t["role"] == role))
                           for role in ("car", "boat", "passenger")},
                 brakes=sum(t["brakes"] for t in trips), reverses=sum(t["reverses"] for t in trips),
-                trips=trips)
+                trips=trips, warmup=warmup)
+
+
+def report_run(run):
+    manifest = run.parent / "match.json"
+    meta = json.loads(manifest.read_text(encoding="utf-8-sig")) if manifest.is_file() else {}
+    full_ps = meta.get("full") is True and meta.get("map", "").lower().startswith("ps/")
+    with (run / "Logs/server.bots.log").open(encoding="utf-8", errors="replace") as log:
+        return report(log, full_ps=full_ps)
 
 
 if __name__ == "__main__":
@@ -72,8 +123,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     reports = {}
     for run in args.runs:
-        with (run / "Logs/server.bots.log").open(errors="replace") as log:
-            stats = report(log)
+        stats = report_run(run)
         reports[str(run)] = stats
         print(run.name, stats["outcomes"], "brakes", stats["brakes"], "reverses", stats["reverses"])
     if args.output:
