@@ -54,15 +54,15 @@ WarsBots puts bots on Crysis multiplayer servers, so you can play a full match w
 ## Play
 
 > [!NOTE]
-> There is no one-click installer yet. You start the server and the game from PowerShell, and the guide has every command ready to copy. It is written in Russian, but the commands work as they are.
+> You can package a matching build with [`Play.cmd`](https://github.com/Madd3st/crymp-client/wiki/Play-With-Bots-Now) or start the server and client manually. Both options use your own installation of Crysis.
 
 You need 64-bit Windows and your own copy of **Crysis (2007), version 1.2.1**, from [Steam](https://store.steampowered.com/app/17300/Crysis/) or [GOG](https://www.gog.com/game/crysis). Crysis Wars and Crysis Remastered will not work.
 
 1. Sign in to GitHub and open the latest successful [`warsbots/dev` build](https://github.com/Madd3st/crymp-client/actions/workflows/warsbots-ci.yml?query=branch%3Awarsbots%2Fdev+is%3Asuccess). Download the `warsbots-…` artifact. The game client and server are both inside. GitHub keeps each build for 7 days.
 2. Get the [navigation data and match settings](https://github.com/Madd3st/crymp-client/wiki/Play-With-Bots-Now) from the same version of this repository.
-3. Follow the [launch guide](https://github.com/Madd3st/crymp-client/wiki/Running-and-Playing). It starts a match with 15 bots on Shore that only your PC can join.
+3. Follow the [launch guide](https://github.com/Madd3st/crymp-client/wiki/Running-and-Playing). The packaged launcher starts a local match with 13 bots and one player. The manual PowerShell example uses 15 bots.
 
-Then change the line-up from the server configuration or console:
+Press **F9** or open the **Bots** tab in the pause menu to change the roster and difficulty in a local match. You can also manage the roster from the server console.
 
 ```text
 wb_fill 8 normal     add or remove bots until there are eight
@@ -74,7 +74,7 @@ wb_remove_all        remove every bot
 
 ## Where it stands
 
-The project is in active development. Expect bots to get stuck now and then.
+**Test build.** Development happens on [`warsbots/dev`](https://github.com/Madd3st/crymp-client/tree/warsbots/dev). Repeated stalls on Shore and in-game checks of the admin controls remain release blockers.
 
 | Feature | State |
 | --- | --- |
@@ -83,9 +83,10 @@ The project is in active development. Expect bots to get stuck now and then.
 | Winning by destroying the HQ | 🟡 Works on Shore, off by default |
 | Ladders, water, getting unstuck | 🟡 Works, still being improved |
 | Shooting while riding in a vehicle | ❌ Not yet |
-| In-game bot menu for admins | 🚧 [In progress](https://github.com/Madd3st/crymp-client/pull/83) |
+| Admin panel | F9, mouse input and roster controls are in dev. [Rapid clicks](https://github.com/Madd3st/crymp-client/pull/92) are being tested separately. |
+| Power Struggle scoreboard | [Verified on the server](https://github.com/Madd3st/crymp-client/pull/87). The HUD and F9 still need an in-game comparison. |
 
-With the tank features on, **six out of six** full 7 v 7 test matches on Shore ended with a destroyed HQ. Those results come from server logs. A person has not yet played through such a match and signed it off.
+With tank attacks enabled, bot teams earned their resources and destroyed the enemy HQ in three full 7v7 matches at normal speed on Shore. The [results](https://github.com/Madd3st/crymp-client/wiki/Status-and-Roadmap) cover that build and configuration.
 
 | Map | Mode | State |
 | --- | --- | --- |
