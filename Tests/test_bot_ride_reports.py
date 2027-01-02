@@ -1,10 +1,13 @@
 """Replay small traces through the driving range and normal match graders."""
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/OfflineCheck"))
 from drive96 import grade
+import ride_report
 from ride_report import report
 
 
@@ -21,6 +24,69 @@ TRACE = """52.0 [WarsBots] RANGE pedestrian actor=8 hp=100
 
 
 class RideReports(unittest.TestCase):
+    def test_prefight_trips_are_separate_only_for_full_ps(self):
+        initial = """21.72 [WarsBots] RIDE driving actor=7 vehicle=10 boat=1 remaining=63
+23.00 [WarsBots] RIDE brake vehicle=10 pedestrian=8 speed=6
+24.00 [WarsBots] RIDE passenger actor=8 vehicle=10 driver=7 boat=1 remaining=60
+31.72 [WarsBots] Game reset: restored 14/14 bots.
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run = root / "run-01"
+            (run / "Logs").mkdir(parents=True)
+            log = run / "Logs/server.bots.log"
+            log.write_text(initial + TRACE, encoding="utf-8")
+            self.assertEqual(len(ride_report.report_run(run)["trips"]), 4)
+            for full, game_map in [(False, "PS/Shore"), (True, "IA/Steelmill"), (True, "PS/Shore")]:
+                (root / "match.json").write_text(json.dumps(dict(full=full, map=game_map)), encoding="utf-8-sig")
+                stats = ride_report.report_run(run)
+                if not (full and game_map == "PS/Shore"):
+                    self.assertEqual(len(stats["trips"]), 4)
+            self.assertEqual(stats["outcomes"]["boat"], {})
+            self.assertEqual(stats["outcomes"]["passenger"], {"arrived": 1})
+            self.assertEqual(stats["brakes"], 1)
+            self.assertEqual([x["actor"] for x in stats["warmup"]["trips"]], ["7", "8"])
+            self.assertEqual(stats["warmup"]["until"], 31.72)
+            # No reset evidence, or only a later restart, must not truncate a real match.
+            for keep in (initial.split("31.72")[0], initial.replace("31.72", "301.72")):
+                log.write_text(keep + TRACE, encoding="utf-8")
+                self.assertEqual(len(ride_report.report_run(run)["trips"]), 4)
+
+    def test_restore_retries_are_not_new_rounds(self):
+        log = "31.6 [WarsBots] Game reset: restored 12/14 bots, retrying the rest.\n" + TRACE
+        log = log.replace("67.5 [WarsBots]", "54.7 [WarsBots] Game reset: restored 2/2 bots.\n67.5 [WarsBots]")
+        stats = report(log.splitlines(), full_ps=True)
+        self.assertEqual(stats["warmup"]["until"], 31.6)
+        self.assertEqual(stats["outcomes"]["car"], {"arrived": 1})
+        self.assertEqual(stats["outcomes"]["passenger"], {"arrived": 1})
+
+    def test_a_later_life_cannot_complete_an_old_trip(self):
+        for boundary in ("#1 death observed EntityId=1 health=0", "PS REVIVE SEEN EntityId=1 health=100",
+                         "Match participant removed EntityId=1", "Game reset: restored 2/2 bots."):
+            with self.subTest(boundary=boundary):
+                log = TRACE.replace("67.5 [WarsBots]", "62 [WarsBots] " + boundary + "\n67.5 [WarsBots]")
+                stats = report(log.splitlines())
+                self.assertEqual(stats["outcomes"]["car"], {"incomplete": 1})
+                self.assertEqual(stats["brakes"], 0)
+                if not boundary.startswith("Game reset"):
+                    self.assertEqual(stats["outcomes"]["passenger"], {"arrived": 1})
+                else:
+                    self.assertEqual(stats["outcomes"]["passenger"], {"incomplete": 1})
+
+    def test_a_second_boarding_cannot_reuse_the_first_vehicle(self):
+        log = TRACE.replace("67.5 [WarsBots]", "60 [WarsBots] RIDE driving actor=1 vehicle=11 boat=1 remaining=60\n67.5 [WarsBots]")
+        stats = report(log.splitlines())
+        self.assertEqual(stats["outcomes"]["car"], {"incomplete": 1})
+        self.assertEqual(stats["outcomes"]["boat"], {"incomplete": 1})
+        self.assertEqual(stats["brakes"], 0)
+
+    def test_old_driver_cannot_claim_a_reassigned_car(self):
+        log = TRACE.replace("67.5 [WarsBots]", "60 [WarsBots] RIDE driving actor=3 vehicle=10 boat=0 remaining=60\n67.5 [WarsBots]")
+        stats = report(log.splitlines())
+        self.assertEqual(stats["outcomes"]["car"], {"incomplete": 2})
+        self.assertEqual(stats["outcomes"]["passenger"], {"arrived": 1})
+        self.assertEqual([t['brakes'] for t in stats['trips']], [0, 0, 1])
+
     def test_boat_requires_real_travel_and_own_exit(self):
         boat = """52.1 [WarsBots] RANGE start actor=1 mode=5
 53.0 [WarsBots] RIDE driving actor=1 vehicle=10 boat=1 remaining=80
