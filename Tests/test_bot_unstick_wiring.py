@@ -56,6 +56,9 @@ def main():
     check('m_ladderAvoidUntil' not in start and 'm_jumpAvoidUntil' not in start,
           'engine clock avoidance survives brain restart')
     upd = code(body(brain, 'void BotBrain::UpdateUnstick('))
+    exited = body(upd, 'case UnstickEvent::Exited:')
+    check('m_unstickSensor.OnPhysicalExit(rem,m_now,xy)' in exited and 'm_unstickStuck=false' in exited
+          and upd.count('m_unstickSensor.OnPhysicalExit(') == 1, 'steps: restart the sensor on physical exit only')
     check('linkJump' not in upd, 'steps: Strength never sets linkJump (JumpSpace stays on)')
     check(re.search(r'UnstickJumpInput\(needJump,needJump && m_locomotion\.CanJump\(actor,forward,false\),\s*needJump && m_locomotion\.CanJump\(actor,forward,true\)', upd) is not None, 'steps: each jump step gets its own real probe')
     check('in.canJump=ability.canJump; in.canStrength=ability.canStrength;' in upd, 'steps: abilities come from UnstickJumpInput')

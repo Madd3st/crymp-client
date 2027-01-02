@@ -12,6 +12,42 @@ static UnstickSteps Legacy() { UnstickSteps s; s.sprintTime = s.jumpTime = s.str
 
 int main()
 {
+	// Shore, slot 9. A physical exit reached the corner but was still inside the old 2.5 m circle.
+	// Keep the initial remaining distance constant to isolate the place clock.
+	{
+		UnstickSensor sensor;
+		UnstickSteps steps;
+		const float anchor[]={2117.964f,1346.914f,136.138f}, from[]={2117.831f,1347.599f,135.463f};
+		const float corner[]={2119.8f,1348.3f,135.5f}, out[]={2119.266f,1348.038f,135.427f}, after[]={2119.9f,1348.3f,135.4f};
+		auto tick=[&](float now,const float* pos,float rem,float sig=1.f) {
+			UnstickInput in;
+			in.stuck=sensor.Update(rem,sig,now,false,pos);
+			in.escaped=steps.Step()!=UnstickStep::None && UnstickEscaped(from,corner,nullptr,pos);
+			steps.Update(now,in);
+			if (steps.Event()==UnstickEvent::Exited) sensor.OnPhysicalExit(rem,now,pos);
+			return steps.Event();
+		};
+		assert(tick(113.f,anchor,79.3f)==UnstickEvent::None);
+		assert(tick(116.01f,from,79.3f)==UnstickEvent::Started);
+		assert(tick(116.27f,out,77.8f)==UnstickEvent::Exited);
+		assert(tick(116.39f,after,77.1f)==UnstickEvent::None);
+		assert(sensor.Armed() && Near(sensor.StuckFor(116.39f),.12f));
+		// Still stopped, even though a replan changed the length. The new clock starts on the exit tick.
+		assert(tick(119.26f,after,61.f,2.f)==UnstickEvent::None);
+		assert(tick(119.28f,after,61.f,2.f)==UnstickEvent::Started);
+	}
+	{
+		// Isolate the path clock. Reaching the goal must still disarm it.
+		UnstickSensor sensor;
+		assert(!sensor.Update(20.f,1.f,0.f,false));
+		assert(sensor.Update(20.f,1.f,4.f,false));
+		sensor.OnPhysicalExit(20.f,4.f,nullptr);
+		assert(!sensor.Update(20.f,1.f,7.99f,false));
+		assert(sensor.Update(20.f,1.f,8.f,false));
+		assert(!sensor.Update(.5f,1.f,8.1f,false));
+		sensor.OnPhysicalExit(.5f,8.1f,nullptr);
+		assert(!sensor.Armed());
+	}
 	{
 		UnstickSteps st;
 		UnstickInput in;

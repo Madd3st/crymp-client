@@ -313,6 +313,8 @@ void BotBrain::UpdateUnstick(CPlayer& actor)
 	case UnstickEvent::Exited:
 	{
 		const bool strength=m_unstickSteps.LastExitByStrength();
+		m_unstickSensor.OnPhysicalExit(rem,m_now,xy);
+		m_unstickStuck=false;
 		m_unstickHasStall=false; m_unstickBackTried=false;
 		WB_LOG(1,"[WarsBots] #%d UNSTICK exit strength=%d pos=(%.1f,%.1f,%.1f) remaining=%.1f actor=%u.",m_number,strength?1:0,feet.x,feet.y,feet.z,rem,actor.GetEntityId());
 		if (UnstickShouldRecord(strength,stuckNear,combat) && !UnstickAtSlowLadder(mesh))
