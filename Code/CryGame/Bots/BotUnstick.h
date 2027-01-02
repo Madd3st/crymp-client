@@ -59,6 +59,12 @@ struct UnstickTuning {
 class UnstickSensor {
 public:
 	void Reset() { m_armed = false; }
+	// The exit may still be inside the old place circle. Start both clocks at the
+	// physical exit, without arming a sensor that was muted or already at its goal.
+	void OnPhysicalExit(float rem, float now, const float* xy)
+	{
+		if (m_armed) BeginWindow(rem, now, xy);
+	}
 	// muted: link/ladder (incl. waiting at a ladder), hold without move, combat, water. While muted nothing accumulates.
 	// Returns true while the bot is stuck.
 	// Progress is counted only along one path: a new path (other signature) starts its own baseline at its own remaining
@@ -77,8 +83,8 @@ public:
 		const bool place = xy != nullptr;
 		if (!m_armed)
 		{
-			m_armed = true; m_sig = sig; m_best = rem; m_bestAt = now;
-			m_hasAnchor = place; if (place) { m_ax = xy[0]; m_ay = xy[1]; } m_anchorAt = now;
+			m_armed = true; m_sig = sig;
+			BeginWindow(rem, now, xy);
 			return false;
 		}
 		if (std::fabs(sig - m_sig) > 0.01f) { m_sig = sig; m_best = rem; }   // new path: new baseline, same clock
@@ -103,6 +109,14 @@ public:
 		return path > place ? path : place;
 	}
 private:
+	void BeginWindow(float rem, float now, const float* xy)
+	{
+		m_progressed = false;
+		m_best = rem;
+		m_bestAt = m_anchorAt = now;
+		m_hasAnchor = xy != nullptr;
+		if (xy) { m_ax = xy[0]; m_ay = xy[1]; }
+	}
 	bool m_armed = false, m_progressed = false;
 	float m_sig = 0.f, m_best = 0.f, m_bestAt = 0.f;
 	bool m_hasAnchor = false;
